@@ -154,7 +154,9 @@ impl SystemMonitor {
             .unwrap_or_default();
         let mut components = std::collections::BTreeMap::<String, ProcessInfo>::new();
         let mut ffmpeg = Vec::new();
-        for (pid, process) in self.sys.processes().iter().filter(|(pid, _)| owned.contains(pid)) {
+        // On Linux the list also holds every thread, each with its process's
+        // memory: count processes only.
+        for (pid, process) in self.sys.processes().iter().filter(|(pid, p)| owned.contains(pid) && p.thread_kind().is_none()) {
             let p = proc_info(*pid, process);
             let name = p.name.to_lowercase();
             let component = if name.contains("ffprobe") {
@@ -286,5 +288,26 @@ mod tests {
         assert!(a.cpu_threads > 0);
         assert!(a.app.pid > 0);
         assert!(free_space(Path::new(".")).is_some());
+    }
+
+    #[test]
+    fn threads_do_not_multiply_memory() {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let threads: Vec<_> = (0..16)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                })
+            })
+            .collect();
+        let a = SystemMonitor::new().snapshot();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        // the test binary is the only non-FFmpeg process here: its memory, once
+        let own = a.components.iter().find(|c| c.name == "Liverix: интерфейс и движок").map_or(0, |c| c.memory_bytes);
+        assert!(own <= a.app.memory_bytes * 2, "{own} vs {}", a.app.memory_bytes);
     }
 }
