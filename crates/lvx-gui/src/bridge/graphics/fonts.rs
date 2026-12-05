@@ -85,7 +85,7 @@ fn show(c: &mut Ctx) {
 }
 
 fn upload(c: &mut Ctx) {
-    if !c.server_is_local() {
+    if !c.server_is_local() && !c.remote {
         c.toast("Файл шрифта можно добавить только на компьютере с сервером вещания", true);
         return;
     }
@@ -93,21 +93,27 @@ fn upload(c: &mut Ctx) {
     else {
         return;
     };
+    let added = |c: &mut Ctx, stored: String| {
+        if let Some(ui) = c.window() {
+            let g = ui.global::<Gfx>();
+            g.set_s_font(s(stored.clone()));
+            g.set_font_open(false);
+        }
+        c.toast(format!("Шрифт добавлен в канал: {}", file_label(&stored)), false);
+        props_changed(c);
+        load(c);
+    };
+    if c.remote {
+        // stored by the server among the channel's fonts
+        super::use_file(c, path, crate::net::upload::Kind::Font, added);
+        return;
+    }
     let ch = c.model.ch();
     let body = json!({ "path": path.to_string_lossy() });
     c.worker.spawn(move |api| {
         let r = api.post(&format!("/channels/{ch}/fonts"), &body)?;
         let stored = r["path"].as_str().unwrap_or_default().to_string();
-        Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
-            if let Some(ui) = c.window() {
-                let g = ui.global::<Gfx>();
-                g.set_s_font(s(stored.clone()));
-                g.set_font_open(false);
-            }
-            c.toast(format!("Шрифт добавлен в канал: {}", file_label(&stored)), false);
-            props_changed(c);
-            load(c);
-        })))
+        Ok(Msg::Apply(Box::new(move |c: &mut Ctx| added(c, stored))))
     });
 }
 

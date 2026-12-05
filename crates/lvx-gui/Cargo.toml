@@ -24,7 +24,10 @@ sha2 = "0.10.9"
 slint = { version = "1.18.1", features = ["unstable-winit-030", "renderer-femtovg-wgpu", "renderer-femtovg"] }
 pollster = "0.4.0"
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan"] }
-tungstenite = "0.30.0"
+# wss:// to servers behind TLS
+tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+# session tokens of servers (Credential Manager, Keychain, kernel keyring)
+keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "linux-native"] }
 ureq = "3.4.2"
 
 [target.'cfg(windows)'.dependencies]

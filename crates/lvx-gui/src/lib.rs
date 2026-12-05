@@ -13,6 +13,7 @@
 //! * [`prefs`] / [`sysprefs`] — persisted UI preferences, OS accessibility hints
 
 mod bridge;
+mod connect;
 #[cfg(feature = "snapshot")]
 pub mod devtools;
 mod fmt;
@@ -47,6 +48,23 @@ pub struct GuiOptions {
     /// Project folder when the server runs on this computer: graphics drafts
     /// are then drawn here, without a server round trip per edit.
     pub project: Option<std::path::PathBuf>,
+    /// Working with a server elsewhere: its paths are not ours, so files
+    /// are uploaded and folders are browsed on the server.
+    pub remote: bool,
+}
+
+pub use connect::{Choice, forget_token, is_local_url, normalize_url, remember_local, remembered_server};
+
+/// The connection screen (blocks until the user signs in, picks this
+/// computer or closes it). A valid saved session for `url` is used without
+/// asking unless `message` says why the screen is shown.
+pub fn choose_server(url: Option<&str>, can_local: bool, message: Option<&str>) -> Result<Choice, String> {
+    if message.is_none()
+        && let Some(c) = connect::resume(url)
+    {
+        return Ok(c);
+    }
+    connect::choose(url, can_local, message)
 }
 
 /// Open the main window (blocks until the user quits; with a tray icon

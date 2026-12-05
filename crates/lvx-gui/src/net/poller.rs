@@ -15,6 +15,9 @@ pub struct PollTarget {
     pub preview: bool,
     pub revision: u64,
     pub fps: f64,
+    /// Ask the server for frames at most this wide (0: as encoded); a
+    /// remote server sends smaller frames over the internet.
+    pub width: u32,
 }
 
 /// The newest preview frame not yet shown. One slot, not a queue: a full
@@ -47,9 +50,9 @@ fn spawn_preview(api: Api, slot: PreviewSlot, wake: Wake, target: Arc<Mutex<Poll
         let mut last_channel = None;
         while !stop.load(Ordering::Relaxed) {
             let started = Instant::now();
-            let (channel, wanted, revision, fps) = {
+            let (channel, wanted, revision, fps, width) = {
                 let g = target.lock().unwrap_or_else(|e| e.into_inner());
-                (g.channel.clone(), g.preview, g.revision, g.fps)
+                (g.channel.clone(), g.preview, g.revision, g.fps, g.width)
             };
             let mut pause = Duration::from_secs_f64(1.0 / fps.clamp(10.0, 360.0));
             if Some((channel.clone(), revision)) != last_channel {
@@ -58,7 +61,10 @@ fn spawn_preview(api: Api, slot: PreviewSlot, wake: Wake, target: Arc<Mutex<Poll
             }
             let waiting = slot.lock().unwrap_or_else(|e| e.into_inner()).is_some();
             match channel.filter(|_| wanted && !waiting) {
-                Some(ch) => match api.get_bytes(&format!("/channels/{ch}/preview.jpg")) {
+                Some(ch) => match api.get_bytes(&match width {
+                    0 => format!("/channels/{ch}/preview.jpg"),
+                    w => format!("/channels/{ch}/preview.jpg?w={w}&q=75"),
+                }) {
                     Ok(bytes) if bytes != last => {
                         if let Some(img) = decode_jpeg(&bytes) {
                             let msg = Msg::ForChannel(ch.clone(), revision, Box::new(Msg::Preview(img)));
@@ -81,7 +87,7 @@ fn spawn_preview(api: Api, slot: PreviewSlot, wake: Wake, target: Arc<Mutex<Poll
 
 impl Poller {
     pub fn start(api: Api, tx: std::sync::mpsc::Sender<Msg>, wake: Wake) -> Self {
-        let target = Arc::new(Mutex::new(PollTarget { channel: None, preview: true, revision: 0, fps: 15.0 }));
+        let target = Arc::new(Mutex::new(PollTarget { channel: None, preview: true, revision: 0, fps: 15.0, width: 0 }));
         let stop = Arc::new(AtomicBool::new(false));
         let preview = PreviewSlot::default();
         spawn_preview(api.clone(), preview.clone(), wake.clone(), target.clone(), stop.clone());

@@ -49,6 +49,15 @@ pub fn connect(ui: &AppWindow) {
     g.on_record_browse(|| {
         with(|c| {
             let Some(ui) = c.window() else { return };
+            if c.remote {
+                let start = ui.global::<Src>().get_r_dir().to_string();
+                super::server_files::pick(c, "Папка для записей", &start, |c, path| {
+                    if let Some(ui) = c.window() {
+                        ui.global::<Src>().set_r_dir(path.into());
+                    }
+                });
+                return;
+            }
             if let Some(dir) = rfd::FileDialog::new().set_title("Папка для записей").pick_folder() {
                 ui.global::<Src>().set_r_dir(dir.display().to_string().into());
             }

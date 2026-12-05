@@ -141,6 +141,8 @@ export global Lib {
     in-out property <int> import-folder;
     in property <bool> importing;
     in property <bool> can-browse;
+    // remote server: picked files are sent to it (always copied)
+    in property <bool> remote;
     in property <bool> checking;
 
     callback refresh-list();

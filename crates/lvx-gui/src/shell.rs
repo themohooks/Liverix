@@ -44,7 +44,29 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     tray::stop();
     single::release(port);
     bridge::stop();
+    if let Some(args) = RELAUNCH.take() {
+        start_again(&args);
+    }
     result
+}
+
+thread_local! {
+    static RELAUNCH: std::cell::Cell<Option<Vec<String>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Close the interface and start it again with `args` (sign in again,
+/// another server).
+pub fn relaunch(args: Vec<String>) {
+    RELAUNCH.set(Some(args));
+    let _ = slint::quit_event_loop();
+}
+
+fn start_again(args: &[String]) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    // the new process is supervised by itself, not by this one's supervisor
+    if let Err(e) = std::process::Command::new(exe).args(args).env_remove("LIVERIX_CRASH_LOG").spawn() {
+        eprintln!("liverix: restart failed: {e}");
+    }
 }
 
 /// A tray menu entry: actions that ask for confirmation or need input

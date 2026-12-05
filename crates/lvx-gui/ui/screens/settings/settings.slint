@@ -515,6 +515,21 @@ export component SettingsScreen inherits Page {
                     Row { label: "Сервер API"; value: Settings.api-url; mono: true; }
                     Row { label: "Каналы"; value: Settings.channels; }
                     Row { label: "Версия сервера"; value: Settings.server-version; }
+                    if Settings.remote: Row { label: "Пользователь"; value: Settings.user; }
+                    if Settings.remote: HorizontalLayout {
+                        spacing: Theme.sp2;
+                        alignment: start;
+                        Button {
+                            text: "Сменить сервер";
+                            variant: ButtonVariant.tonal;
+                            clicked => { Settings.switch-server(); }
+                        }
+                        Button {
+                            text: "Выйти";
+                            variant: ButtonVariant.outlined;
+                            clicked => { Settings.sign-out(); }
+                        }
+                    }
                     Label {
                         text: "Интерфейс — отдельный клиент: его закрытие или перезапуск не прерывает эфир. Параметры канала (выходы, кодирование, ключи трансляции) задаются в channels/<канал>/channel.toml или через API с ролью администратора.";
                         type-style: Theme.body-small;

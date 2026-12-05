@@ -21,7 +21,7 @@ use crate::error::{ApiError, ApiResult};
 
 /// What this API offers beyond the first version, for clients that work
 /// with older servers.
-pub const FEATURES: &[&str] = &["authority", "uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize"];
+pub const FEATURES: &[&str] = &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize"];
 
 /// File in the project root keeping the server's id.
 const SERVER_ID_FILE: &str = ".server_id";
@@ -47,13 +47,18 @@ fn server_id(root: &std::path::Path) -> String {
 }
 
 pub async fn version(State(s): State<AppState>) -> Json<serde_json::Value> {
+    let mut features: Vec<&str> = FEATURES.to_vec();
+    // operators sign in (`POST /auth/login`, served by the host of the API)
+    if s.authority.is_some() {
+        features.push("login");
+    }
     Json(serde_json::json!({
         "name": "liverix",
         "version": env!("CARGO_PKG_VERSION"),
         "api": 1,
         "api_level": 2,
         "server_id": server_id(&s.engine.project_root),
-        "features": FEATURES,
+        "features": features,
     }))
 }
 
