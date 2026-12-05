@@ -1,9 +1,15 @@
 //! Configuration documents: schedules, rules, graphics, channel settings.
 //! Each document is replaced as a whole (GET → edit → PUT). Files the
 //! graphics and the settings use are copied into the channel folder first.
+//!
+//! Every GET carries an `ETag`; a PUT with `If-Match` is refused with 409
+//! when the document was changed meanwhile (by another operator).
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 
 use lvx_core::config::{ChannelConfig, Role};
 use lvx_core::graphics::GraphicsConfig;
@@ -18,10 +24,56 @@ use crate::AppState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
-/// Apply `f` to a copy, validate, then store (rejecting new errors).
-async fn update(s: &AppState, id: &str, f: impl FnOnce(&mut ChannelData) + Send + 'static) -> ApiResult<Json<Report>> {
+/// Revision tag of a document: FNV-1a of its JSON (keys sorted).
+pub fn etag<T: Serialize>(v: &T) -> String {
+    let bytes = serde_json::to_value(v).and_then(|v| serde_json::to_vec(&v)).unwrap_or_default();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("\"{h:016x}\"")
+}
+
+/// `If-Match` is absent, `*` or names `current`.
+fn matches(headers: &HeaderMap, current: &str) -> bool {
+    let Some(v) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) else {
+        return true;
+    };
+    v.split(',').map(str::trim).any(|t| t == "*" || t == current || t.strip_prefix("W/") == Some(current))
+}
+
+fn with_etag(tag: &str, body: impl IntoResponse) -> Response {
+    let mut r = body.into_response();
+    if let Ok(v) = HeaderValue::from_str(tag) {
+        r.headers_mut().insert(header::ETAG, v);
+    }
+    r
+}
+
+/// A document with its revision tag.
+fn tagged<T: Serialize>(v: T) -> Response {
+    let tag = etag(&v);
+    with_etag(&tag, Json(v))
+}
+
+/// Picks one document of a channel, for its revision tag.
+type Doc = fn(&ChannelData) -> String;
+
+/// Apply `f` to a copy, validate, then store (rejecting new errors). The
+/// answer carries the new revision tag of `doc`.
+async fn update(
+    s: &AppState,
+    id: &str,
+    headers: &HeaderMap,
+    doc: Doc,
+    f: impl FnOnce(&mut ChannelData) + Send + 'static,
+) -> ApiResult<Response> {
     let h = channel(s, id)?;
     let mut copy = h.read(|d| d.clone());
+    if !matches(headers, &doc(&copy)) {
+        return Err(ApiError::new(StatusCode::CONFLICT, "the document was changed by someone else; reload it"));
+    }
     // errors that were already there (in another document) must not block
     // an unrelated save; only reject what this change introduces
     let before = validate_channel(&copy);
@@ -36,50 +88,72 @@ async fn update(s: &AppState, id: &str, f: impl FnOnce(&mut ChannelData) + Send 
     if !msg.is_empty() {
         return Err(ApiError::bad_request(format!("validation failed: {}", msg.join("; "))));
     }
+    let tag = doc(&copy);
     h.modify(move |d| {
         *d = copy;
         Ok(())
     })
     .await?;
-    Ok(Json(report))
+    Ok(with_etag(&tag, Json::<Report>(report)))
 }
 
-pub async fn get_schedules(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<ScheduleSet>> {
+fn schedules_tag(d: &ChannelData) -> String {
+    etag(&d.schedules)
+}
+fn rules_tag(d: &ChannelData) -> String {
+    etag(&d.rules)
+}
+fn graphics_tag(d: &ChannelData) -> String {
+    etag(&d.graphics)
+}
+fn config_tag(d: &ChannelData) -> String {
+    etag(&d.config)
+}
+
+pub async fn get_schedules(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
-    Ok(Json(channel(&s, &id)?.read(|d| d.schedules.clone())))
+    Ok(tagged::<ScheduleSet>(channel(&s, &id)?.read(|d| d.schedules.clone())))
 }
 
 pub async fn put_schedules(
     State(s): State<AppState>,
     c: Caller,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(v): Json<ScheduleSet>,
-) -> ApiResult<Json<Report>> {
+) -> ApiResult<Response> {
     c.require(Role::Operator)?;
-    update(&s, &id, move |d| d.schedules = v).await
+    update(&s, &id, &headers, schedules_tag, move |d| d.schedules = v).await
 }
 
-pub async fn get_rules(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<RuleSet>> {
+pub async fn get_rules(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
-    Ok(Json(channel(&s, &id)?.read(|d| d.rules.clone())))
+    Ok(tagged::<RuleSet>(channel(&s, &id)?.read(|d| d.rules.clone())))
 }
 
-pub async fn put_rules(State(s): State<AppState>, c: Caller, Path(id): Path<String>, Json(v): Json<RuleSet>) -> ApiResult<Json<Report>> {
+pub async fn put_rules(
+    State(s): State<AppState>,
+    c: Caller,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(v): Json<RuleSet>,
+) -> ApiResult<Response> {
     c.require(Role::Operator)?;
-    update(&s, &id, move |d| d.rules = v).await
+    update(&s, &id, &headers, rules_tag, move |d| d.rules = v).await
 }
 
-pub async fn get_graphics(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<GraphicsConfig>> {
+pub async fn get_graphics(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
-    Ok(Json(channel(&s, &id)?.read(|d| d.graphics.clone())))
+    Ok(tagged::<GraphicsConfig>(channel(&s, &id)?.read(|d| d.graphics.clone())))
 }
 
 pub async fn put_graphics(
     State(s): State<AppState>,
     c: Caller,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(mut v): Json<GraphicsConfig>,
-) -> ApiResult<Json<Report>> {
+) -> ApiResult<Response> {
     c.require(Role::Operator)?;
     let (root, dir) = (s.engine.project_root.clone(), channel(&s, &id)?.read(|d| d.dir.clone()));
     let v = tokio::task::spawn_blocking(move || {
@@ -88,21 +162,22 @@ pub async fn put_graphics(
     })
     .await
     .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    update(&s, &id, move |d| d.graphics = v).await
+    update(&s, &id, &headers, graphics_tag, move |d| d.graphics = v).await
 }
 
 /// Channel settings may contain stream keys: admin only.
-pub async fn get_config(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<ChannelConfig>> {
+pub async fn get_config(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     c.require(Role::Admin)?;
-    Ok(Json(channel(&s, &id)?.read(|d| d.config.clone())))
+    Ok(tagged::<ChannelConfig>(channel(&s, &id)?.read(|d| d.config.clone())))
 }
 
 pub async fn put_config(
     State(s): State<AppState>,
     c: Caller,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(mut v): Json<ChannelConfig>,
-) -> ApiResult<Json<Report>> {
+) -> ApiResult<Response> {
     c.require(Role::Admin)?;
     v.id = id.clone();
     if v.local_hls.enabled {
@@ -128,5 +203,24 @@ pub async fn put_config(
     })
     .await
     .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    update(&s, &id, move |d| d.config = v).await
+    update(&s, &id, &headers, config_tag, move |d| d.config = v).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn if_match_rules() {
+        let tag = etag(&serde_json::json!({ "b": 1, "a": [1, 2] }));
+        assert_eq!(tag, etag(&serde_json::json!({ "a": [1, 2], "b": 1 })));
+        let mut h = HeaderMap::new();
+        assert!(matches(&h, &tag));
+        h.insert(header::IF_MATCH, HeaderValue::from_str(&tag).unwrap());
+        assert!(matches(&h, &tag));
+        h.insert(header::IF_MATCH, HeaderValue::from_static("\"0\""));
+        assert!(!matches(&h, &tag));
+        h.insert(header::IF_MATCH, HeaderValue::from_static("*"));
+        assert!(matches(&h, &tag));
+    }
 }

@@ -31,6 +31,12 @@ pub struct SettingsState {
 
 pub fn connect(ui: &AppWindow) {
     let g = ui.global::<Settings>();
+    g.on_switch_server(|| with(|c| super::shell::sign_in_again(c, "switch")));
+    g.on_sign_out(|| {
+        with(|c| {
+            c.ask("Выйти с сервера?", "Сеанс этого компьютера завершится; эфир на сервере продолжится.", "Выйти", super::shell::sign_out)
+        })
+    });
     g.on_preview_selected(|i| with(move |c| preview::select(c, i)));
     g.on_preview_save(|| with(preview::save));
     g.on_hls_save(|| {
@@ -213,12 +219,9 @@ pub fn opened(c: &mut Ctx) {
             let v: Result<serde_json::Value, String> = api.get("/version");
             Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                 c.settings.server_version = Some(match v {
-                    Ok(v) => format!(
-                        "{} {} (API v{})",
-                        v["name"].as_str().unwrap_or("liverix"),
-                        v["version"].as_str().unwrap_or("?"),
-                        v["api"]
-                    ),
+                    Ok(v) => {
+                        format!("{} {} (API v{})", v["name"].as_str().unwrap_or("liverix"), v["version"].as_str().unwrap_or("?"), v["api"])
+                    }
                     Err(e) => format!("недоступна: {e}"),
                 });
                 show(c);
@@ -267,4 +270,8 @@ pub fn show(c: &mut Ctx) {
     g.set_server_version(c.settings.server_version.clone().unwrap_or_else(|| "…".into()).into());
     g.set_app_version(env!("CARGO_PKG_VERSION").into());
     g.set_prefs_path(UiPrefs::path().map(|p| p.display().to_string()).unwrap_or_else(|| "—".into()).into());
+    g.set_remote(c.remote);
+    if c.remote {
+        g.set_user(crate::connect::user_of(&c.worker.api().base).unwrap_or_default().into());
+    }
 }

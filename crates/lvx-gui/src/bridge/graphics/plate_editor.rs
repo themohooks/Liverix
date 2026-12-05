@@ -181,16 +181,18 @@ fn crop_to_content(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn pick_icon(c: &mut Ctx) {
-    let Some(ui) = c.window() else { return };
-    let g = ui.global::<Gfx>();
     let Some(path) =
         rfd::FileDialog::new().set_title("Картинка в плашке").add_filter("Изображения", &["png", "jpg", "jpeg", "webp"]).pick_file()
     else {
         return;
     };
-    g.set_pl_icon(s(path.to_string_lossy().to_string()));
-    super::props_changed(c);
-    props(c);
+    super::use_file(c, path, crate::net::upload::Kind::Asset, |c, path| {
+        if let Some(ui) = c.window() {
+            ui.global::<Gfx>().set_pl_icon(s(path));
+        }
+        super::props_changed(c);
+        props(c);
+    });
 }
 
 // ------------------------------------------------------------ ready-made styles

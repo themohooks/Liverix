@@ -1,0 +1,25 @@
+// Folders on the server (src/bridge/server_files.rs): chosen when the
+// interface works with a remote server, where local folders mean nothing.
+
+export struct ServerEntry {
+    name: string,
+    dir: bool,
+    // "12 МБ", empty for folders
+    info: string,
+}
+
+export global ServerFiles {
+    in-out property <bool> open;
+    in property <string> title;
+    // current folder; empty: the roots that may be browsed
+    in property <string> path;
+    in property <bool> can-up;
+    in property <[ServerEntry]> entries;
+    in property <string> error;
+    in property <bool> loading;
+    in-out property <string> new-folder;
+    callback enter(int);
+    callback up();
+    callback choose();
+    callback create-folder();
+}

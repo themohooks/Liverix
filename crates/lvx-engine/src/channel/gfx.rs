@@ -112,8 +112,13 @@ impl GfxThread {
                 let mut blocks = 0u64;
                 let mut cursors = HashMap::<usize, u64>::new();
                 while !audio_stop.load(Ordering::Relaxed) {
-                    // Bound audio just like video when the encoder is stalled.
-                    if blocks as f64 * 0.01 > audio_consumed.load(Ordering::Relaxed) as f64 / fps.max(1.0) + MAX_AHEAD_S {
+                    // Bound audio just like video when the encoder is stalled,
+                    // but only once it has started: while FFmpeg still opens
+                    // its inputs it reads more than MAX_AHEAD_S of this
+                    // stream before reporting any progress, and holding the
+                    // audio back then deadlocks the encoder at frame 0.
+                    let consumed = audio_consumed.load(Ordering::Relaxed);
+                    if consumed > 0 && blocks as f64 * 0.01 > consumed as f64 / fps.max(1.0) + MAX_AHEAD_S {
                         if peer_closed(&stream) {
                             break;
                         }
@@ -130,7 +135,8 @@ impl GfxThread {
                     for sample in mixed {
                         bytes.extend(sample.clamp(-1.0, 1.0).to_le_bytes());
                     }
-                    if stream.write_all(&bytes).is_err() {
+                    if let Err(e) = write_frame(&mut stream, &bytes, &audio_stop) {
+                        tracing::debug!("graphics audio consumer gone: {e}");
                         break;
                     }
                     blocks += 1;
@@ -266,12 +272,38 @@ fn serve(latest: &Mutex<LiveFrame>, mut stream: TcpStream, fps: f64, stop: &Atom
             continue;
         }
         let frame = latest.lock().unwrap_or_else(|e| e.into_inner()).rgba.clone();
-        if let Err(e) = stream.write_all(&frame) {
+        if let Err(e) = write_frame(&mut stream, &frame, stop) {
             tracing::warn!(channel = %channel, "graphics consumer gone: {e}");
             return;
         }
         sent += 1;
     }
+}
+
+/// Write one frame, waiting as long as the encoder is alive. FFmpeg opens
+/// its inputs one by one: while it probes the main input nobody reads this
+/// socket, and a whole frame does not fit its buffer. A write timeout here
+/// is no reason to give up; only a closed socket or a stop request is.
+/// The stream needs a read timeout, or `peer_closed` blocks.
+fn write_frame(stream: &mut TcpStream, frame: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    let mut off = 0;
+    while off < frame.len() {
+        match stream.write(&frame[off..]) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(n) => off += n,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(ErrorKind::Interrupted.into());
+                }
+                if peer_closed(stream) {
+                    return Err(ErrorKind::BrokenPipe.into());
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// A dead encoder cannot advance progress. Detect EOF even while the
@@ -312,6 +344,43 @@ fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn a_slow_reader_gets_the_whole_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let frame: Vec<u8> = (0..8 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        let expected = frame.clone();
+        let reader = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            // like FFmpeg probing another input first
+            std::thread::sleep(Duration::from_millis(400));
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).unwrap();
+            got
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        // as `serve` sets it up: short timeouts, so `peer_closed` never blocks
+        stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        let stop = AtomicBool::new(false);
+        write_frame(&mut stream, &frame, &stop).unwrap();
+        drop(stream);
+        assert!(reader.join().unwrap() == expected);
+    }
+
+    #[test]
+    fn a_closed_reader_ends_the_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        drop(client);
+        let stop = AtomicBool::new(false);
+        assert!(write_frame(&mut stream, &vec![0u8; 8 * 1024 * 1024], &stop).is_err());
+    }
 
     struct StopOnDrop<'a>(&'a AtomicBool);
     impl Drop for StopOnDrop<'_> {
@@ -429,6 +498,21 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(3));
         drop(blocked);
         video.read_exact(&mut [0u8; 64]).unwrap();
+        gfx.shutdown();
+        gfx.handle.take().unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn audio_keeps_flowing_while_the_encoder_opens_its_inputs() {
+        let shared = Arc::new(Mutex::new(GfxState::default()));
+        let mut gfx = GfxThread::spawn(shared, 4, 4, 25.0, PathBuf::from("."), "test-opening".into()).unwrap();
+        let mut audio = TcpStream::connect(("127.0.0.1", gfx.audio_port)).unwrap();
+        audio.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        // no progress reported yet: more than MAX_AHEAD_S must still arrive
+        let blocks = (MAX_AHEAD_S * 100.0) as usize + 50;
+        for _ in 0..blocks {
+            audio.read_exact(&mut [0u8; 3840]).unwrap();
+        }
         gfx.shutdown();
         gfx.handle.take().unwrap().join().unwrap();
     }

@@ -9,9 +9,10 @@ use super::{Msg, Wake};
 
 pub fn start(api: &Api, tx: std::sync::mpsc::Sender<Msg>, wake: Wake) {
     let url = api.ws_url("/events");
+    let token = api.token().map(str::to_string);
     std::thread::spawn(move || {
         loop {
-            match tungstenite::connect(url.as_str()) {
+            match request(&url, token.as_deref()).and_then(|r| tungstenite::connect(r).map_err(|e| e.to_string())) {
                 Ok((mut ws, _)) => loop {
                     match ws.read() {
                         Ok(tungstenite::Message::Text(t)) => {
@@ -34,4 +35,15 @@ pub fn start(api: &Api, tx: std::sync::mpsc::Sender<Msg>, wake: Wake) {
             std::thread::sleep(Duration::from_secs(1));
         }
     });
+}
+
+fn request(url: &str, token: Option<&str>) -> Result<tungstenite::handshake::client::Request, String> {
+    use tungstenite::client::IntoClientRequest;
+    let mut r = url.into_client_request().map_err(|e| e.to_string())?;
+    if let Some(t) = token
+        && let Ok(v) = format!("Bearer {t}").parse()
+    {
+        r.headers_mut().insert("Authorization", v);
+    }
+    Ok(r)
 }

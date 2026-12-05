@@ -26,8 +26,7 @@ fn project(tokens: Vec<ApiToken>) -> tempfile::TempDir {
 
 async fn app(dir: &tempfile::TempDir) -> axum::Router {
     let engine = Arc::new(Engine::start(dir.path()).unwrap());
-    let api = Arc::new(engine.app.api.clone());
-    router(AppState { engine, api })
+    router(AppState::new(engine))
 }
 
 async fn call(app: &axum::Router, method: &str, uri: &str, token: Option<&str>, body: Option<&str>) -> (StatusCode, String) {
@@ -447,4 +446,143 @@ async fn graphics_editor_atlas_preserves_layers_and_legacy_png_requests() {
         }
         config["elements"][1]["color"] = "#FFFFFF".into();
     }
+}
+
+async fn call_full(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let mut req = Request::builder().method(method).uri(uri);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let (status, headers) = (res.status(), res.headers().clone());
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn documents_carry_revisions() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, h, body) = call_full(&app, "GET", "/api/v1/channels/main/rules", &[], None).await;
+    assert_eq!(st, StatusCode::OK);
+    let tag = h["etag"].to_str().unwrap().to_string();
+    let json = [("content-type", "application/json")];
+    // a save with the current revision works and gives a new one
+    let (st, h2, b) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", &tag)], Some(&body)).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(h2["etag"].to_str().unwrap(), tag, "same document, same revision");
+    let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", "\"0000\"")], Some(&body)).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // without If-Match the old behaviour stays
+    let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &json, Some(&body)).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn version_names_features_and_a_stable_id() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (_, body) = call(&app, "GET", "/api/v1/version", None, None).await;
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["api_level"], 2);
+    assert!(v["features"].as_array().unwrap().iter().any(|f| f == "uploads"));
+    let id = v["server_id"].as_str().unwrap().to_string();
+    assert_eq!(std::fs::read_to_string(dir.path().join(".server_id")).unwrap_or(id.clone()), id);
+}
+
+#[tokio::test]
+async fn uploads_resume_and_store_assets() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) =
+        call(&app, "POST", "/api/v1/channels/main/uploads", None, Some(r#"{"kind":"asset","name":"../logo.png","size":8}"#)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let id = v["id"].as_str().unwrap();
+    let (st, _) = call(&app, "PUT", &format!("/api/v1/uploads/{id}?offset=0"), None, Some("1234")).await;
+    assert_eq!(st, StatusCode::OK);
+    // a part at the wrong place is refused; the client asks where to go on
+    let (st, _) = call(&app, "PUT", &format!("/api/v1/uploads/{id}?offset=2"), None, Some("5678")).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (_, body) = call(&app, "GET", &format!("/api/v1/uploads/{id}"), None, None).await;
+    assert!(body.contains("\"offset\":4"), "{body}");
+    let (st, body) = call(&app, "POST", &format!("/api/v1/uploads/{id}/finish"), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "unfinished: {body}");
+    call(&app, "PUT", &format!("/api/v1/uploads/{id}?offset=4"), None, Some("5678")).await;
+    let (st, body) = call(&app, "POST", &format!("/api/v1/uploads/{id}/finish"), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let stored = v["path"].as_str().unwrap();
+    assert!(stored.ends_with("logo.png") && stored.starts_with("channels/main/"), "{stored}");
+    assert_eq!(std::fs::read(dir.path().join(stored)).unwrap(), b"12345678");
+    let (st, _) = call(&app, "GET", &format!("/api/v1/uploads/{id}"), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn templates_are_shared() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, _) = call(&app, "PUT", "/api/v1/graphics/templates/Lower%20third", None, Some(r#"{"elements":[]}"#)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, body) = call(&app, "GET", "/api/v1/graphics/templates", None, None).await;
+    assert!(body.contains("\"name\":\"Lower third\""), "{body}");
+    let (st, _) = call(&app, "PUT", "/api/v1/graphics/templates/..%2Fx", None, Some("{}")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, "DELETE", "/api/v1/graphics/templates/Lower%20third", None, None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn folders_are_browsed_inside_the_roots_only() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "GET", "/api/v1/fs/list", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let q = |p: &std::path::Path| format!("/api/v1/fs/list?path={}", p.to_string_lossy().replace('\\', "/").replace(' ', "%20"));
+    let (st, body) = call(&app, "GET", &q(&root), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"name\":\"channels\""), "{body}");
+    let (st, _) = call(&app, "GET", &q(root.parent().unwrap()), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+struct TestAuthority;
+
+impl lvx_api::auth::Authority for TestAuthority {
+    fn resolve(&self, token: &str, _channel: Option<&str>) -> Option<lvx_api::auth::Caller> {
+        let channels = |ids: &[&str]| Some(Arc::new(ids.iter().map(|s| s.to_string()).collect()));
+        match token {
+            "main-op" => Some(lvx_api::auth::Caller { channels: channels(&["main"]), ..lvx_api::auth::Caller::new("a", Role::Operator) }),
+            "other-op" => Some(lvx_api::auth::Caller { channels: channels(&["other"]), ..lvx_api::auth::Caller::new("b", Role::Operator) }),
+            _ => None,
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_authority_hides_foreign_channels() {
+    let dir = project(vec![]);
+    let engine = Arc::new(Engine::start(dir.path()).unwrap());
+    let app = router(AppState::new(engine).with_authority(Arc::new(TestAuthority)));
+    let (st, _) = call(&app, "GET", "/api/v1/channels", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (_, body) = call(&app, "GET", "/api/v1/channels", Some("main-op"), None).await;
+    assert!(body.contains("\"main\""), "{body}");
+    let (_, body) = call(&app, "GET", "/api/v1/channels", Some("other-op"), None).await;
+    assert_eq!(body, "[]");
+    let (st, _) = call(&app, "GET", "/api/v1/channels/main/status", Some("other-op"), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&app, "GET", "/api/v1/channels/main/status", Some("main-op"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&app, "GET", "/api/v1/fs/list", Some("main-op"), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
 }

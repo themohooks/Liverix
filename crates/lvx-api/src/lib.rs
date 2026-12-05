@@ -6,11 +6,13 @@
 //! * [`error`] — JSON error responses
 //! * [`routes`] — REST endpoints grouped by area
 //! * [`ws`] — real-time event stream
+//! * [`upload`] — resumable file uploads from remote operators
 
 pub mod auth;
 pub mod error;
 pub mod hls;
 pub mod routes;
+pub mod upload;
 pub mod ws;
 
 use std::net::SocketAddr;
@@ -24,6 +26,25 @@ use lvx_engine::Engine;
 pub struct AppState {
     pub engine: Arc<Engine>,
     pub api: Arc<ApiConfig>,
+    /// Replaces the token check of `liverix.toml` (see [`auth::Authority`]).
+    pub authority: Option<Arc<dyn auth::Authority>>,
+    /// Uploads in progress.
+    pub uploads: Arc<upload::Uploads>,
+}
+
+impl AppState {
+    /// State with the API settings of the project.
+    pub fn new(engine: Arc<Engine>) -> Self {
+        let api = Arc::new(engine.app.api.clone());
+        let uploads = Arc::new(upload::Uploads::new(&engine.project_root));
+        AppState { engine, api, authority: None, uploads }
+    }
+
+    /// Resolve callers with `authority` instead of the configured tokens.
+    pub fn with_authority(mut self, authority: Arc<dyn auth::Authority>) -> Self {
+        self.authority = Some(authority);
+        self
+    }
 }
 
 /// Build the router (useful for tests).
@@ -44,7 +65,7 @@ pub async fn serve(engine: Arc<Engine>, shutdown: impl std::future::Future<Outpu
             lvx_engine::library::backgrounds::spawn(&engine, h);
         }
     }
-    let state = AppState { engine, api: Arc::new(api) };
+    let state = AppState::new(engine);
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("API listening on http://{addr}/api/v1");

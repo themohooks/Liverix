@@ -33,6 +33,7 @@ pub mod record;
 pub mod rules;
 pub mod scenes;
 pub mod schedule;
+pub mod server_files;
 pub mod settings;
 pub mod shell;
 pub mod sources;
@@ -59,6 +60,9 @@ use crate::prefs::UiPrefs;
 use crate::shell::{App, AppWindow};
 
 type Action = Box<dyn FnOnce(&mut Ctx)>;
+
+/// Width of preview frames from a remote server (enough for the monitor).
+const REMOTE_PREVIEW_WIDTH: u32 = 1280;
 
 /// Everything the UI thread knows.
 pub struct Ctx {
@@ -94,6 +98,9 @@ pub struct Ctx {
     pub avatars: avatars::Avatars,
     pub system: system::SystemState,
     pub jobs: jobs::JobsState,
+    pub sfb: server_files::ServerFilesState,
+    /// Working with a remote server (its paths are not this computer's).
+    pub remote: bool,
     /// New versions from GitHub.
     pub upd: update::UpdateState,
     /// The notification-area icon is up (closing hides the window).
@@ -142,6 +149,9 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     let (worker, rx) = Worker::new(api.clone(), wake.clone());
     let poller = Poller::start(api.clone(), worker.sender(), wake.clone());
     events::start(&api, worker.sender(), wake);
+    if opts.remote {
+        poller.target.lock().unwrap_or_else(|e| e.into_inner()).width = REMOTE_PREVIEW_WIDTH;
+    }
     let ctx = Ctx {
         ui: ui.as_weak(),
         model: Model { channel: opts.channel.clone(), ..Default::default() },
@@ -172,6 +182,8 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         notify: Default::default(),
         system: Default::default(),
         jobs: Default::default(),
+        sfb: Default::default(),
+        remote: opts.remote,
         upd: update::UpdateState::new(opts.embedded_engine),
         has_tray: false,
         channel_config: None,
@@ -183,6 +195,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     shell::connect(ui);
     channels::connect(ui);
     jobs::connect(ui);
+    server_files::connect(ui);
     air::connect(ui);
     playlists::connect(ui);
     library::connect(ui);
@@ -297,6 +310,9 @@ impl Ctx {
         }
         if let Some(m) = self.poller.take_preview() {
             self.apply(m);
+        }
+        if self.remote && crate::net::api::take_session_lost() {
+            shell::session_lost(self);
         }
     }
 
@@ -619,8 +635,10 @@ impl Ctx {
     /// The server runs on this computer (its paths are our paths, so file
     /// dialogs make sense).
     pub fn server_is_local(&self) -> bool {
-        let base = self.worker.api().base.to_lowercase();
-        base.contains("://127.0.0.1") || base.contains("://localhost") || base.contains("://[::1]")
+        if self.remote {
+            return false;
+        }
+        crate::connect::is_local_url(&self.worker.api().base)
     }
 
     /// Ask before running a risky action.
@@ -726,7 +744,14 @@ mod tests {
         let ui = AppWindow::new().unwrap();
         start(
             &ui,
-            &GuiOptions { base_url: "http://127.0.0.1:1".into(), token: None, channel: None, embedded_engine: false, project: None },
+            &GuiOptions {
+                base_url: "http://127.0.0.1:1".into(),
+                token: None,
+                channel: None,
+                embedded_engine: false,
+                project: None,
+                remote: false,
+            },
             UiPrefs { persist: false, ..Default::default() },
         );
         with(|c| {

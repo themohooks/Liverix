@@ -28,6 +28,16 @@ impl Worker {
         &self.api
     }
 
+    /// Sends a message to the UI thread and wakes it (progress of long
+    /// requests).
+    pub fn notifier(&self) -> impl Fn(Msg) + Send + Sync + Clone + use<> {
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        move |m| {
+            let _ = tx.send(m);
+            wake();
+        }
+    }
+
     pub fn sender(&self) -> Sender<Msg> {
         self.tx.clone()
     }

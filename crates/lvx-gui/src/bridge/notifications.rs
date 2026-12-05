@@ -212,15 +212,9 @@ pub fn connection(c: &mut Ctx, ok: bool) {
             "Интерфейс переподключается. Эфир на сервере продолжается, если сервер работает.",
             Urgency::Warning,
         ),
-        (Some(false), true) => send(
-            c,
-            None,
-            Topic::Errors,
-            "conn-ok",
-            "Liverix: связь восстановлена",
-            "Интерфейс снова подключён к серверу.",
-            Urgency::Info,
-        ),
+        (Some(false), true) => {
+            send(c, None, Topic::Errors, "conn-ok", "Liverix: связь восстановлена", "Интерфейс снова подключён к серверу.", Urgency::Info)
+        }
         _ => {}
     }
 }

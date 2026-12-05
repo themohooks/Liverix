@@ -98,6 +98,7 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
                 channel: None,
                 embedded_engine: false,
                 project: std::env::var_os("LVX_SNAPSHOT_PROJECT").map(Into::into),
+                remote: false,
             };
             let prefs = crate::prefs::UiPrefs { section: name.to_string(), persist: false, ..Default::default() };
             crate::bridge::start(&ui, &opts, prefs);

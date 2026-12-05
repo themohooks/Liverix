@@ -8,6 +8,7 @@
 pub mod api;
 pub mod events;
 pub mod poller;
+pub mod upload;
 pub mod worker;
 
 use std::sync::Arc;

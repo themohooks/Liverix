@@ -53,6 +53,15 @@ pub fn connect(ui: &AppWindow) {
     });
     g.on_browse_channel_directory(|| {
         with(|c| {
+            if c.remote {
+                let start = c.window().map(|ui| ui.global::<App>().get_new_channel_directory().to_string()).unwrap_or_default();
+                super::server_files::pick(c, "Папка для нового канала", &start, |c, path| {
+                    if let Some(ui) = c.window() {
+                        ui.global::<App>().set_new_channel_directory(path.into());
+                    }
+                });
+                return;
+            }
             if c.server_is_local()
                 && let Some(path) = rfd::FileDialog::new().set_title("Папка для нового канала").pick_folder()
                 && let Some(ui) = c.window()
@@ -408,4 +417,39 @@ pub fn preview_changed(c: &mut Ctx, f: Frame) {
     let g = ui.global::<App>();
     g.set_preview(Image::from_rgba8(buf));
     g.set_has_preview(true);
+}
+
+thread_local! {
+    /// The "sign in again" question is already shown.
+    static ASKED_SIGN_IN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The server no longer accepts the session (it expired, the password was
+/// changed, an administrator ended it): offer to sign in again.
+pub fn session_lost(c: &mut Ctx) {
+    if ASKED_SIGN_IN.replace(true) {
+        return;
+    }
+    c.confirm(
+        "Сеанс завершён",
+        "Сервер больше не принимает вход этого окна: истёк срок сеанса, изменён пароль или администратор завершил сеанс. Войдите снова, чтобы продолжить работу.",
+        "Войти снова",
+        |c| sign_in_again(c, "expired"),
+    );
+}
+
+/// Close the window and show the sign-in screen (`reason`: `expired`,
+/// `switch`).
+pub fn sign_in_again(c: &mut Ctx, reason: &str) {
+    let base = c.worker.api().base.clone();
+    crate::shell::relaunch(vec!["gui".into(), "--connect".into(), base, "--sign-in".into(), reason.into()]);
+}
+
+/// Sign out of the server: the session ends and its token is forgotten.
+pub fn sign_out(c: &mut Ctx) {
+    let api = c.worker.api().patient(3);
+    // the server may be unreachable: the token is forgotten anyway
+    let _ = api.post("/auth/logout", &serde_json::json!({}));
+    crate::connect::forget_url(&api.base);
+    sign_in_again(c, "switch");
 }

@@ -56,35 +56,82 @@ pub fn run(ctx: &Ctx, api: bool) -> Result<()> {
     super::block_on(serve(ctx, api, rx))
 }
 
-/// GUI: connect to a running instance or start an embedded engine first.
+/// GUI: connect to a server (signing in when it asks for it) or run on this
+/// computer, starting an embedded engine first.
 #[cfg(feature = "gui")]
-pub fn gui(ctx: &Ctx, connect: Option<String>) -> Result<()> {
+pub fn gui(ctx: &Ctx, connect: Option<String>, sign_in: Option<&str>) -> Result<()> {
+    let Some(url) = connect else {
+        lvx_gui::remember_local();
+        return gui_local(ctx);
+    };
+    let url = (!url.trim().is_empty()).then(|| lvx_gui::normalize_url(&url));
+    // a server without logins: an instance with API tokens (`--token`)
+    if let Some(u) = &url
+        && sign_in.is_none()
+        && !needs_login(u)
+    {
+        return open(ctx, u.clone(), ctx.token.clone(), !lvx_gui::is_local_url(u));
+    }
+    let message = match sign_in {
+        Some("expired") => Some("Сеанс завершён — войдите снова"),
+        Some(_) => Some(""),
+        None => None,
+    };
+    match lvx_gui::choose_server(url.as_deref(), true, message).map_err(|e| anyhow::anyhow!(e))? {
+        lvx_gui::Choice::Server { base, token } => open(ctx, base, Some(token), true),
+        lvx_gui::Choice::Cancel => Ok(()),
+        lvx_gui::Choice::Local => {
+            let root = if ctx.root.join(lvx_core::project::APP_FILE).exists() { ctx.root.clone() } else { crate::desktop::project() };
+            let local = Ctx { root, channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
+            if !local.root.join(lvx_core::project::APP_FILE).exists() {
+                super::init::run(&local, "main", false)?;
+            }
+            gui_local(&local)
+        }
+    }
+}
+
+/// The server signs operators in (it reports the `login` feature).
+#[cfg(feature = "gui")]
+fn needs_login(url: &str) -> bool {
+    crate::api_client::Client::new(url, None, std::time::Duration::from_secs(5))
+        .get_json("/version")
+        .is_ok_and(|v| v["features"].as_array().is_some_and(|f| f.iter().any(|x| x == "login")))
+}
+
+#[cfg(feature = "gui")]
+fn open(ctx: &Ctx, base: String, token: Option<String>, remote: bool) -> Result<()> {
+    lvx_gui::run(lvx_gui::GuiOptions { base_url: base, token, channel: ctx.channel.clone(), embedded_engine: false, project: None, remote })
+        .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
+}
+
+#[cfg(feature = "gui")]
+fn gui_local(ctx: &Ctx) -> Result<()> {
     let project = ctx.project()?;
     // the next start from a shortcut opens the same project
     crate::desktop::remember(&ctx.root);
     let mut embedded_engine = false;
-    // a server of this project runs here: graphics drafts are drawn locally
-    let local_project = connect.is_none().then(|| ctx.root.clone());
-    let (base, token) = match connect {
-        Some(url) => (url, ctx.token.clone()),
-        None => {
-            let base = format!("http://{}", project.app.api.bind.replace("0.0.0.0", "127.0.0.1"));
-            let token = ctx.token.clone().or_else(|| project.app.api.tokens.iter().max_by_key(|t| t.role).map(|t| t.token.clone()));
-            // embedded engine on a background runtime unless one is already running
-            if crate::api_client::Client::new(&base, token.clone(), std::time::Duration::from_secs(1)).get("/version").is_err() {
-                let (tx, rx) = watch::channel(false);
-                let ctx2 = Ctx { root: ctx.root.clone(), channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
-                std::thread::spawn(move || {
-                    if let Err(e) = super::block_on(serve(&ctx2, true, rx)) {
-                        tracing::error!("embedded engine failed: {e}");
-                    }
-                });
-                std::mem::forget(tx);
-                embedded_engine = true;
+    let base = format!("http://{}", project.app.api.bind.replace("0.0.0.0", "127.0.0.1"));
+    let token = ctx.token.clone().or_else(|| project.app.api.tokens.iter().max_by_key(|t| t.role).map(|t| t.token.clone()));
+    // embedded engine on a background runtime unless one is already running
+    if crate::api_client::Client::new(&base, token.clone(), std::time::Duration::from_secs(1)).get("/version").is_err() {
+        let (tx, rx) = watch::channel(false);
+        let ctx2 = Ctx { root: ctx.root.clone(), channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
+        std::thread::spawn(move || {
+            if let Err(e) = super::block_on(serve(&ctx2, true, rx)) {
+                tracing::error!("embedded engine failed: {e}");
             }
-            (base, token)
-        }
-    };
-    lvx_gui::run(lvx_gui::GuiOptions { base_url: base, token, channel: ctx.channel.clone(), embedded_engine, project: local_project })
-        .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
+        });
+        std::mem::forget(tx);
+        embedded_engine = true;
+    }
+    lvx_gui::run(lvx_gui::GuiOptions {
+        base_url: base,
+        token,
+        channel: ctx.channel.clone(),
+        embedded_engine,
+        project: Some(ctx.root.clone()),
+        remote: false,
+    })
+    .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
 }

@@ -135,7 +135,8 @@ pub fn status_changed(c: &mut Ctx) {
                 deviation_warn: dev.abs() > 10,
                 started: it.start.format("%H:%M:%S").to_string().into(),
                 ends: it.end().format("%H:%M:%S").to_string().into(),
-                seekable: !it.media.is_empty() && !matches!(it.kind, lvx_core::media::MediaKind::Stream | lvx_core::media::MediaKind::Image),
+                seekable: !it.media.is_empty()
+                    && !matches!(it.kind, lvx_core::media::MediaKind::Stream | lvx_core::media::MediaKind::Image),
                 duration_s: (it.duration_ms / 1000) as i32,
             }
         }

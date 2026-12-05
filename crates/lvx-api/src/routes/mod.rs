@@ -22,6 +22,7 @@ pub mod config;
 pub mod control;
 pub mod download;
 pub mod edit;
+pub mod files;
 pub mod fonts;
 pub mod jobs;
 pub mod library;
@@ -91,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         .route("/graphics/backgrounds", get(backgrounds::plates))
         .route("/graphics/backgrounds/{file}", get(backgrounds::plate_file))
         .route("/fonts/google", post(fonts::google_download))
+        .route("/uploads", post(crate::upload::create_for_channel))
         .route("/config", get(config::get_config).put(config::put_config))
         .route("/asrun", get(reports::asrun))
         .route("/stats", get(reports::stats));
@@ -113,6 +115,20 @@ pub fn router(state: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(lvx_engine::download::login::MAX_COOKIES * 2)),
         )
         .route("/jobs/{job}", get(jobs::get_one).delete(jobs::cancel))
+        .route("/uploads", post(crate::upload::create))
+        .route(
+            "/uploads/{up}",
+            get(crate::upload::get_one)
+                .put(crate::upload::put_part)
+                .delete(crate::upload::cancel)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::upload::MAX_CHUNK)),
+        )
+        .route("/uploads/{up}/finish", post(crate::upload::finish))
+        .route("/fs/list", get(files::list))
+        .route("/fs/mkdir", post(files::mkdir))
+        .route("/downloads/{file}", get(files::download))
+        .route("/graphics/templates", get(files::templates))
+        .route("/graphics/templates/{name}", put(files::put_template).delete(files::delete_template))
         .nest("/channels/{id}", ch.route("/events", get(crate::ws::events_channel)))
         .route("/channels/{id}/var/{key}", put(control::set_var));
     Router::new().nest("/api/v1", api).layer(axum::middleware::from_fn(measure)).layer(CorsLayer::permissive()).with_state(state)

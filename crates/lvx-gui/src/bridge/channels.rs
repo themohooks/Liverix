@@ -83,7 +83,7 @@ pub fn refresh(c: &mut Ctx) {
         .collect();
     let g = ui.global::<Chan>();
     g.set_rows(vec_model(rows));
-    g.set_can_browse(c.server_is_local());
+    g.set_can_browse(c.server_is_local() || c.remote);
 }
 
 pub fn entry(c: &Ctx, id: &str) -> Option<ChannelEntry> {

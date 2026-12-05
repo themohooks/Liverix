@@ -43,10 +43,14 @@ pub enum Cmd {
     /// Open the graphical interface.
     #[cfg(feature = "gui")]
     Gui {
-        /// Connect to a running instance (e.g. http://127.0.0.1:8787) instead
-        /// of starting an embedded engine.
-        #[arg(long)]
+        /// Connect to a server (e.g. https://tv.example.ru) instead of starting
+        /// an embedded engine; without an address the connection screen opens.
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
         connect: Option<String>,
+        /// Show the sign-in screen without resuming the saved session
+        /// (`expired`: the session ended; `switch`: another server or user).
+        #[arg(long, hide = true)]
+        sign_in: Option<String>,
     },
     /// Validate configuration and media (exit code 2 on errors).
     Validate {

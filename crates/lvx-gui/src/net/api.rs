@@ -1,48 +1,89 @@
 //! Blocking HTTP client for the Liverix API.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+/// The server answered 401: the session ended (signed out, password
+/// changed, user removed).
+static SESSION_LOST: AtomicBool = AtomicBool::new(false);
+
+/// Was the session lost since the last call? (Clears the mark.)
+pub fn take_session_lost() -> bool {
+    SESSION_LOST.swap(false, Ordering::AcqRel)
+}
+
 #[derive(Clone)]
 pub struct Api {
     pub base: String,
     token: Option<String>,
     agent: ureq::Agent,
+    /// Revision tag of each document as last read (`ETag`); a save sends
+    /// it back (`If-Match`), so a save over someone else's changes is
+    /// refused instead of silently replacing them.
+    etags: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Api {
     pub fn new(base: &str, token: Option<String>) -> Self {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(20))).build();
-        Api { base: base.trim_end_matches('/').to_string(), token, agent: ureq::Agent::new_with_config(cfg) }
+        Api { base: base.trim_end_matches('/').to_string(), token, agent: ureq::Agent::new_with_config(cfg), etags: Default::default() }
     }
 
     /// The same client with a longer timeout, for requests where the
     /// server itself waits on the internet (font downloads).
     pub fn patient(&self, secs: u64) -> Api {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(secs))).build();
-        Api { base: self.base.clone(), token: self.token.clone(), agent: ureq::Agent::new_with_config(cfg) }
+        Api { base: self.base.clone(), token: self.token.clone(), agent: ureq::Agent::new_with_config(cfg), etags: self.etags.clone() }
+    }
+
+    fn remember_etag(&self, path: &str, res: &Result<ureq::http::Response<ureq::Body>, ureq::Error>) {
+        let Ok(r) = res else { return };
+        if !r.status().is_success() {
+            return;
+        }
+        let mut map = self.etags.lock().unwrap_or_else(|e| e.into_inner());
+        match r.headers().get("etag").and_then(|v| v.to_str().ok()) {
+            Some(tag) => {
+                map.insert(path.to_string(), tag.to_string());
+            }
+            None => {
+                map.remove(path);
+            }
+        }
+    }
+
+    fn etag(&self, path: &str) -> Option<String> {
+        self.etags.lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned()
     }
 
     pub fn url(&self, path: &str) -> String {
         format!("{}/api/v1{path}", self.base)
     }
 
-    /// WebSocket URL for the event stream (token in the query string).
+    /// WebSocket URL for the event stream (`wss://` for an HTTPS server).
     pub fn ws_url(&self, path: &str) -> String {
-        let mut u = self.url(path).replacen("http://", "ws://", 1).replacen("https://", "wss://", 1);
-        if let Some(t) = &self.token {
-            u.push_str(&format!("?token={t}"));
-        }
-        u
+        self.url(path).replacen("http://", "ws://", 1).replacen("https://", "wss://", 1)
+    }
+
+    /// The session token (sent in the `Authorization` header, also for the
+    /// event stream: a query string would end up in proxy logs).
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     fn finish(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, String> {
         let mut res = res.map_err(|e| format!("Нет связи с сервером: {e}"))?;
         let status = res.status().as_u16();
         let body = res.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())?;
+        if status == 401 {
+            SESSION_LOST.store(true, Ordering::Release);
+        }
         if status >= 400 {
             let text = String::from_utf8_lossy(&body).to_string();
             let msg = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(str::to_string)).unwrap_or(text);
@@ -56,7 +97,9 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        Self::finish(r.call())
+        let res = r.call();
+        self.remember_etag(path, &res);
+        Self::finish(res)
     }
 
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -74,7 +117,16 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        let bytes = Self::finish(r.send(json.as_str()))?;
+        if method == "PUT"
+            && let Some(tag) = self.etag(path)
+        {
+            r = r.header("If-Match", tag);
+        }
+        let res = r.send(json.as_str());
+        if method == "PUT" {
+            self.remember_etag(path, &res);
+        }
+        let bytes = Self::finish(res)?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -121,6 +173,62 @@ impl Api {
         let bytes = Self::finish(r.call())?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
+
+    /// Download `path` into the local file `to` (written next to it, then
+    /// moved into place), reporting `(done, total)`.
+    pub fn download_to(&self, path: &str, to: &std::path::Path, progress: &dyn Fn(u64, u64) -> bool) -> Result<(), String> {
+        use std::io::{Read, Write};
+        let mut r = self.agent.get(self.url(path));
+        if let Some(t) = &self.token {
+            r = r.header("Authorization", format!("Bearer {t}"));
+        }
+        let mut res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
+        let status = res.status().as_u16();
+        if status >= 400 {
+            return Self::finish(Ok(res)).map(|_| ());
+        }
+        let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let part = to.with_extension("part");
+        let mut out = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        let mut body = res.body_mut().with_config().limit(u64::MAX).reader();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut done = 0u64;
+        let result = loop {
+            match body.read(&mut buf) {
+                Ok(0) => break Ok(()),
+                Ok(n) => {
+                    if let Err(e) = out.write_all(&buf[..n]) {
+                        break Err(format!("{}: {e}", part.display()));
+                    }
+                    done += n as u64;
+                    if !progress(done, total) {
+                        break Err(super::upload::CANCELLED.into());
+                    }
+                }
+                Err(e) => break Err(format!("Загрузка прервалась: {e}")),
+            }
+        };
+        drop(out);
+        match result {
+            Ok(()) => std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display())),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// `s` for a query string.
+pub fn enc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// Server error → text for the operator: what failed and every reason,
@@ -161,6 +269,7 @@ pub fn humanize(status: u16, msg: &str) -> String {
         401 => "Нет доступа: неверный или отсутствующий токен API".into(),
         403 => format!("Недостаточно прав: {msg}"),
         404 => format!("Не найдено: {msg}"),
+        409 if msg.contains("changed by someone else") => "Документ изменён другим оператором — данные обновлены, повторите правку".into(),
         409 => format!("Конфликт: {msg}"),
         _ => format!("Ошибка {status}: {msg}"),
     }

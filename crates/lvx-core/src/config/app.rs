@@ -57,10 +57,20 @@ pub struct ApiConfig {
     /// When empty, requests from loopback are allowed without a token (admin).
     #[serde(default)]
     pub tokens: Vec<ApiToken>,
+    /// Largest file a remote operator may upload, MiB (0: no limit).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub upload_limit_mb: u64,
+    /// Folders an admin may browse over the API (relative to the project
+    /// root or absolute; empty: the project folder only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browse_roots: Vec<String>,
 }
 
 fn yes() -> bool {
     true
+}
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 fn default_bind() -> String {
     "127.0.0.1:8787".into()
@@ -68,7 +78,7 @@ fn default_bind() -> String {
 
 impl Default for ApiConfig {
     fn default() -> Self {
-        ApiConfig { enabled: true, bind: default_bind(), tokens: vec![] }
+        ApiConfig { enabled: true, bind: default_bind(), tokens: vec![], upload_limit_mb: 0, browse_roots: vec![] }
     }
 }
 

@@ -20,6 +20,15 @@ pub fn connect(ui: &AppWindow) {
     g.on_start_import(|| with(start_import));
     g.on_browse_directory(|| {
         with(|c| {
+            if c.remote {
+                let start = c.window().map(|ui| ui.global::<Chan>().get_i_directory().to_string()).unwrap_or_default();
+                super::server_files::pick(c, "Папка для импортированного канала", &start, |c, path| {
+                    if let Some(ui) = c.window() {
+                        ui.global::<Chan>().set_i_directory(path.into());
+                    }
+                });
+                return;
+            }
             if c.server_is_local()
                 && let Some(path) = rfd::FileDialog::new().set_title("Папка для импортированного канала").pick_folder()
                 && let Some(ui) = c.window()
@@ -83,15 +92,53 @@ fn start_export(c: &mut Ctx) {
         }
     });
     g.set_form(SharedString::new());
+    let remote = c.remote;
+    let mut body = body;
+    if remote {
+        // written on the server, then brought here
+        body["download"] = json!(true);
+    }
+    let target = std::path::PathBuf::from(g.get_x_path().trim());
     c.worker.spawn(move |api| {
         let r = api.post(&format!("/channels/{id}/export"), &body)?;
         Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
-            if let Some(job) = r["job"].as_u64() {
-                super::jobs::started(c, job);
+            let (job, name) = (r["job"].as_u64(), r["download"].as_str().map(str::to_string));
+            match (job, name) {
+                (Some(job), Some(name)) if remote => super::jobs::then(c, job, move |c, j| {
+                    if j.state == "done" {
+                        fetch_export(c, name, target);
+                    } else {
+                        c.toast(format!("Экспорт: {}", crate::ru::server(&j.message)), j.state != "cancelled");
+                    }
+                }),
+                (Some(job), _) => super::jobs::started(c, job),
+                _ => {}
             }
             c.toast("Экспорт начался — прогресс в шапке окна", false);
         })))
     });
+}
+
+/// Bring an archive exported on the server to this computer.
+fn fetch_export(c: &mut Ctx, name: String, target: std::path::PathBuf) {
+    let title = format!("Скачивание «{name}»");
+    let shown = target.display().to_string();
+    super::jobs::transfer(
+        c,
+        title,
+        None,
+        move |api, progress| {
+            if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            api.download_to(&format!("/downloads/{}", crate::net::api::enc(&name)), &target, progress)?;
+            Ok(Value::Null)
+        },
+        move |c, r| match r {
+            Ok(_) => c.toast(format!("Архив канала сохранён: {shown}"), false),
+            Err(e) => c.toast(format!("Скачивание архива: {e}"), true),
+        },
+    );
 }
 
 fn open_import(c: &mut Ctx) {
@@ -106,7 +153,7 @@ fn open_import(c: &mut Ctx) {
     g.set_e_error(SharedString::new());
     set_form_source("");
     g.set_form("import".into());
-    if c.server_is_local() {
+    if c.server_is_local() || c.remote {
         browse_import(c);
     }
 }
@@ -115,10 +162,33 @@ fn browse_import(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let picked =
         rfd::FileDialog::new().set_title("Архив канала").add_filter("Архив ZIP", &["zip"]).set_directory(default_dir()).pick_file();
-    if let Some(p) = picked {
+    let Some(p) = picked else { return };
+    if !c.remote {
         ui.global::<Chan>().set_i_path(p.to_string_lossy().replace('\\', "/").into());
         inspect(c);
+        return;
     }
+    // the server reads the archive from its own disk: send it first
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    ui.global::<Chan>().set_i_info(format!("«{name}» отправляется на сервер…").into());
+    super::jobs::transfer(
+        c,
+        format!("Отправка «{name}» на сервер"),
+        None,
+        move |api, progress| api.upload(None, crate::net::upload::Kind::Archive, &p, &json!({}), progress),
+        |c, r| {
+            let Some(ui) = c.window() else { return };
+            let g = ui.global::<Chan>();
+            match r.map(|v| v["path"].as_str().map(str::to_string)) {
+                Ok(Some(path)) => {
+                    g.set_i_path(path.into());
+                    inspect(c);
+                }
+                Ok(None) => g.set_i_info("Сервер не принял архив".into()),
+                Err(e) => g.set_i_info(e.into()),
+            }
+        },
+    );
 }
 
 fn size_text(bytes: u64) -> String {

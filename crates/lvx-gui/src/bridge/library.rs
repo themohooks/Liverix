@@ -198,7 +198,8 @@ pub fn refresh(c: &mut Ctx) {
     g.set_loading(!c.lib.loaded);
     folders::show(c);
     g.set_checked_count(c.lib.checked.len() as i32);
-    g.set_can_browse(c.server_is_local());
+    g.set_can_browse(c.server_is_local() || c.remote);
+    g.set_remote(c.remote);
     if c.prefs.library_grid != g.get_grid() {
         c.prefs.library_grid = g.get_grid();
         c.prefs.save();
@@ -417,6 +418,93 @@ fn import_paths(field: &str) -> Vec<String> {
     field.split(';').map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).collect()
 }
 
+/// Picture files offered by the picker (imported as stills).
+const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
+
+/// Local files to send: picked files as they are, folders by extension.
+fn local_files(paths: &[String], recursive: bool) -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, recursive: bool, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() {
+                if recursive {
+                    walk(&p, recursive, out);
+                }
+            } else if p
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .is_some_and(|e| MEDIA_EXT.contains(&e.as_str()) || IMAGE_EXT.contains(&e.as_str()))
+            {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for p in paths.iter().map(std::path::PathBuf::from) {
+        if p.is_dir() {
+            walk(&p, recursive, &mut out);
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Remote server: send the picked files; each one is imported by a job.
+fn upload_import(c: &mut Ctx, paths: &[String], finish: Value, recursive: bool) {
+    let files = local_files(paths, recursive);
+    if files.is_empty() {
+        c.toast("В выбранных папках нет роликов", true);
+        return;
+    }
+    if let Some(ui) = c.window() {
+        let g = ui.global::<Lib>();
+        g.set_import_open(false);
+        g.set_import_path(SharedString::new());
+    }
+    let ch = c.model.ch();
+    let title = match files.as_slice() {
+        [one] => format!("Отправка «{}» на сервер", one.file_name().unwrap_or_default().to_string_lossy()),
+        many => format!("Отправка файлов на сервер: {}", many.len()),
+    };
+    let total: u64 = files.iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).sum();
+    c.toast("Файлы отправляются на сервер — прогресс в шапке окна", false);
+    super::jobs::transfer(
+        c,
+        title,
+        Some(ch.clone()),
+        move |api, progress| {
+            let (mut before, mut jobs, mut errors) = (0u64, Vec::new(), Vec::new());
+            for f in &files {
+                let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+                let r = api.upload(Some(&ch), crate::net::upload::Kind::Media, f, &finish, &|sent, _| progress(before + sent, total));
+                match r {
+                    Ok(v) => jobs.extend(v["job"].as_u64()),
+                    Err(e) if e == crate::net::upload::CANCELLED => return Err(e),
+                    Err(e) => errors.push(format!("{}: {e}", f.file_name().unwrap_or_default().to_string_lossy())),
+                }
+                before += size;
+            }
+            Ok(json!({ "jobs": jobs, "errors": errors }))
+        },
+        |c, r| match r {
+            Ok(v) => {
+                for j in v["jobs"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                    super::jobs::started(c, j);
+                }
+                let errors: Vec<String> =
+                    v["errors"].as_array().map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                if !errors.is_empty() {
+                    c.toast(format!("Не отправлено: {}", errors.join("; ")), true);
+                }
+            }
+            Err(e) => c.toast(format!("Отправка на сервер: {e}"), true),
+        },
+    );
+}
+
 fn do_import(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Lib>();
@@ -427,7 +515,7 @@ fn do_import(c: &mut Ctx) {
     let kind: Option<MediaKind> = usize::try_from(g.get_import_kind() - 1).ok().and_then(|i| KINDS.get(i).copied());
     let cat = g.get_import_category().trim().to_string();
     let copy = g.get_import_copy();
-    let body = json!({
+    let mut body = json!({
         "paths": paths,
         "kind": kind,
         "category": if cat.is_empty() { Value::Null } else { json!(cat) },
@@ -435,6 +523,18 @@ fn do_import(c: &mut Ctx) {
         "folder": folders::option_path(c, g.get_import_folder()),
         "copy": copy,
     });
+    if c.remote {
+        // files of this computer are sent; links are fetched by the server
+        let (urls, local): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|p| p.contains("://"));
+        if !local.is_empty() {
+            let finish = json!({ "kind": body["kind"], "category": body["category"], "folder": body["folder"] });
+            upload_import(c, &local, finish, g.get_import_recursive());
+        }
+        if urls.is_empty() {
+            return;
+        }
+        body["paths"] = json!(urls);
+    }
     g.set_importing(true);
     let ch = c.model.ch();
     c.worker.spawn(move |api| {

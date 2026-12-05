@@ -18,25 +18,38 @@ use crate::error::{ApiError, ApiResult};
 
 #[derive(Deserialize)]
 pub struct ExportBody {
-    /// Archive to write (on the server).
+    /// Archive to write (on the server); empty with `download`.
+    #[serde(default)]
     pub path: String,
     #[serde(default)]
     pub parts: Parts,
+    /// Write the archive for downloading (`GET /downloads/{name}`).
+    #[serde(default)]
+    pub download: bool,
 }
 
 /// Start exporting a channel (admin: the archive may hold stream keys).
 pub async fn export(State(s): State<AppState>, c: Caller, Path(id): Path<String>, Json(b): Json<ExportBody>) -> ApiResult<Json<Value>> {
     c.require(Role::Admin)?;
     let name = channel(&s, &id)?.read(|d| d.config.name.clone());
-    let path = PathBuf::from(b.path.trim());
+    let path = if b.download {
+        let target = super::files::export_target(&s.engine.project_root, &id);
+        if let Some(d) = target.parent() {
+            std::fs::create_dir_all(d).map_err(|e| ApiError::bad_request(e.to_string()))?;
+        }
+        target
+    } else {
+        PathBuf::from(b.path.trim())
+    };
     if path.as_os_str().is_empty() {
         return Err(ApiError::bad_request("archive path is empty"));
     }
+    let download = b.download.then(|| path.file_name().map(|n| n.to_string_lossy().into_owned())).flatten();
     let engine = s.engine.clone();
     let title = format!("Экспорт канала «{}»", if name.is_empty() { &id } else { &name });
     let ch = id.clone();
     let job = s.engine.jobs.spawn("export_channel", &title, Some(&id), move |ctl| engine.export_channel(ch, path, b.parts, ctl));
-    Ok(Json(json!({ "job": job })))
+    Ok(Json(json!({ "job": job, "download": download })))
 }
 
 #[derive(Deserialize)]

@@ -68,7 +68,7 @@ pub struct GraphicsState {
     rendering: bool,
     render_again: bool,
     last_edit: Option<(String, Instant)>,
-    templates: Vec<PathBuf>,
+    templates: Vec<Template>,
     /// Selected text line of a plate.
     field: usize,
     fonts: fonts::FontList,
@@ -756,6 +756,29 @@ fn props_changed(c: &mut Ctx) {
     flags(c);
 }
 
+/// A file picked on this computer for the graphics: used as it is when the
+/// server works here, otherwise sent to the channel first (`set` gets the
+/// path the server knows).
+pub(super) fn use_file(c: &mut Ctx, path: PathBuf, kind: crate::net::upload::Kind, set: impl FnOnce(&mut Ctx, String) + Send + 'static) {
+    if !c.remote {
+        set(c, path.to_string_lossy().into_owned());
+        return;
+    }
+    let ch = c.model.ch();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    super::jobs::transfer(
+        c,
+        format!("Отправка «{name}» на сервер"),
+        Some(ch.clone()),
+        move |api, progress| api.upload(Some(&ch), kind, &path, &json!({}), progress),
+        move |c, r| match r.map(|v| v["path"].as_str().map(str::to_string)) {
+            Ok(Some(p)) => set(c, p),
+            Ok(None) => c.toast("Сервер не сообщил, куда сохранил файл", true),
+            Err(e) => c.toast(format!("Отправка «{name}»: {e}"), true),
+        },
+    );
+}
+
 /// Choose the image of the selected element with a file dialog.
 fn pick_image(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
@@ -768,9 +791,13 @@ fn pick_image(c: &mut Ctx) {
         dlg = dlg.set_directory(dir);
     }
     let Some(path) = dlg.pick_file() else { return };
-    c.gfx.force_render = true;
-    g.set_p_path(s(path.to_string_lossy().to_string()));
-    props_changed(c);
+    use_file(c, path, crate::net::upload::Kind::Asset, |c, path| {
+        c.gfx.force_render = true;
+        if let Some(ui) = c.window() {
+            ui.global::<Gfx>().set_p_path(s(path));
+        }
+        props_changed(c);
+    });
 }
 
 // ------------------------------------------------------------ canvas edits
@@ -1646,21 +1673,53 @@ fn var_add(c: &mut Ctx) {
 
 // ------------------------------------------------------------ templates
 
+/// A saved design: a file on this computer, or shared on a remote server
+/// (`/graphics/templates`) by everyone who works with it.
+#[derive(Clone)]
+pub enum Template {
+    File(PathBuf),
+    Server(String, serde_json::Value),
+}
+
+impl Template {
+    fn name(&self) -> String {
+        match self {
+            Template::File(p) => p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(),
+            Template::Server(name, _) => name.clone(),
+        }
+    }
+}
+
 fn templates_dir() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("liverix").join("gfx-templates"))
 }
 
-fn templates_list(c: &mut Ctx) {
+fn show_templates(c: &mut Ctx, list: Vec<Template>) {
     let Some(ui) = c.window() else { return };
+    ui.global::<Gfx>().set_templates(vec_model(list.iter().map(|t| s(t.name())).collect()));
+    c.gfx.templates = list;
+}
+
+fn templates_list(c: &mut Ctx) {
+    if c.remote {
+        c.worker.spawn(|api| {
+            let list = api.get::<serde_json::Value>("/graphics/templates")?;
+            let list: Vec<Template> = list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| Some(Template::Server(t["name"].as_str()?.to_string(), t["data"].clone())))
+                .collect();
+            Ok(Msg::Apply(Box::new(move |c| show_templates(c, list))))
+        });
+        return;
+    }
     let mut files: Vec<PathBuf> = templates_dir()
         .and_then(|d| std::fs::read_dir(d).ok())
         .map(|it| it.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect())
         .unwrap_or_default();
     files.sort();
-    ui.global::<Gfx>().set_templates(vec_model(
-        files.iter().map(|p| s(p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default())).collect(),
-    ));
-    c.gfx.templates = files;
+    show_templates(c, files.into_iter().map(Template::File).collect());
 }
 
 fn template_save(c: &mut Ctx) {
@@ -1672,10 +1731,29 @@ fn template_save(c: &mut Ctx) {
         .chars()
         .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' || ch == ' ' { ch } else { '_' })
         .collect();
-    let (Some(dir), Some(cfg)) = (templates_dir(), c.gfx.draft.clone()) else { return };
+    let Some(cfg) = c.gfx.draft.clone() else { return };
     if name.is_empty() {
         return;
     }
+    if c.remote {
+        c.worker.spawn(move |api| {
+            let r = api.put(&format!("/graphics/templates/{}", crate::net::api::enc(&name)), &cfg);
+            Ok(Msg::Apply(Box::new(move |c| {
+                match r {
+                    Ok(_) => {
+                        c.toast(format!("Шаблон «{name}» сохранён на сервере"), false);
+                        if let Some(ui) = c.window() {
+                            ui.global::<Gfx>().set_template_name(SharedString::new());
+                        }
+                    }
+                    Err(e) => c.toast(format!("Не удалось сохранить шаблон: {e}"), true),
+                }
+                templates_list(c);
+            })))
+        });
+        return;
+    }
+    let Some(dir) = templates_dir() else { return };
     let path = dir.join(format!("{name}.json"));
     let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, serde_json::to_vec_pretty(&cfg).unwrap_or_default()));
     match result {
@@ -1689,19 +1767,22 @@ fn template_save(c: &mut Ctx) {
 }
 
 fn template_apply(c: &mut Ctx, i: usize) {
-    let Some(path) = c.gfx.templates.get(i).cloned() else { return };
-    let parsed = std::fs::read(&path)
-        .map_err(|e| e.to_string())
-        .and_then(|b| serde_json::from_slice::<GraphicsConfig>(&b).map_err(|e| e.to_string()));
+    let Some(t) = c.gfx.templates.get(i).cloned() else { return };
+    let parsed = match &t {
+        Template::File(path) => std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| serde_json::from_slice::<GraphicsConfig>(&b).map_err(|e| e.to_string())),
+        Template::Server(_, data) => serde_json::from_value::<GraphicsConfig>(data.clone()).map_err(|e| e.to_string()),
+    };
     match parsed {
-        Ok(t) => {
-            let name = path.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+        Ok(cfg) => {
+            let name = t.name();
             c.ask(
                 "Применить шаблон?",
                 &format!("Текущее оформление будет заменено шаблоном «{name}». Это можно отменить (Ctrl+Z) до сохранения."),
                 "Применить",
                 move |c| {
-                    mutate(c, None, |cfg| *cfg = t);
+                    mutate(c, None, |d| *d = cfg);
                     c.gfx.selected = None;
                     refresh(c);
                 },
@@ -1712,17 +1793,35 @@ fn template_apply(c: &mut Ctx, i: usize) {
 }
 
 fn template_delete(c: &mut Ctx, i: usize) {
-    let Some(path) = c.gfx.templates.get(i).cloned() else { return };
-    let name = path.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+    let Some(t) = c.gfx.templates.get(i).cloned() else { return };
+    let name = t.name();
+    let whose = if matches!(t, Template::Server(..)) {
+        "с сервера (у всех операторов)"
+    } else {
+        "с этого компьютера"
+    };
     c.ask(
         "Удалить шаблон?",
-        &format!("Шаблон «{name}» будет удалён с этого компьютера."),
+        &format!("Шаблон «{name}» будет удалён {whose}."),
         "Удалить",
-        move |c| {
-            if let Err(e) = std::fs::remove_file(&path) {
-                c.toast(format!("Не удалось удалить: {e}"), true);
+        move |c| match t {
+            Template::File(path) => {
+                if let Err(e) = std::fs::remove_file(&path) {
+                    c.toast(format!("Не удалось удалить: {e}"), true);
+                }
+                templates_list(c);
             }
-            templates_list(c);
+            Template::Server(name, _) => {
+                c.worker.spawn(move |api| {
+                    let r = api.delete(&format!("/graphics/templates/{}", crate::net::api::enc(&name)));
+                    Ok(Msg::Apply(Box::new(move |c| {
+                        if let Err(e) = r {
+                            c.toast(format!("Не удалось удалить: {e}"), true);
+                        }
+                        templates_list(c);
+                    })))
+                });
+            }
         },
     );
 }

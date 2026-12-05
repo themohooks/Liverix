@@ -45,4 +45,9 @@ export global Settings {
     callback notify-test();
     callback reset-layout();
     callback reset-all();
+    // working with a remote server (signed in as `user`)
+    in property <bool> remote;
+    in property <string> user;
+    callback switch-server();
+    callback sign-out();
 }

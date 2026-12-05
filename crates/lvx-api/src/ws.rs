@@ -17,7 +17,7 @@ use crate::error::ApiResult;
 
 pub async fn events_all(State(s): State<AppState>, c: Caller, ws: WebSocketUpgrade) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
-    let chans: Vec<ChannelHandle> = s.engine.channels();
+    let chans: Vec<ChannelHandle> = s.engine.channels().into_iter().filter(|h| c.sees(h.id())).collect();
     Ok(ws.on_upgrade(move |sock| stream(sock, chans)))
 }
 

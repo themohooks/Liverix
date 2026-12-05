@@ -1,15 +1,26 @@
 //! Background jobs of the server: progress in the app bar and a list with
 //! cancel / dismiss; finished jobs trigger their follow-up (reload the
 //! library after copying media, report where an export was written).
+//! Transfers between this computer and a remote server ([`transfer`]) are
+//! shown in the same list.
 
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use slint::ComponentHandle;
 
 use super::{Ctx, vec_model, with};
 use crate::model::JobView;
 use crate::net::Msg;
+use crate::net::api::Api;
+use crate::net::upload::CANCELLED;
 use crate::shell::{AppWindow, JobRow, Jobs};
+
+/// Ids of transfers of this window (above the server's job ids).
+const LOCAL_BASE: u64 = 1 << 30;
 
 #[derive(Default)]
 pub struct JobsState {
@@ -17,11 +28,32 @@ pub struct JobsState {
     running: HashSet<u64>,
     /// Jobs started from this window (only those get follow-ups / toasts).
     mine: HashSet<u64>,
+    /// The server's list, as last received.
+    last: Vec<JobView>,
+    /// Uploads and downloads running in this window.
+    local: Vec<Local>,
+    next_local: u64,
+    /// Follow-ups that replace the usual one ([`then`]).
+    follow: std::collections::HashMap<u64, FollowUp>,
+}
+
+/// What to do when a job ends, instead of the usual.
+type FollowUp = Box<dyn FnOnce(&mut Ctx, &JobView)>;
+
+struct Local {
+    view: JobView,
+    cancel: Arc<AtomicBool>,
 }
 
 pub fn connect(ui: &AppWindow) {
     ui.global::<Jobs>().on_cancel(|id| {
         with(move |c| {
+            if id as u64 >= LOCAL_BASE {
+                if let Some(l) = c.jobs.local.iter().find(|l| l.view.id == id as u64) {
+                    l.cancel.store(true, Ordering::Release);
+                }
+                return;
+            }
             c.worker.spawn(move |api| {
                 api.delete(&format!("/jobs/{id}"))?;
                 Ok(Msg::Apply(Box::new(|_| {})))
@@ -30,10 +62,80 @@ pub fn connect(ui: &AppWindow) {
     });
 }
 
+/// Run a transfer between this computer and the server (`work` gets the
+/// progress callback: `(done, total)` bytes, false = cancelled); it is
+/// shown with the server's jobs and can be cancelled there. `done` gets the
+/// result unless the user cancelled.
+pub fn transfer<W, D>(c: &mut Ctx, title: String, channel: Option<String>, work: W, done: D)
+where
+    W: FnOnce(&Api, &dyn Fn(u64, u64) -> bool) -> Result<Value, String> + Send + 'static,
+    D: FnOnce(&mut Ctx, Result<Value, String>) + Send + 'static,
+{
+    let id = LOCAL_BASE + c.jobs.next_local;
+    c.jobs.next_local += 1;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let view = JobView {
+        id,
+        kind: "transfer".into(),
+        title: title.clone(),
+        channel,
+        state: "running".into(),
+        progress: 0.0,
+        message: String::new(),
+        result: None,
+        eta_secs: None,
+        speed: None,
+    };
+    c.jobs.local.push(Local { view, cancel: cancel.clone() });
+    render(c);
+    let notify = c.worker.notifier();
+    c.worker.spawn(move |api| {
+        let start = Instant::now();
+        let shown = std::sync::Mutex::new(None::<Instant>);
+        let progress = |sent: u64, total: u64| -> bool {
+            if cancel.load(Ordering::Acquire) {
+                return false;
+            }
+            let mut last = shown.lock().unwrap_or_else(|e| e.into_inner());
+            if last.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) || sent == total {
+                *last = Some(Instant::now());
+                let speed = sent as f64 / start.elapsed().as_secs_f64().max(0.001);
+                let eta = (speed > 1.0 && total > sent).then(|| ((total - sent) as f64 / speed) as u64);
+                let frac = if total > 0 { sent as f32 / total as f32 } else { 0.0 };
+                notify(Msg::Apply(Box::new(move |c| {
+                    if let Some(l) = c.jobs.local.iter_mut().find(|l| l.view.id == id) {
+                        l.view.progress = frac;
+                        l.view.speed = Some(speed);
+                        l.view.eta_secs = eta;
+                    }
+                    render(c);
+                })));
+            }
+            true
+        };
+        let r = work(api, &progress);
+        Ok(Msg::Apply(Box::new(move |c| {
+            c.jobs.local.retain(|l| l.view.id != id);
+            render(c);
+            match r {
+                Err(e) if e == CANCELLED => c.toast(format!("{title}: отменено"), false),
+                r => done(c, r),
+            }
+        })))
+    });
+}
+
 /// Remember a job started here (its completion gets a follow-up).
 pub fn started(c: &mut Ctx, job: u64) {
     c.jobs.mine.insert(job);
     c.jobs.running.insert(job);
+}
+
+/// Remember a job started here and what to do when it ends (instead of the
+/// usual report).
+pub fn then(c: &mut Ctx, job: u64, f: impl FnOnce(&mut Ctx, &JobView) + 'static) {
+    started(c, job);
+    c.jobs.follow.insert(job, Box::new(f));
 }
 
 fn state_text(j: &JobView) -> String {
@@ -62,12 +164,23 @@ pub fn changed(c: &mut Ctx, list: Vec<JobView>) {
     for j in ended {
         c.jobs.running.remove(&j.id);
         if c.jobs.mine.remove(&j.id) {
-            finished(c, j);
+            match c.jobs.follow.remove(&j.id) {
+                Some(f) => f(c, j),
+                None => finished(c, j),
+            }
         }
     }
     for j in list.iter().filter(|j| j.state == "running") {
         c.jobs.running.insert(j.id);
     }
+    c.jobs.last = list;
+    render(c);
+}
+
+/// Server jobs and transfers of this window in the app bar and the list.
+fn render(c: &mut Ctx) {
+    let mut list = c.jobs.last.clone();
+    list.extend(c.jobs.local.iter().map(|l| l.view.clone()));
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Jobs>();
     let running: Vec<&JobView> = list.iter().filter(|j| j.state == "running").collect();

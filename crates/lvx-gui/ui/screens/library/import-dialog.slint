@@ -30,7 +30,7 @@ export component ImportDialog inherits Dialog {
             horizontal-stretch: 1;
             label: "Файлы, папка или URL";
             text <=> Lib.import-path;
-            placeholder: "D:/media/news или https://…";
+            placeholder: Lib.remote ? "Файлы с этого компьютера или https://…" : "D:/media/news или https://…";
             supporting: "Несколько путей — через «;»";
             has-leading: true;
             leading-icon: Icons.folder-open;
@@ -83,11 +83,11 @@ export component ImportDialog inherits Dialog {
         current-index <=> Lib.import-folder;
         container-color: Theme.color.surface-container-high;
     }
-    Switch {
+    if !Lib.remote: Switch {
         text: "Копировать в хранилище канала";
         checked <=> Lib.import-copy;
     }
-    Label {
+    if !Lib.remote: Label {
         text: Lib.import-copy
             ? "Файлы копируются в папку канала под служебными именами — медиатека не зависит от исходных файлов. В списке остаются исходное имя и ваше название."
             : "Файлы остаются на месте: если их переместить или удалить, ролик пропадёт из эфира.";

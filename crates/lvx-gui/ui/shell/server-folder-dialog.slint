@@ -1,0 +1,106 @@
+// Choosing a folder on the server (record folder, folder of a new or an
+// imported channel) when the interface works with a remote server.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Dialog, DialogActions } from "../components/dialog.slint";
+import { Label } from "../components/label.slint";
+import { Icon } from "../components/icon.slint";
+import { IconButton } from "../components/icon-button.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { Interactive } from "../components/interactive.slint";
+import { TextField } from "../components/text-field.slint";
+import { LinearProgress } from "../components/feedback.slint";
+import { ServerFiles } from "../state/server-files-state.slint";
+
+export component ServerFolderDialog inherits Dialog {
+    open: ServerFiles.open;
+    dialog-width: 600px;
+    title: ServerFiles.title;
+    text: "Папки на сервере";
+    dismissed => {
+        ServerFiles.open = false;
+    }
+
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        IconButton {
+            icon: Icons.arrow-upward;
+            tooltip: "На уровень выше";
+            enabled: ServerFiles.can-up;
+            clicked => { ServerFiles.up(); }
+        }
+        Label {
+            text: ServerFiles.path == "" ? "Доступные папки" : ServerFiles.path;
+            mono: ServerFiles.path != "";
+            horizontal-stretch: 1;
+        }
+    }
+    if ServerFiles.loading: LinearProgress { indeterminate: true; }
+    if ServerFiles.error != "": Label {
+        text: ServerFiles.error;
+        color: Theme.color.error;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        height: 320px;
+        border-width: 1px;
+        border-color: Theme.color.outline-variant;
+        border-radius: Theme.radius-s;
+        ScrollView {
+            VerticalLayout {
+                for e[i] in ServerFiles.entries: Interactive {
+                    height: 36px;
+                    enabled: e.dir;
+                    clicked => { ServerFiles.enter(i); }
+                    HorizontalLayout {
+                        padding-left: Theme.sp3;
+                        padding-right: Theme.sp3;
+                        spacing: Theme.sp2;
+                        if e.dir: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.folder-open; }
+                        }
+                        Label {
+                            text: e.name;
+                            horizontal-stretch: 1;
+                            color: e.dir ? Theme.color.on-surface : Theme.color.on-surface-variant;
+                        }
+                        Label { text: e.info; color: Theme.color.on-surface-variant; type-style: Theme.body-small; }
+                    }
+                }
+            }
+        }
+    }
+    if ServerFiles.path != "": HorizontalLayout {
+        spacing: Theme.sp2;
+        TextField {
+            label: "Новая папка";
+            horizontal-stretch: 1;
+            text <=> ServerFiles.new-folder;
+            accepted => { ServerFiles.create-folder(); }
+        }
+        VerticalLayout {
+            alignment: start;
+            Button {
+                text: "Создать";
+                variant: ButtonVariant.outlined;
+                enabled: ServerFiles.new-folder != "";
+                clicked => { ServerFiles.create-folder(); }
+            }
+        }
+    }
+    DialogActions {
+        Button {
+            text: "Отмена";
+            variant: ButtonVariant.text;
+            clicked => { ServerFiles.open = false; }
+        }
+        Button {
+            text: "Выбрать эту папку";
+            enabled: ServerFiles.path != "" && !ServerFiles.loading;
+            clicked => { ServerFiles.choose(); }
+        }
+    }
+}

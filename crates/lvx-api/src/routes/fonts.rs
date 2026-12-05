@@ -70,27 +70,33 @@ pub async fn add(State(s): State<AppState>, c: Caller, Path(id): Path<String>, J
     let root = h.shared.root.clone();
     let stored = tokio::task::spawn_blocking(move || -> Result<String, String> {
         let data = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
-        if !lvx_gfx::fonts::is_usable(&data) {
-            return Err(format!("{}: not a usable font", src.display()));
-        }
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font.ttf".into());
-        let mut target = dir.join(&name);
-        // a different file of the same name gets a number
-        let mut n = 2;
-        while target.exists() && std::fs::read(&target).ok().as_deref() != Some(&data[..]) {
-            let stem = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let ext = std::path::Path::new(&name).extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            target = dir.join(format!("{stem}-{n}.{ext}"));
-            n += 1;
-        }
-        std::fs::write(&target, &data).map_err(|e| format!("{}: {e}", target.display()))?;
-        Ok(paths::to_stored(&root, &target))
+        store_font(&root, &dir, &name, &data)
     })
     .await
     .map_err(|e| ApiError::bad_request(e.to_string()))?
     .map_err(ApiError::bad_request)?;
     Ok(Json(json!({ "path": stored })))
+}
+
+/// The channel's font folder.
+pub(crate) fn fonts_dir(channel_dir: &std::path::Path) -> PathBuf {
+    channel_dir.join(FONTS_DIR)
+}
+
+/// Save font `data` named `name` into the channel's font folder `dir`;
+/// returns the stored path (blocking).
+pub(crate) fn store_font(root: &std::path::Path, dir: &std::path::Path, name: &str, data: &[u8]) -> Result<String, String> {
+    if !is_font(std::path::Path::new(name)) {
+        return Err("not a font file (.ttf, .otf, .ttc)".into());
+    }
+    if !lvx_gfx::fonts::is_usable(data) {
+        return Err(format!("{name}: not a usable font"));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let target = crate::upload::unique_target(dir, name, data);
+    std::fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(paths::to_stored(root, &target))
 }
 
 #[derive(Deserialize)]
