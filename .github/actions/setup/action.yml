@@ -1,4 +1,4 @@
-name: Set up LauraBoard build environment
+name: Set up Liverix build environment
 description: Install native GUI dependencies, Rust and the Cargo cache
 inputs:
   toolchain:

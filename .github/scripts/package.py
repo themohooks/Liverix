@@ -23,10 +23,10 @@ RUNTIME_LIBRARIES = ("libfontconfig.so.1", "libxkbcommon.so.0", "libxkbcommon-x1
                      "libwayland-client.so.0", "libwayland-cursor.so.0", "libwayland-egl.so.1")
 DESKTOP = """[Desktop Entry]
 Type=Application
-Name=LauraBoard
+Name=Liverix
 Comment=TV playout and broadcast automation
-Exec=lauraboard
-Icon=lauraboard
+Exec=liverix
+Icon=liverix
 Terminal=false
 Categories=AudioVideo;Video;
 """
@@ -60,29 +60,29 @@ def unpack(archive, destination):
 
 
 def installed_tree(stage, root):
-    shutil.copytree(stage, root / "opt/lauraboard")
-    write(root / "usr/bin/lauraboard", '#!/bin/sh\nexec /opt/lauraboard/lauraboard "$@"\n', 0o755)
-    write(root / "usr/share/applications/lauraboard.desktop", DESKTOP)
-    icon = root / "usr/share/icons/hicolor/scalable/apps/lauraboard.svg"
+    shutil.copytree(stage, root / "opt/liverix")
+    write(root / "usr/bin/liverix", '#!/bin/sh\nexec /opt/liverix/liverix "$@"\n', 0o755)
+    write(root / "usr/share/applications/liverix.desktop", DESKTOP)
+    icon = root / "usr/share/icons/hicolor/scalable/apps/liverix.svg"
     icon.parent.mkdir(parents=True)
-    shutil.copy2(stage / "lauraboard.svg", icon)
+    shutil.copy2(stage / "liverix.svg", icon)
 
 
 def deb(stage, destination, version, arch, temporary):
     root = temporary / "deb"
     installed_tree(stage, root)
     # Let dpkg derive versioned ELF dependencies, then include dlopen libraries.
-    write(temporary / "debian/control", "Source: lauraboard\n\nPackage: lauraboard\nArchitecture: any\nDescription: TV playout\n")
-    binaries = [stage / "lauraboard", *(stage / tool for tool in ("ffmpeg", "ffprobe", "lauraboard-webview") if (stage / tool).exists())]
+    write(temporary / "debian/control", "Source: liverix\n\nPackage: liverix\nArchitecture: any\nDescription: TV playout\n")
+    binaries = [stage / "liverix", *(stage / tool for tool in ("ffmpeg", "ffprobe", "liverix-webview") if (stage / tool).exists())]
     dependencies = run("dpkg-shlibdeps", "-O", *(f"-e{binary}" for binary in binaries),
                        cwd=temporary, capture_output=True, text=True).stdout.strip().removeprefix("shlibs:Depends=")
     dependencies += ", libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libgl1, libgtk-3-0, libwebkit2gtk-4.1-0"
-    write(root / "DEBIAN/control", f"""Package: lauraboard
+    write(root / "DEBIAN/control", f"""Package: liverix
 Version: {version.replace('-', '~', 1)}
 Section: video
 Priority: optional
 Architecture: {DEB_ARCH[arch]}
-Maintainer: LauraBoard contributors
+Maintainer: Liverix contributors
 Depends: {dependencies}
 Description: TV playout and broadcast automation
 """)
@@ -90,7 +90,7 @@ Description: TV playout and broadcast automation
     run("dpkg-deb", "--info", destination)
     extracted = temporary / "deb-check"
     run("dpkg-deb", "--extract", destination, extracted)
-    release.smoke(extracted / "opt/lauraboard/lauraboard", version)
+    release.smoke(extracted / "opt/liverix/liverix", version)
 
 
 def rpm(stage, destination, version, arch, temporary):
@@ -98,12 +98,12 @@ def rpm(stage, destination, version, arch, temporary):
     installed_tree(stage, root)
     top = temporary / "rpmbuild"
     top.mkdir()
-    spec = temporary / "lauraboard.spec"
+    spec = temporary / "liverix.spec"
     library_suffix = "" if arch == "x86" else "()(64bit)"
     dependencies = ", ".join(library + library_suffix for library in (*RUNTIME_LIBRARIES, "libGL.so.1", "libgtk-3.so.0", "libwebkit2gtk-4.1.so.0"))
     write(spec, f"""%global __os_install_post %{{nil}}
 %global _build_id_links none
-Name: lauraboard
+Name: liverix
 Version: {version.replace('-', '~', 1)}
 Release: 1
 Summary: TV playout and broadcast automation
@@ -111,7 +111,7 @@ License: MIT
 Requires: {dependencies}
 
 %description
-LauraBoard desktop application and CLI.
+Liverix desktop application and CLI.
 
 %prep
 %build
@@ -120,10 +120,10 @@ mkdir -p %{{buildroot}}
 cp -a "{root}/." %{{buildroot}}/
 
 %files
-/opt/lauraboard
-/usr/bin/lauraboard
-/usr/share/applications/lauraboard.desktop
-/usr/share/icons/hicolor/scalable/apps/lauraboard.svg
+/opt/liverix
+/usr/bin/liverix
+/usr/share/applications/liverix.desktop
+/usr/share/icons/hicolor/scalable/apps/liverix.svg
 """)
     run("rpmbuild", "-bb", "--define", f"_topdir {top}", "--target", RPM_ARCH[arch], spec)
     package, = (top / "RPMS").rglob("*.rpm")
@@ -136,13 +136,13 @@ cp -a "{root}/." %{{buildroot}}/
         run("rpm2cpio", destination, stdout=payload)
         payload.seek(0)
         run("cpio", "-id", "--quiet", cwd=extracted, stdin=payload)
-    release.smoke(extracted / "opt/lauraboard/lauraboard", version)
+    release.smoke(extracted / "opt/liverix/liverix", version)
 
 
 def linuxdeploy(arch, temporary):
     # Verify the bytes against GitHub's digest for the selected upstream asset.
     request = urllib.request.Request("https://api.github.com/repos/linuxdeploy/linuxdeploy/releases/tags/continuous",
-                                     headers={"User-Agent": "LauraBoard-build", **(
+                                     headers={"User-Agent": "Liverix-build", **(
                                          {"Authorization": f"Bearer {os.environ['GH_TOKEN']}"} if os.environ.get("GH_TOKEN") else {})})
     with urllib.request.urlopen(request, timeout=120) as response:
         metadata = json.load(response)
@@ -162,9 +162,9 @@ def linuxdeploy(arch, temporary):
 
 
 def appimage(stage, destination, version, arch, temporary):
-    root = temporary / "LauraBoard.AppDir"
+    root = temporary / "Liverix.AppDir"
     shutil.copytree(stage, root / "usr/bin")
-    desktop = temporary / "lauraboard.desktop"
+    desktop = temporary / "liverix.desktop"
     write(desktop, DESKTOP)
     run("desktop-file-validate", desktop)
     tool = linuxdeploy(arch, temporary)
@@ -172,14 +172,14 @@ def appimage(stage, destination, version, arch, temporary):
                        LDAI_OUTPUT=str(destination), LINUXDEPLOY_OUTPUT_VERSION=version)
     libraries = [argument for library in RUNTIME_LIBRARIES for argument in (
         "--library", str(Path("/usr/lib") / MULTIARCH[arch] / library))]
-    run(tool, "--appdir", root, "--executable", root / "usr/bin/lauraboard",
-        "--desktop-file", desktop, "--icon-file", stage / "lauraboard.svg", *libraries, "--output", "appimage",
+    run(tool, "--appdir", root, "--executable", root / "usr/bin/liverix",
+        "--desktop-file", desktop, "--icon-file", stage / "liverix.svg", *libraries, "--output", "appimage",
         cwd=temporary, env=environment)
     # Check CLI inside the actual AppImage, without requiring FUSE on the runner.
     run(destination, "--appimage-extract", cwd=temporary)
     extracted = temporary / "squashfs-root"
     output = run(extracted / "AppRun", "--version", env=environment, capture_output=True, text=True).stdout.strip()
-    if output != f"lauraboard {version}":
+    if output != f"liverix {version}":
         raise ValueError(f"Unexpected AppImage CLI version: {output}")
 
 
@@ -187,52 +187,52 @@ def aur(stage, destination, version, arch, temporary):
     root = temporary / "aur"
     root.mkdir()
     # A self-contained source package works for manual Actions builds as well as releases.
-    payload = root / "lauraboard-payload.tar.gz"
+    payload = root / "liverix-payload.tar.gz"
     release.archive(stage, payload)
     with payload.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     aur_arch = RPM_ARCH[arch]
     pkgver = version.replace("-", "_")
     dependencies = ["glibc", "gcc-libs", "fontconfig", "libxkbcommon", "libxkbcommon-x11", "wayland", "libglvnd", "openssl", "dbus", "gtk3", "webkit2gtk-4.1"]
-    write(root / "lauraboard.desktop", DESKTOP)
+    write(root / "liverix.desktop", DESKTOP)
     desktop_digest = hashlib.sha256(DESKTOP.encode()).hexdigest()
-    write(root / "PKGBUILD", f"""pkgname=lauraboard-bin
+    write(root / "PKGBUILD", f"""pkgname=liverix-bin
 pkgver={pkgver}
 pkgrel=1
 pkgdesc='TV playout and broadcast automation'
 arch=('{aur_arch}')
 license=('MIT')
 depends=({' '.join(repr(name) for name in dependencies)})
-provides=('lauraboard')
-conflicts=('lauraboard')
+provides=('liverix')
+conflicts=('liverix')
 options=('!strip')
-source=('lauraboard-payload.tar.gz' 'lauraboard.desktop')
+source=('liverix-payload.tar.gz' 'liverix.desktop')
 sha256sums=('{digest}' '{desktop_digest}')
 
 package() {{
-    install -dm755 "$pkgdir/opt/lauraboard" "$pkgdir/usr/bin"
-    cp -a "$srcdir/lauraboard-payload/." "$pkgdir/opt/lauraboard/"
-    printf '#!/bin/sh\\nexec /opt/lauraboard/lauraboard "$@"\\n' > "$pkgdir/usr/bin/lauraboard"
-    chmod 755 "$pkgdir/usr/bin/lauraboard"
-    install -Dm644 "$srcdir/lauraboard.desktop" "$pkgdir/usr/share/applications/lauraboard.desktop"
-    install -Dm644 "$pkgdir/opt/lauraboard/lauraboard.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/lauraboard.svg"
+    install -dm755 "$pkgdir/opt/liverix" "$pkgdir/usr/bin"
+    cp -a "$srcdir/liverix-payload/." "$pkgdir/opt/liverix/"
+    printf '#!/bin/sh\\nexec /opt/liverix/liverix "$@"\\n' > "$pkgdir/usr/bin/liverix"
+    chmod 755 "$pkgdir/usr/bin/liverix"
+    install -Dm644 "$srcdir/liverix.desktop" "$pkgdir/usr/share/applications/liverix.desktop"
+    install -Dm644 "$pkgdir/opt/liverix/liverix.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/liverix.svg"
 }}
 """)
-    write(root / ".SRCINFO", f"""pkgbase = lauraboard-bin
+    write(root / ".SRCINFO", f"""pkgbase = liverix-bin
 \tpkgdesc = TV playout and broadcast automation
 \tpkgver = {pkgver}
 \tpkgrel = 1
 \tarch = {aur_arch}
 \tlicense = MIT
-""" + "".join(f"\tdepends = {name}\n" for name in dependencies) + f"""\tprovides = lauraboard
-\tconflicts = lauraboard
+""" + "".join(f"\tdepends = {name}\n" for name in dependencies) + f"""\tprovides = liverix
+\tconflicts = liverix
 \toptions = !strip
-\tsource = lauraboard-payload.tar.gz
-\tsource = lauraboard.desktop
+\tsource = liverix-payload.tar.gz
+\tsource = liverix.desktop
 \tsha256sums = {digest}
 \tsha256sums = {desktop_digest}
 
-pkgname = lauraboard-bin
+pkgname = liverix-bin
 """)
     release.archive(root, destination)
 
@@ -244,7 +244,7 @@ def package(input_directory=None, output_directory=None):
     fmt = os.environ["PACKAGE_FORMAT"]
     system, arch = release.TARGETS[target]
     version = release.version()
-    prefix = f"lauraboard-{version}"
+    prefix = f"liverix-{version}"
     output_directory.mkdir(parents=True, exist_ok=True)
     if any(output_directory.iterdir()):
         raise ValueError("Package output must be empty")
@@ -258,7 +258,7 @@ def package(input_directory=None, output_directory=None):
         raise ValueError(f"{fmt} requires Linux")
     extensions = {"appimage": "AppImage", "debpackage": "deb", "rpmpackage": "rpm", "aur": "aur.tar.gz"}
     destination = output_directory / f"{prefix}-{target}.{extensions[fmt]}"
-    with tempfile.TemporaryDirectory(prefix="lauraboard-package-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="liverix-package-") as temporary:
         temporary = Path(temporary)
         stage = unpack(input_directory / f"{prefix}-{target}-desktop.tar.gz", temporary / "unpacked")
         {"appimage": appimage, "debpackage": deb, "rpmpackage": rpm, "aur": aur}[fmt](

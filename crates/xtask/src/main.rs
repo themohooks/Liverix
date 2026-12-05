@@ -2,10 +2,10 @@
 //!
 //! * `cargo dist [--linux]` — release build of the application and the installer
 //!   with the application packed inside → `target/dist/`;
-//! * `cargo xtask icons` — render `lauraboard.svg` into `lauraboard.ico`
+//! * `cargo xtask icons` — render `liverix.svg` into `liverix.ico`
 //!   (Windows executable icon, committed to the repository);
 //! * `cargo xtask backgrounds [--force]` — render the ready-made backgrounds
-//!   the engine embeds (`crates/lb-engine/assets/backgrounds/`).
+//!   the engine embeds (`crates/lvx-engine/assets/backgrounds/`).
 
 mod backgrounds;
 mod dist;
@@ -14,8 +14,8 @@ mod icons;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask <dist | icons | backgrounds>\n  dist   build target/dist/lauraboard-<version>-<os>-<arch>-setup[.exe]\n  icons  regenerate crates/lb-gui/assets/app/lauraboard.ico
-  backgrounds  render crates/lb-engine/assets/backgrounds (needs ffmpeg)";
+const USAGE: &str = "usage: cargo xtask <dist | icons | backgrounds>\n  dist   build target/dist/liverix-<version>-<os>-<arch>-setup[.exe]\n  icons  regenerate crates/lvx-gui/assets/app/liverix.ico
+  backgrounds  render crates/lvx-engine/assets/backgrounds (needs ffmpeg)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,5 +45,5 @@ pub fn root() -> PathBuf {
 }
 
 pub fn app_assets() -> PathBuf {
-    root().join("crates/lb-gui/assets/app")
+    root().join("crates/lvx-gui/assets/app")
 }

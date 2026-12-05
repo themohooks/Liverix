@@ -1,5 +1,5 @@
 {
-  "application": "LauraBoard",
+  "application": "Liverix",
   "version": "0.1.0",
   "revision": "553a617",
   "date": "2026-10-26",
@@ -52,7 +52,7 @@
       "mode": "live",
       "section": "ads",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {
@@ -60,7 +60,7 @@
       "mode": "live",
       "section": "ads",
       "options": {
-        "LB_SNAPSHOT_TAB": "2"
+        "LVX_SNAPSHOT_TAB": "2"
       }
     },
     {
@@ -68,7 +68,7 @@
       "mode": "live",
       "section": "jingles",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {
@@ -82,7 +82,7 @@
       "mode": "live",
       "section": "graphics",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {
@@ -90,7 +90,7 @@
       "mode": "live",
       "section": "graphics",
       "options": {
-        "LB_SNAPSHOT_TAB": "2"
+        "LVX_SNAPSHOT_TAB": "2"
       }
     },
     {
@@ -104,7 +104,7 @@
       "mode": "live",
       "section": "sources",
       "options": {
-        "LB_SNAPSHOT_RECORD": "1"
+        "LVX_SNAPSHOT_RECORD": "1"
       }
     },
     {
@@ -118,7 +118,7 @@
       "mode": "live",
       "section": "stats",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {
@@ -138,7 +138,7 @@
       "mode": "live",
       "section": "library",
       "options": {
-        "LB_SNAPSHOT_EDIT": "0"
+        "LVX_SNAPSHOT_EDIT": "0"
       }
     },
     {
@@ -146,7 +146,7 @@
       "mode": "live",
       "section": "jingles",
       "options": {
-        "LB_SNAPSHOT_WIZARD": "0"
+        "LVX_SNAPSHOT_WIZARD": "0"
       }
     },
     {
@@ -154,7 +154,7 @@
       "mode": "live",
       "section": "scenes",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0"
+        "LVX_SNAPSHOT_SELECT": "0"
       }
     },
     {
@@ -162,7 +162,7 @@
       "mode": "live",
       "section": "home",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "456,30"
+        "LVX_SNAPSHOT_CLICKS": "456,30"
       }
     },
     {
@@ -170,7 +170,7 @@
       "mode": "live",
       "section": "home",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "456,30;910,667"
+        "LVX_SNAPSHOT_CLICKS": "456,30;910,667"
       }
     },
     {
@@ -178,7 +178,7 @@
       "mode": "live",
       "section": "home",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "456,30;887,398"
+        "LVX_SNAPSHOT_CLICKS": "456,30;887,398"
       }
     },
     {
@@ -186,7 +186,7 @@
       "mode": "live",
       "section": "library",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1365,148"
+        "LVX_SNAPSHOT_CLICKS": "1365,148"
       }
     },
     {
@@ -194,7 +194,7 @@
       "mode": "live",
       "section": "schedule",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1328,730"
+        "LVX_SNAPSHOT_CLICKS": "1328,730"
       }
     },
     {
@@ -202,7 +202,7 @@
       "mode": "live",
       "section": "sources",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1328,158"
+        "LVX_SNAPSHOT_CLICKS": "1328,158"
       }
     },
     {
@@ -210,8 +210,8 @@
       "mode": "live",
       "section": "scenes",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0",
-        "LB_SNAPSHOT_CLICKS": "746,96"
+        "LVX_SNAPSHOT_SELECT": "0",
+        "LVX_SNAPSHOT_CLICKS": "746,96"
       }
     },
     {
@@ -219,8 +219,8 @@
       "mode": "live",
       "section": "scenes",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0",
-        "LB_SNAPSHOT_CLICKS": "900,96"
+        "LVX_SNAPSHOT_SELECT": "0",
+        "LVX_SNAPSHOT_CLICKS": "900,96"
       }
     },
     {
@@ -228,8 +228,8 @@
       "mode": "live",
       "section": "graphics",
       "options": {
-        "LB_SNAPSHOT_SELECT": "2",
-        "LB_SNAPSHOT_PLATE_EDITOR": "1"
+        "LVX_SNAPSHOT_SELECT": "2",
+        "LVX_SNAPSHOT_PLATE_EDITOR": "1"
       }
     },
     {
@@ -237,7 +237,7 @@
       "mode": "live",
       "section": "sources",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "810,489"
+        "LVX_SNAPSHOT_CLICKS": "810,489"
       }
     },
     {
@@ -265,7 +265,7 @@
       "mode": "live",
       "section": "home",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "456,30;1044,398"
+        "LVX_SNAPSHOT_CLICKS": "456,30;1044,398"
       }
     },
     {
@@ -273,7 +273,7 @@
       "mode": "live",
       "section": "playlists",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "496,107"
+        "LVX_SNAPSHOT_CLICKS": "496,107"
       }
     },
     {
@@ -281,7 +281,7 @@
       "mode": "live",
       "section": "playlists",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1360,155"
+        "LVX_SNAPSHOT_CLICKS": "1360,155"
       }
     },
     {
@@ -289,8 +289,8 @@
       "mode": "live",
       "section": "library",
       "options": {
-        "LB_SNAPSHOT_EDIT": "0",
-        "LB_SNAPSHOT_CLICKS": "1431,850"
+        "LVX_SNAPSHOT_EDIT": "0",
+        "LVX_SNAPSHOT_CLICKS": "1431,850"
       }
     },
     {
@@ -298,8 +298,8 @@
       "mode": "live",
       "section": "scenes",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0",
-        "LB_SNAPSHOT_CLICKS": "1415,850"
+        "LVX_SNAPSHOT_SELECT": "0",
+        "LVX_SNAPSHOT_CLICKS": "1415,850"
       }
     },
     {
@@ -307,7 +307,7 @@
       "mode": "live",
       "section": "library",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "378,95"
+        "LVX_SNAPSHOT_CLICKS": "378,95"
       }
     },
     {
@@ -315,7 +315,7 @@
       "mode": "live",
       "section": "graphics",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "310,155"
+        "LVX_SNAPSHOT_CLICKS": "310,155"
       }
     },
     {
@@ -323,9 +323,9 @@
       "mode": "live",
       "section": "graphics",
       "options": {
-        "LB_SNAPSHOT_SELECT": "2",
-        "LB_SNAPSHOT_PLATE_EDITOR": "1",
-        "LB_SNAPSHOT_CLICKS": "1186,241"
+        "LVX_SNAPSHOT_SELECT": "2",
+        "LVX_SNAPSHOT_PLATE_EDITOR": "1",
+        "LVX_SNAPSHOT_CLICKS": "1186,241"
       }
     },
     {
@@ -333,8 +333,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_EDIT": "0",
-        "LB_DOC_SCROLLS": "1250,700,-550"
+        "LVX_SNAPSHOT_EDIT": "0",
+        "LVX_DOC_SCROLLS": "1250,700,-550"
       }
     },
     {
@@ -342,8 +342,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_EDIT": "0",
-        "LB_DOC_SCROLLS": "1250,700,-1100"
+        "LVX_SNAPSHOT_EDIT": "0",
+        "LVX_DOC_SCROLLS": "1250,700,-1100"
       }
     },
     {
@@ -351,8 +351,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0",
-        "LB_DOC_SCROLLS": "1150,760,-650"
+        "LVX_SNAPSHOT_SELECT": "0",
+        "LVX_DOC_SCROLLS": "1150,760,-650"
       }
     },
     {
@@ -360,8 +360,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_SELECT": "0",
-        "LB_DOC_SCROLLS": "1150,760,-1150"
+        "LVX_SNAPSHOT_SELECT": "0",
+        "LVX_DOC_SCROLLS": "1150,760,-1150"
       }
     },
     {
@@ -369,8 +369,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1328,158",
-        "LB_DOC_SCROLLS": "800,600,-520"
+        "LVX_SNAPSHOT_CLICKS": "1328,158",
+        "LVX_DOC_SCROLLS": "800,600,-520"
       }
     },
     {
@@ -378,8 +378,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_RECORD": "1",
-        "LB_DOC_SCROLLS": "800,600,-500"
+        "LVX_SNAPSHOT_RECORD": "1",
+        "LVX_DOC_SCROLLS": "800,600,-500"
       }
     },
     {
@@ -387,7 +387,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_DOC_SCROLLS": "1100,700,-850"
+        "LVX_DOC_SCROLLS": "1100,700,-850"
       }
     },
     {
@@ -395,8 +395,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_TAB": "2",
-        "LB_DOC_SCROLLS": "1100,700,-500"
+        "LVX_SNAPSHOT_TAB": "2",
+        "LVX_DOC_SCROLLS": "1100,700,-500"
       }
     },
     {
@@ -404,7 +404,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_WIZARD": "1"
+        "LVX_SNAPSHOT_WIZARD": "1"
       }
     },
     {
@@ -412,7 +412,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_WIZARD": "2"
+        "LVX_SNAPSHOT_WIZARD": "2"
       }
     },
     {
@@ -420,7 +420,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_WIZARD": "3"
+        "LVX_SNAPSHOT_WIZARD": "3"
       }
     },
     {
@@ -428,9 +428,9 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_SELECT": "2",
-        "LB_SNAPSHOT_PLATE_EDITOR": "1",
-        "LB_DOC_SCROLLS": "970,650,-650"
+        "LVX_SNAPSHOT_SELECT": "2",
+        "LVX_SNAPSHOT_PLATE_EDITOR": "1",
+        "LVX_DOC_SCROLLS": "970,650,-650"
       }
     },
     {
@@ -444,7 +444,7 @@
       "mode": "live-scroll",
       "size": "1920x1080",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {
@@ -452,7 +452,7 @@
       "mode": "live-scroll",
       "size": "1920x1080",
       "options": {
-        "LB_SNAPSHOT_TAB": "2"
+        "LVX_SNAPSHOT_TAB": "2"
       }
     },
     {
@@ -460,7 +460,7 @@
       "mode": "live-scroll",
       "size": "1920x1080",
       "options": {
-        "LB_SNAPSHOT_TAB": "3"
+        "LVX_SNAPSHOT_TAB": "3"
       }
     },
     {
@@ -468,8 +468,8 @@
       "mode": "live-scroll",
       "size": "1920x1080",
       "options": {
-        "LB_SNAPSHOT_SELECT": "3",
-        "LB_DOC_SCROLLS": "1780,750,-650"
+        "LVX_SNAPSHOT_SELECT": "3",
+        "LVX_DOC_SCROLLS": "1780,750,-650"
       }
     },
     {
@@ -477,9 +477,9 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_SELECT": "2",
-        "LB_SNAPSHOT_PLATE_EDITOR": "1",
-        "LB_DOC_SCROLLS": "970,650,-430"
+        "LVX_SNAPSHOT_SELECT": "2",
+        "LVX_SNAPSHOT_PLATE_EDITOR": "1",
+        "LVX_DOC_SCROLLS": "970,650,-430"
       }
     },
     {
@@ -487,9 +487,9 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_SELECT": "2",
-        "LB_SNAPSHOT_PLATE_EDITOR": "1",
-        "LB_DOC_SCROLLS": "970,650,-1100"
+        "LVX_SNAPSHOT_SELECT": "2",
+        "LVX_SNAPSHOT_PLATE_EDITOR": "1",
+        "LVX_DOC_SCROLLS": "970,650,-1100"
       }
     },
     {
@@ -497,8 +497,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_RECORD": "1",
-        "LB_DOC_SCROLLS": "800,600,-290"
+        "LVX_SNAPSHOT_RECORD": "1",
+        "LVX_DOC_SCROLLS": "800,600,-290"
       }
     },
     {
@@ -506,8 +506,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "1328,158",
-        "LB_DOC_SCROLLS": "800,600,-280"
+        "LVX_SNAPSHOT_CLICKS": "1328,158",
+        "LVX_DOC_SCROLLS": "800,600,-280"
       }
     },
     {
@@ -515,8 +515,8 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_EDIT": "0",
-        "LB_DOC_SCROLLS": "1250,700,-2000"
+        "LVX_SNAPSHOT_EDIT": "0",
+        "LVX_DOC_SCROLLS": "1250,700,-2000"
       }
     },
     {
@@ -524,7 +524,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_DOC_SCROLLS": "1100,700,-430"
+        "LVX_DOC_SCROLLS": "1100,700,-430"
       }
     },
     {
@@ -532,7 +532,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_CLICKS": "640,332"
+        "LVX_SNAPSHOT_CLICKS": "640,332"
       }
     },
     {
@@ -540,7 +540,7 @@
       "mode": "live-scroll",
       "size": "1440x960",
       "options": {
-        "LB_SNAPSHOT_TAB": "1"
+        "LVX_SNAPSHOT_TAB": "1"
       }
     },
     {

@@ -1,4 +1,4 @@
-"""Add tutorial callouts to original LauraBoard captures (Pillow required).
+"""Add tutorial callouts to original Liverix captures (Pillow required).
 
 Run from anywhere: python docs/tools/annotate_screenshots.py
 Original PNGs are never modified. Coordinates target the reviewed 1440x960
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'screenshots/interface'
 DEST = ROOT / 'screenshots/guides'
-FONT = Path(__file__).resolve().parents[2] / 'crates/lb-gui/assets/fonts/Roboto.ttf'
+FONT = Path(__file__).resolve().parents[2] / 'crates/lvx-gui/assets/fonts/Roboto.ttf'
 
 # (input, output, title, [(rectangle, numbered label, badge centre)])
 SHOTS = [

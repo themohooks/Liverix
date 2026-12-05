@@ -31,12 +31,12 @@ class ReleaseTests(unittest.TestCase):
 
         for version in ("1.2.3", "1.2.3-rc.1"):
             with self.subTest(version=version):
-                text = release.download_table("example/lauraboard", version)
+                text = release.download_table("example/liverix", version)
                 buttons = Buttons()
                 buttons.feed(text)
                 self.assertEqual(len(buttons.links), 18)
                 self.assertEqual(len(set(buttons.links)), 18)
-                base = f"https://github.com/example/lauraboard/releases/download/v{version}/"
+                base = f"https://github.com/example/liverix/releases/download/v{version}/"
                 self.assertTrue(all(url.startswith(base) for url in buttons.links))
                 self.assertEqual({unquote(url.removeprefix(base)) for url in buttons.links}, release.expected_assets(version))
                 self.assertEqual(len(buttons.images), len(buttons.links))
@@ -115,26 +115,26 @@ class ReleaseTests(unittest.TestCase):
             directory = Path(temp)
             source = directory / "stage"
             source.mkdir()
-            (source / "lauraboard").write_bytes(b"binary")
-            (source / "lauraboard").chmod(0o755)
+            (source / "liverix").write_bytes(b"binary")
+            (source / "liverix").chmod(0o755)
             (source / "ffmpeg").write_bytes(b"ffmpeg")
             (source / "ffprobe").write_bytes(b"ffprobe")
-            browser = source / "lauraboard-webview"
+            browser = source / "liverix-webview"
             browser.parent.mkdir(parents=True, exist_ok=True)
             browser.write_bytes(b"native webview host")
             browser.chmod(0o755)
             release.archive(source, directory / "portable.zip")
             with zipfile.ZipFile(directory / "portable.zip") as archive:
-                self.assertEqual(archive.read("portable/lauraboard"), b"binary")
+                self.assertEqual(archive.read("portable/liverix"), b"binary")
             release.archive(source, directory / "portable.tar.gz")
             with tarfile.open(directory / "portable.tar.gz") as archive:
-                entry = archive.getmember("portable/lauraboard")
+                entry = archive.getmember("portable/liverix")
                 self.assertEqual(entry.mode & 0o111, 0o111)
                 for tool in ("ffmpeg", "ffprobe"):
                     self.assertEqual(archive.getmember(f"portable/{tool}").mode, 0o755)
                 # Windows chmod cannot set POSIX executable bits.
                 if release.os.name != "nt":
-                    self.assertEqual(archive.getmember("portable/lauraboard-webview").mode, 0o755)
+                    self.assertEqual(archive.getmember("portable/liverix-webview").mode, 0o755)
 
     def test_server_bundle_copies_both_tools_and_notices(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -148,7 +148,7 @@ class ReleaseTests(unittest.TestCase):
             notices.mkdir(parents=True)
             (notices / "LICENSE.txt").write_text("upstream notice")
             stage = root / "stage"
-            with mock.patch.dict("os.environ", {"LB_FFMPEG_DIR": str(bundle)}), mock.patch.object(release, "run") as run:
+            with mock.patch.dict("os.environ", {"LVX_FFMPEG_DIR": str(bundle)}), mock.patch.object(release, "run") as run:
                 release.bundle_ffmpeg(stage)
             self.assertEqual(run.call_count, 2)
             for tool in ("ffmpeg", "ffprobe"):
@@ -161,7 +161,7 @@ class ReleaseTests(unittest.TestCase):
     def test_inherited_versions_follow_a_root_only_bump(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for name in ("lauraboard", "other"):
+            for name in ("liverix", "other"):
                 folder = root / "crates" / name
                 folder.mkdir(parents=True)
                 (folder / "Cargo.toml").write_text('[package]\nversion.workspace = true\n')
@@ -177,10 +177,10 @@ class ReleaseTests(unittest.TestCase):
     def test_mismatched_crate_version_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "crates/lauraboard").mkdir(parents=True)
+            (root / "crates/liverix").mkdir(parents=True)
             (root / "crates/other").mkdir()
             (root / "Cargo.toml").write_text('[workspace.package]\nversion = "1.2.3"\n')
-            (root / "crates/lauraboard/Cargo.toml").write_text('[package]\nversion = "1.2.3"\n')
+            (root / "crates/liverix/Cargo.toml").write_text('[package]\nversion = "1.2.3"\n')
             (root / "crates/other/Cargo.toml").write_text('[package]\nversion = "1.2.4"\n')
             with self.assertRaisesRegex(ValueError, "Version mismatch"):
                 release.version(root)

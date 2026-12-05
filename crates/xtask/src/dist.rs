@@ -1,10 +1,10 @@
 //! `cargo dist`: one command from sources to an installer.
 //!
-//! 1. release build of `lauraboard` and of `lauraboard-setup` without payload
+//! 1. release build of `liverix` and of `liverix-setup` without payload
 //!    (that copy is shipped as the uninstaller);
 //! 2. stage the files and pack them with `manifest.json` into a zip;
-//! 3. rebuild `lauraboard-setup` with the zip embedded (`LB_PAYLOAD`);
-//! 4. `target/dist/lauraboard-<version>-<os>-<arch>-setup[.exe]`
+//! 3. rebuild `liverix-setup` with the zip embedded (`LVX_PAYLOAD`);
+//! 4. `target/dist/liverix-<version>-<os>-<arch>-setup[.exe]`
 //!    (`$CARGO_TARGET_DIR/dist` when that is set).
 //!
 //! Builds for the host OS. `cargo dist --linux` builds the Linux installer
@@ -39,7 +39,7 @@ fn linux_in_docker() -> Result<(), String> {
     let status = Command::new("docker")
         .args(["run", "--rm", "-v"])
         .arg(format!("{}:/src", root.display()))
-        .args(["-v", "lauraboard-cargo-registry:/usr/local/cargo/registry", "-w", "/src", "-e", "CARGO_TARGET_DIR=/src/target/linux"])
+        .args(["-v", "liverix-cargo-registry:/usr/local/cargo/registry", "-w", "/src", "-e", "CARGO_TARGET_DIR=/src/target/linux"])
         .args([LINUX_IMAGE, "bash", "-c", &script])
         .env("MSYS_NO_PATHCONV", "1")
         .status()
@@ -74,8 +74,8 @@ fn build() -> Result<(), String> {
     let dist = target.join("dist");
     let stage = dist.join("stage");
 
-    step(1, &format!("сборка LauraBoard {version} ({os}/{arch})"));
-    cargo(&root, &["build", "--locked", "--release", "-p", "lauraboard", "-p", "lb-installer", "-p", "lb-webview"], None)?;
+    step(1, &format!("сборка Liverix {version} ({os}/{arch})"));
+    cargo(&root, &["build", "--locked", "--release", "-p", "liverix", "-p", "lvx-installer", "-p", "lvx-webview"], None)?;
 
     step(2, "упаковка");
     let runtime = release.join("runtime");
@@ -89,19 +89,19 @@ fn build() -> Result<(), String> {
             .status()
             .map_err(|e| format!("web runtime: {e}"))?;
         if !status.success() {
-            return Err("не удалось подготовить движок LauraBoard".into());
+            return Err("не удалось подготовить движок Liverix".into());
         }
     }
     let _ = std::fs::remove_dir_all(&stage);
-    let binary = format!("lauraboard{EXE}");
+    let binary = format!("liverix{EXE}");
     let uninstaller = format!("uninstall{EXE}");
     let assets = crate::app_assets();
-    let gui_assets = root.join("crates/lb-gui/assets");
+    let gui_assets = root.join("crates/lvx-gui/assets");
     let mut files: Vec<(PathBuf, String)> = vec![
         (release.join(&binary), binary.clone()),
-        (release.join(format!("lauraboard-webview{EXE}")), format!("lauraboard-webview{EXE}")),
-        (release.join(format!("lauraboard-setup{EXE}")), uninstaller.clone()),
-        (assets.join("lauraboard.svg"), "lauraboard.svg".into()),
+        (release.join(format!("liverix-webview{EXE}")), format!("liverix-webview{EXE}")),
+        (release.join(format!("liverix-setup{EXE}")), uninstaller.clone()),
+        (assets.join("liverix.svg"), "liverix.svg".into()),
         (gui_assets.join("fonts/OFL-Roboto.txt"), "licenses/OFL-Roboto.txt".into()),
         (gui_assets.join("fonts/OFL-RobotoMono.txt"), "licenses/OFL-RobotoMono.txt".into()),
         (gui_assets.join("icons/LICENSE"), "licenses/MaterialSymbols-Apache-2.0.txt".into()),
@@ -110,7 +110,7 @@ fn build() -> Result<(), String> {
         collect_files(&release, &runtime, &mut files)?;
     }
     // README and docs/ are read on GitHub: the installed app needs neither
-    if let Some(bundle) = std::env::var_os("LB_FFMPEG_DIR") {
+    if let Some(bundle) = std::env::var_os("LVX_FFMPEG_DIR") {
         let bundle = PathBuf::from(bundle);
         for tool in ["ffmpeg", "ffprobe"] {
             let path = bundle.join(format!("{tool}{EXE}"));
@@ -129,16 +129,16 @@ fn build() -> Result<(), String> {
     let size: u64 = files.iter().map(|(_, rel)| std::fs::metadata(stage.join(rel)).map(|m| m.len()).unwrap_or(0)).sum();
     let manifest = serde_json::json!({
         "version": version, "os": os, "arch": arch,
-        "binary": binary, "icon": "lauraboard.svg", "uninstaller": uninstaller, "size": size,
+        "binary": binary, "icon": "liverix.svg", "uninstaller": uninstaller, "size": size,
     });
     let payload = dist.join(format!("payload-{os}-{arch}.zip"));
     pack(&stage, &files, &manifest, &payload, &[binary.as_str(), uninstaller.as_str(), "ffmpeg", "ffprobe", "ffmpeg.exe", "ffprobe.exe"])?;
     println!("    {} файлов, {} → {}", files.len(), mb(size), mb(len(&payload)));
 
     step(3, "сборка установщика с приложением внутри");
-    cargo(&root, &["build", "--locked", "--release", "-p", "lb-installer"], Some(&payload))?;
-    let out = dist.join(format!("lauraboard-{version}-{os}-{arch}-setup{EXE}"));
-    std::fs::copy(release.join(format!("lauraboard-setup{EXE}")), &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    cargo(&root, &["build", "--locked", "--release", "-p", "lvx-installer"], Some(&payload))?;
+    let out = dist.join(format!("liverix-{version}-{os}-{arch}-setup{EXE}"));
+    std::fs::copy(release.join(format!("liverix-setup{EXE}")), &out).map_err(|e| format!("{}: {e}", out.display()))?;
 
     step(4, "готово");
     println!("    {} ({})", out.display(), mb(len(&out)));
@@ -201,8 +201,8 @@ fn cargo(root: &Path, args: &[&str], payload: Option<&Path>) -> Result<(), Strin
     let mut cmd = Command::new(cargo);
     cmd.args(args).current_dir(root);
     match payload {
-        Some(p) => cmd.env("LB_PAYLOAD", p),
-        None => cmd.env_remove("LB_PAYLOAD"),
+        Some(p) => cmd.env("LVX_PAYLOAD", p),
+        None => cmd.env_remove("LVX_PAYLOAD"),
     };
     let status = cmd.status().map_err(|e| format!("cargo: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("cargo {} завершился с ошибкой", args.join(" "))) }

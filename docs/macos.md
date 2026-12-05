@@ -4,15 +4,15 @@
 
 CI проверяет desktop и server отдельно на Intel и Apple Silicon. Workflow `Build macOS` можно запустить вручную для обеих архитектур или одной выбранной; он проверяет GUI, HTML/SWF-захват и публикует `.app`-архив, DMG и серверный архив как артефакты запуска. Релиз использует тот же workflow.
 
-Откройте DMG и перенесите LauraBoard в «Программы». Приложение содержит FFmpeg/ffprobe с перемещаемыми библиотеками, небольшой WebView-компонент на системном WKWebView и автономный Ruffle. Для локальных CLI-команд можно использовать `/Applications/LauraBoard.app/Contents/MacOS/lauraboard`. Проекты и настройки хранятся вне `.app` и сохраняются при обновлении. Обновления из интерфейса скачивают подходящий DMG с проверкой SHA256.
+Откройте DMG и перенесите Liverix в «Программы». Приложение содержит FFmpeg/ffprobe с перемещаемыми библиотеками, небольшой WebView-компонент на системном WKWebView и автономный Ruffle. Для локальных CLI-команд можно использовать `/Applications/Liverix.app/Contents/MacOS/liverix`. Проекты и настройки хранятся вне `.app` и сохраняются при обновлении. Обновления из интерфейса скачивают подходящий DMG с проверкой SHA256.
 
 Поддерживаются Retina, системные файловые диалоги, Cmd-сочетания, значок в строке меню и аппаратный H.264 через VideoToolbox, если пробное кодирование FFmpeg проходит. Автовыбор кодека сохраняет программный fallback.
 
 Для запуска сервера после входа в учётную запись:
 
 ```sh
-lauraboard --project /path/to/project service install --name lauraboard
-lauraboard service uninstall --name lauraboard
+liverix --project /path/to/project service install --name liverix
+liverix service uninstall --name liverix
 ```
 
 Используется пользовательский LaunchAgent в `~/Library/LaunchAgents`, не systemd. До входа пользователя в систему такой агент не запускается.

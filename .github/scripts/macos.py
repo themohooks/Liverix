@@ -81,28 +81,28 @@ def copy_tools(destination, frameworks=None, notices=None):
 
 
 def info(version):
-    return {"CFBundleName": "LauraBoard", "CFBundleDisplayName": "LauraBoard", "CFBundleIdentifier": "org.lauraboard.desktop",
-            "CFBundleExecutable": "lauraboard", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version.split("-")[0],
-            "CFBundleVersion": version.split("-")[0], "LSMinimumSystemVersion": "15.0", "CFBundleIconFile": "lauraboard.icns", "NSHighResolutionCapable": True,
-            "NSLocalNetworkUsageDescription": "Вещание выбранного канала и управление LauraBoard в локальной сети."}
+    return {"CFBundleName": "Liverix", "CFBundleDisplayName": "Liverix", "CFBundleIdentifier": "org.liverix.desktop",
+            "CFBundleExecutable": "liverix", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version.split("-")[0],
+            "CFBundleVersion": version.split("-")[0], "LSMinimumSystemVersion": "15.0", "CFBundleIconFile": "liverix.icns", "NSHighResolutionCapable": True,
+            "NSLocalNetworkUsageDescription": "Вещание выбранного канала и управление Liverix в локальной сети."}
 
 
 def desktop(root, assets, version, target):
-    run("cargo", "build", "--release", "--locked", "-p", "lauraboard", "-p", "lb-webview")
+    run("cargo", "build", "--release", "--locked", "-p", "liverix", "-p", "lvx-webview")
     stage = root / "target/macos-desktop"
     if stage.exists():
         shutil.rmtree(stage)
-    app = stage / "LauraBoard.app"
+    app = stage / "Liverix.app"
     binary_dir = app / "Contents/MacOS"
     binary_dir.mkdir(parents=True)
-    shutil.copy2(root / "target/release/lauraboard", binary_dir / "lauraboard")
-    shutil.copy2(root / "target/release/lauraboard-webview", binary_dir / "lauraboard-webview")
+    shutil.copy2(root / "target/release/liverix", binary_dir / "liverix")
+    shutil.copy2(root / "target/release/liverix-webview", binary_dir / "liverix-webview")
     with (app / "Contents/Info.plist").open("wb") as output:
         plistlib.dump(info(version), output)
     (app / "Contents/PkgInfo").write_bytes(b"APPL????")
     resources = app / "Contents/Resources"
     resources.mkdir()
-    ico = (root / "crates/lb-gui/assets/app/lauraboard.ico").read_bytes()
+    ico = (root / "crates/lvx-gui/assets/app/liverix.ico").read_bytes()
     count = struct.unpack_from("<H", ico, 4)[0]
     for i in range(count):
         entry = 6 + i * 16
@@ -110,7 +110,7 @@ def desktop(root, assets, version, target):
             size, offset = struct.unpack_from("<II", ico, entry + 8)
             png = ico[offset:offset+size]
             chunk = b"ic08" + struct.pack(">I", size + 8) + png
-            (resources / "lauraboard.icns").write_bytes(b"icns" + struct.pack(">I", len(chunk)+8) + chunk)
+            (resources / "liverix.icns").write_bytes(b"icns" + struct.pack(">I", len(chunk)+8) + chunk)
             break
     import fetch_web_runtime
     runtime = root / "target/debug/runtime"
@@ -118,13 +118,13 @@ def desktop(root, assets, version, target):
     shutil.copytree(runtime / "ruffle", resources / "ruffle")
     licenses = resources / "licenses"
     licenses.mkdir(exist_ok=True)
-    gui_assets = root / "crates/lb-gui/assets"
+    gui_assets = root / "crates/lvx-gui/assets"
     for source, name in ((gui_assets / "fonts/OFL-Roboto.txt", "OFL-Roboto.txt"), (gui_assets / "fonts/OFL-RobotoMono.txt", "OFL-RobotoMono.txt"), (gui_assets / "icons/LICENSE", "MaterialSymbols-Apache-2.0.txt")):
         shutil.copy2(source, licenses / name)
     copy_tools(binary_dir)
     # Sign the helper before its outer app bundle.
     identity = os.environ.get("MACOS_SIGNING_IDENTITY", "-")
-    run("codesign", "--force", "--sign", identity, binary_dir / "lauraboard-webview")
+    run("codesign", "--force", "--sign", identity, binary_dir / "liverix-webview")
     run("codesign", "--force", "--sign", identity, app)
     run("codesign", "--verify", "--deep", "--strict", app)
     return stage
@@ -135,6 +135,6 @@ def dmg(stage, output):
     if image.exists():
         shutil.rmtree(image)
     image.mkdir()
-    shutil.copytree(stage / "LauraBoard.app", image / "LauraBoard.app", symlinks=True)
+    shutil.copytree(stage / "Liverix.app", image / "Liverix.app", symlinks=True)
     (image / "Applications").symlink_to("/Applications")
-    run("hdiutil", "create", "-volname", "LauraBoard", "-srcfolder", image, "-format", "UDZO", "-ov", output)
+    run("hdiutil", "create", "-volname", "Liverix", "-srcfolder", image, "-format", "UDZO", "-ov", output)

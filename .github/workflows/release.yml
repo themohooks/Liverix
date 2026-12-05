@@ -89,7 +89,7 @@ jobs:
           RELEASE_REF_TYPE: ${{ github.ref_type }}
         run: |
           python3 .github/scripts/release.py notes
-          args=(--target "$RELEASE_COMMIT" --notes-file target/release-notes.md --title "LauraBoard ${RELEASE_TAG}")
+          args=(--target "$RELEASE_COMMIT" --notes-file target/release-notes.md --title "Liverix ${RELEASE_TAG}")
           if [[ "$RELEASE_REF_TYPE" == tag ]]; then
             args+=(--verify-tag)
           fi

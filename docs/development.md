@@ -1,4 +1,4 @@
-# Разработка, CI и выпуск LauraBoard
+# Разработка, CI и выпуск Liverix
 
 ## Автоматические проверки
 
@@ -8,7 +8,7 @@
 - Clippy проверяет весь workspace, все targets Cargo и все features. Предупреждения видны в журнале; ошибки останавливают проверку.
 - Модульные и интеграционные тесты выполняются нативно на Windows и Linux под x86-64 и ARM64. В релизном macOS job под Intel и Apple Silicon запускаются тесты workspace с GUI и собираются нативные пакеты.
 - Отдельная проверка собирает CLI без GUI на минимальной заявленной версии Rust 1.92.
-- FFmpeg-тесты на Ubuntu 24.04 и 26.04 выполняют обычно пропускаемые регрессии синхронизации аудио/видео и начала/конца эфира. Таким образом проверяются поставляемые этими ОС версии FFmpeg 6.1 и 8.0. Нативные WebView-тесты запускаются на той же машине, что и остальные тесты соответствующей ОС и архитектуры; на Linux используется Xvfb. Для локального запуска сначала выполните `cargo build -p lb-webview`, затем `python .github/scripts/fetch_web_runtime.py --output target/debug/runtime`, затем `cargo test -p lb-gfx web::tests -- --ignored --test-threads=1`. Для проверки своего SWF задайте `LB_TEST_SWF` с путём к файлу.
+- FFmpeg-тесты на Ubuntu 24.04 и 26.04 выполняют обычно пропускаемые регрессии синхронизации аудио/видео и начала/конца эфира. Таким образом проверяются поставляемые этими ОС версии FFmpeg 6.1 и 8.0. Нативные WebView-тесты запускаются на той же машине, что и остальные тесты соответствующей ОС и архитектуры; на Linux используется Xvfb. Для локального запуска сначала выполните `cargo build -p lvx-webview`, затем `python .github/scripts/fetch_web_runtime.py --output target/debug/runtime`, затем `cargo test -p lvx-gfx web::tests -- --ignored --test-threads=1`. Для проверки своего SWF задайте `LVX_TEST_SWF` с путём к файлу.
 - Actionlint проверяет workflows; Python-тесты проверяют архивы, версии и полноту релизных файлов.
 - На небольшом ELF-файле дополнительно проверяются настоящие DEB, RPM и AppImage, их распаковка и запуск, а также выполнение `package()` из AUR PKGBUILD.
 
@@ -55,13 +55,13 @@ Cargo-кэш включает повторно используемые зави
 
 После изменения параметров первый запуск создаёт новый совместимый кэш. Ускорение и пик RAM следует оценивать по последующим запускам Actions; фиксированный процент ускорения не гарантируется.
 
-DEB и RPM устанавливают приложение в `/opt/lauraboard`, команду в `/usr/bin` и пункт меню с иконкой. Удалением управляет пакетный менеджер; пользовательский `uninstall` в эти пакеты не входит. AUR-артефакт — самостоятельный архив с `PKGBUILD`, `.SRCINFO`, desktop-файлом и portable-payload с SHA256: распакуйте его и выполните `makepkg -si`. Автопубликация в AUR не выполняется. x86/i686 и ARM64 предназначены для Arch Linux 32 и Arch Linux ARM; официальный Arch Linux использует x86-64.
+DEB и RPM устанавливают приложение в `/opt/liverix`, команду в `/usr/bin` и пункт меню с иконкой. Удалением управляет пакетный менеджер; пользовательский `uninstall` в эти пакеты не входит. AUR-артефакт — самостоятельный архив с `PKGBUILD`, `.SRCINFO`, desktop-файлом и portable-payload с SHA256: распакуйте его и выполните `makepkg -si`. Автопубликация в AUR не выполняется. x86/i686 и ARM64 предназначены для Arch Linux 32 и Arch Linux ARM; официальный Arch Linux использует x86-64.
 
 Сборки и **Release** используют общий `.github/workflows/build-ffmpeg.yml` и матрицу `.github/scripts/build_matrix.py`. Лимит общего job тестирования, сборки и упаковки — **360 минут**; `fail-fast: false` позволяет соседним заданиям матрицы завершиться независимо.
 
 Все три ручных workflow включают FFmpeg и ffprobe по умолчанию (`include_ffmpeg: true`); флажок можно отключить. Для x64/ARM64 FFmpeg берётся из статических GPL-сборок ветки 8.1 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest). Перед использованием проверяется SHA256 по upstream `checksums.sha256`, затем запускаются обе утилиты с `-version`. Windows x86 не собирается. Для ручных Linux x86-сборок FFmpeg не включается: используются системные утилиты. Лицензии и provenance входят в `licenses/ffmpeg`. Тег BtbN `latest` меняется, поэтому точный комплект фиксируется в provenance каждой сборки.
 
-LauraBoard ищет комплектные утилиты рядом со своим исполняемым файлом, включая создание демо-проекта; установка в системный PATH не требуется. Явные пути в `[ffmpeg]` сохраняют приоритет. Мастер установки распознаёт FFmpeg внутри своего пакета и позволяет создать демо-проект без предварительной установки системного FFmpeg.
+Liverix ищет комплектные утилиты рядом со своим исполняемым файлом, включая создание демо-проекта; установка в системный PATH не требуется. Явные пути в `[ffmpeg]` сохраняют приоритет. Мастер установки распознаёт FFmpeg внутри своего пакета и позволяет создать демо-проект без предварительной установки системного FFmpeg.
 
 ## Выпуск версии
 
@@ -72,13 +72,13 @@ LauraBoard ищет комплектные утилиты рядом со сво
 3. После слияния запустите **Actions → Release → Run workflow** на нужной ветке. После успешных проверок и сборок workflow опубликует GitHub Release с тегом `v<версия из Cargo.toml>`; если тега ещё нет, он будет создан на коммите этого запуска. Повторный запуск уже завершённого workflow использует прежнюю версию workflow: после исправлений запускайте новый **Run workflow**. Альтернативный способ запуска — создать и отправить тег, точно совпадающий с версией приложения:
 
    ```bash
-   git tag -a v0.1.0 -m "LauraBoard 0.1.0"
+   git tag -a v0.1.0 -m "Liverix 0.1.0"
    git push origin v0.1.0
    ```
 
 4. Workflow проверит версии всех крейтов, выполнит CI и RustSec audit, соберёт восемь сочетаний ОС/архитектуры и проверит комплект из **32 файлов**: Windows 3 × 3, Linux 3 × 7 и два server-архива macOS. Затем создаст GitHub Release с автоматически сгенерированными release notes и `SHA256SUMS`. Тег вида `v0.2.0-rc.1` создаёт prerelease. Если любая проверка или сборка упала, публикация не выполняется.
 
-Архивы содержат каталог с именем сборки, бинарный файл, документацию, примеры и `build-info.json` с версией, Rust target, типом сборки, commit SHA и версией компилятора. `desktop` включает GUI; `server` собран с `--no-default-features`. Названия архивов содержат полный Rust target, например `lauraboard-0.1.0-aarch64-unknown-linux-gnu-server.tar.gz`.
+Архивы содержат каталог с именем сборки, бинарный файл, документацию, примеры и `build-info.json` с версией, Rust target, типом сборки, commit SHA и версией компилятора. `desktop` включает GUI; `server` собран с `--no-default-features`. Названия архивов содержат полный Rust target, например `liverix-0.1.0-aarch64-unknown-linux-gnu-server.tar.gz`.
 
 Описание GitHub Release начинается с таблицы кнопок скачивания по ОС: Windows и Linux — x64/x86/ARM64, macOS — Server для Intel и Apple Silicon. Кнопки ведут прямо на файлы текущего тега; отдельная ссылка открывает `SHA256SUMS`. Таблица генерируется командой `GH_REPO=owner/repository python .github/scripts/release.py notes` в `target/release-notes.md`; число и имена ссылок сверяются с ожидаемым комплектом релиза. Изображения кнопок предоставляет Shields.io. Workflow передаёт таблицу через `--notes-file`, а GitHub дописывает автоматически сгенерированный список изменений ниже.
 
@@ -87,7 +87,7 @@ LauraBoard ищет комплектные утилиты рядом со сво
 ```bash
 sha256sum --check SHA256SUMS   # Linux; скачайте весь комплект для полной проверки
 shasum -a 256 -c SHA256SUMS   # macOS
-chmod +x lauraboard-0.1.0-linux-x86_64-setup
+chmod +x liverix-0.1.0-linux-x86_64-setup
 ```
 
 В Windows отдельный файл можно проверить через `Get-FileHash <файл> -Algorithm SHA256` и сопоставить результат со строкой в `SHA256SUMS`. Эти суммы проверяют целостность файлов; они не заменяют подпись издателя.
@@ -113,11 +113,11 @@ python .github/scripts/release.py validate
 При установленном FFmpeg:
 
 ```bash
-cargo test --locked -p lb-media --test av_sync -- --ignored --test-threads=1
-cargo test --locked -p lb-engine --test broadcast_bookends -- --ignored --test-threads=1
+cargo test --locked -p lvx-media --test av_sync -- --ignored --test-threads=1
+cargo test --locked -p lvx-engine --test broadcast_bookends -- --ignored --test-threads=1
 ```
 
-Если A/V-тесты падают в CI, job сохраняет диагностические файлы в artifact `av-sync-<runner>`: входной MPEG-TS, параметры энкодера и выходной Matroska. Локально такую запись можно включить переменной `LB_AV_SYNC_ARTIFACTS`, указав каталог для файлов. Допуски синхронизации одинаковы для всех версий FFmpeg. Ресемплер включается с первого кадра (`flags=res`): это предотвращает сброс временных меток при первой компенсации дрейфа в FFmpeg 6.1, включая случаи совпадающих номинальных частот дискретизации.
+Если A/V-тесты падают в CI, job сохраняет диагностические файлы в artifact `av-sync-<runner>`: входной MPEG-TS, параметры энкодера и выходной Matroska. Локально такую запись можно включить переменной `LVX_AV_SYNC_ARTIFACTS`, указав каталог для файлов. Допуски синхронизации одинаковы для всех версий FFmpeg. Ресемплер включается с первого кадра (`flags=res`): это предотвращает сброс временных меток при первой компенсации дрейфа в FFmpeg 6.1, включая случаи совпадающих номинальных частот дискретизации.
 
 Linux-трей использует `ksni` с единственным runtime `async-io`, как и Slint. Для этой зависимости отключены default features: одновременное включение `tokio` и `async-io` запрещено самой библиотекой.
 
@@ -128,6 +128,6 @@ go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 actionlint
 ```
 
-Сборка установщика: `cargo dist`. Для локальной сборки setup и portable задайте `RELEASE_TARGET` равным Rust host target и выполните `python .github/scripts/release.py build`. Для дополнительной упаковки перенесите полученные файлы из `target/release-assets` в `target/build-input`, задайте `PACKAGE_FORMAT` и выполните `python .github/scripts/package.py`. Каталог `target/release-assets` перед каждым запуском должен отсутствовать или быть пустым; не задавайте `CARGO_BUILD_TARGET` и `CARGO_TARGET_DIR`. Для проверки настоящих Linux-пакетов на небольшом ELF-файле вместо GUI: `LB_PACKAGE_INTEGRATION=1 python3 .github/scripts/test_package_integration.py -v` (нужны gcc, dpkg-dev, rpm, cpio, patchelf, file, desktop-file-utils и системные библиотеки). GitHub-hosted runners начинают с чистого checkout.
+Сборка установщика: `cargo dist`. Для локальной сборки setup и portable задайте `RELEASE_TARGET` равным Rust host target и выполните `python .github/scripts/release.py build`. Для дополнительной упаковки перенесите полученные файлы из `target/release-assets` в `target/build-input`, задайте `PACKAGE_FORMAT` и выполните `python .github/scripts/package.py`. Каталог `target/release-assets` перед каждым запуском должен отсутствовать или быть пустым; не задавайте `CARGO_BUILD_TARGET` и `CARGO_TARGET_DIR`. Для проверки настоящих Linux-пакетов на небольшом ELF-файле вместо GUI: `LVX_PACKAGE_INTEGRATION=1 python3 .github/scripts/test_package_integration.py -v` (нужны gcc, dpkg-dev, rpm, cpio, patchelf, file, desktop-file-utils и системные библиотеки). GitHub-hosted runners начинают с чистого checkout.
 
 Источники параметров CI: [список runners GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), [Rust cache](https://github.com/Swatinem/rust-cache), [Cargo audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit).

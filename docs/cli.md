@@ -1,16 +1,16 @@
 # Командная строка
 
 ```
-lauraboard [-p ПРОЕКТ] [-c КАНАЛ] [--token ТОКЕН] [--json] <команда>
+liverix [-p ПРОЕКТ] [-c КАНАЛ] [--token ТОКЕН] [--json] <команда>
 ```
 
 Общие параметры (можно задать переменными окружения):
 
 | Параметр | Переменная | Значение |
 |---|---|---|
-| `-p, --project` | `LAURABOARD_PROJECT` | каталог проекта (по умолчанию `.`) |
-| `-c, --channel` | `LAURABOARD_CHANNEL` | канал (по умолчанию первый) |
-| `--token` | `LAURABOARD_TOKEN` | токен API для `ctl` (по умолчанию — токен с наибольшей ролью из конфигурации) |
+| `-p, --project` | `LIVERIX_PROJECT` | каталог проекта (по умолчанию `.`) |
+| `-c, --channel` | `LIVERIX_CHANNEL` | канал (по умолчанию первый) |
+| `--token` | `LIVERIX_TOKEN` | токен API для `ctl` (по умолчанию — токен с наибольшей ролью из конфигурации) |
 | `--json` | | машиночитаемый вывод (где поддерживается) |
 
 ## Команды
@@ -77,17 +77,17 @@ lauraboard [-p ПРОЕКТ] [-c КАНАЛ] [--token ТОКЕН] [--json] <ко
 ## Примеры для скриптов
 
 ```bash
-lauraboard -p /srv/tv validate --no-media && lauraboard -p /srv/tv ctl reload
+liverix -p /srv/tv validate --no-media && liverix -p /srv/tv ctl reload
 ```
 
 ```bash
-lauraboard -p /srv/tv ctl var ticker "Срочно: штормовое предупреждение"
+liverix -p /srv/tv ctl var ticker "Срочно: штормовое предупреждение"
 ```
 
 ```bash
-lauraboard -p /srv/tv report asrun --from 2026-10-01 --to 2026-10-31 --format csv --out october.csv
+liverix -p /srv/tv report asrun --from 2026-10-01 --to 2026-10-31 --format csv --out october.csv
 ```
 
 ```bash
-lauraboard -p /srv/tv --json ctl status
+liverix -p /srv/tv --json ctl status
 ```

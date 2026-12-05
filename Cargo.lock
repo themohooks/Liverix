@@ -3421,20 +3421,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "lauraboard"
+name = "liverix"
 version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
  "clap",
  "dirs",
- "lb-api",
- "lb-core",
- "lb-engine",
- "lb-gfx",
- "lb-gui",
- "lb-media",
- "lb-winres",
+ "lvx-api",
+ "lvx-core",
+ "lvx-engine",
+ "lvx-gfx",
+ "lvx-gui",
+ "lvx-media",
+ "lvx-winres",
  "rfd",
  "serde",
  "serde_json",
@@ -3456,17 +3456,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
-name = "lb-api"
+name = "lvx-api"
 version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
  "futures-util",
  "image",
- "lb-core",
- "lb-engine",
- "lb-gfx",
- "lb-media",
+ "lvx-core",
+ "lvx-engine",
+ "lvx-gfx",
+ "lvx-media",
  "serde",
  "serde_json",
  "tempfile",
@@ -3477,7 +3477,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-core"
+name = "lvx-core"
 version = "0.2.1"
 dependencies = [
  "chrono",
@@ -3490,14 +3490,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-engine"
+name = "lvx-engine"
 version = "0.2.1"
 dependencies = [
  "chrono",
  "image",
- "lb-core",
- "lb-gfx",
- "lb-media",
+ "lvx-core",
+ "lvx-gfx",
+ "lvx-media",
  "serde",
  "serde_json",
  "sha2",
@@ -3512,7 +3512,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-gfx"
+name = "lvx-gfx"
 version = "0.2.1"
 dependencies = [
  "ab_glyph",
@@ -3520,7 +3520,7 @@ dependencies = [
  "chrono",
  "fontdb",
  "image",
- "lb-core",
+ "lvx-core",
  "percent-encoding",
  "serde_json",
  "tiny-skia 0.12.0",
@@ -3529,15 +3529,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-gui"
+name = "lvx-gui"
 version = "0.2.1"
 dependencies = [
  "chrono",
  "dirs",
  "image",
  "ksni",
- "lb-core",
- "lb-gfx",
+ "lvx-core",
+ "lvx-gfx",
  "pollster",
  "rfd",
  "serde",
@@ -3553,13 +3553,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-installer"
+name = "lvx-installer"
 version = "0.2.1"
 dependencies = [
  "clap",
  "dirs",
  "image",
- "lb-winres",
+ "lvx-winres",
  "mslnk",
  "rfd",
  "serde",
@@ -3572,10 +3572,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-media"
+name = "lvx-media"
 version = "0.2.1"
 dependencies = [
- "lb-core",
+ "lvx-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3584,7 +3584,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-webview"
+name = "lvx-webview"
 version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
@@ -3605,7 +3605,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lb-winres"
+name = "lvx-winres"
 version = "0.2.1"
 
 [[package]]
@@ -8351,8 +8351,8 @@ name = "xtask"
 version = "0.2.1"
 dependencies = [
  "image",
- "lb-gfx",
- "lb-media",
+ "lvx-gfx",
+ "lvx-media",
  "resvg",
  "serde_json",
  "toml 1.1.8+spec-1.1.0",

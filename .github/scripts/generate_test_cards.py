@@ -9,7 +9,7 @@ import struct
 import zlib
 
 W, H = 1920, 1080
-OUT = Path(__file__).resolve().parents[2] / "crates/lb-engine/assets/backgrounds/stills/maintenance"
+OUT = Path(__file__).resolve().parents[2] / "crates/lvx-engine/assets/backgrounds/stills/maintenance"
 
 
 class Card:

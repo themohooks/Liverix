@@ -38,7 +38,7 @@ jobs:
       - name: Verify Linux package formats with a small ELF fixture
         timeout-minutes: 10
         env:
-          LB_PACKAGE_INTEGRATION: '1'
+          LVX_PACKAGE_INTEGRATION: '1'
         run: |
           sudo timeout --kill-after=30s 5m env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get \
             -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 \
@@ -78,7 +78,7 @@ jobs:
           toolchain: '1.92.0'
           cache-key: msrv
           desktop: 'false'
-      - run: cargo check --locked -p lauraboard --no-default-features
+      - run: cargo check --locked -p liverix --no-default-features
   media:
     name: FFmpeg integration (${{ matrix.os }})
     strategy:
@@ -88,7 +88,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      LB_AV_SYNC_ARTIFACTS: target/av-sync
+      LVX_AV_SYNC_ARTIFACTS: target/av-sync
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,8 +105,8 @@ jobs:
             -o DPkg::Lock::Timeout=60 install --no-install-recommends -y ffmpeg
           ffmpeg -version
           ffprobe -version
-      - run: cargo test --locked -p lb-media --test av_sync -- --ignored --test-threads=1
-      - run: cargo test --locked -p lb-engine --test broadcast_bookends -- --ignored --test-threads=1
+      - run: cargo test --locked -p lvx-media --test av_sync -- --ignored --test-threads=1
+      - run: cargo test --locked -p lvx-engine --test broadcast_bookends -- --ignored --test-threads=1
       - name: Upload A/V diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
