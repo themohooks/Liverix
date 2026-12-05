@@ -311,8 +311,13 @@ async fn finish_upload(s: &AppState, u: &Upload, opt: Finish) -> ApiResult<Json<
             let id = u.channel.clone().unwrap_or_default();
             let h = channel(s, &id)?;
             let ffprobe = s.engine.app.ffmpeg.ffprobe.clone();
-            let opt =
-                ImportOptions { kind: opt.kind, category: opt.category, recursive: false, image_duration: opt.image_duration, folder: opt.folder };
+            let opt = ImportOptions {
+                kind: opt.kind,
+                category: opt.category,
+                recursive: false,
+                image_duration: opt.image_duration,
+                folder: opt.folder,
+            };
             let input = vec![u.file.to_string_lossy().into_owned()];
             let upload_dir = u.file.parent().map(FsPath::to_path_buf);
             let title = format!("Загрузка «{}» в медиатеку", u.name);

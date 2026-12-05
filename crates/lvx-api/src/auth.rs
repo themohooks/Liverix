@@ -103,7 +103,8 @@ impl FromRequestParts<AppState> for Caller {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         if let Some(auth) = &state.authority {
-            let path = parts.extensions.get::<OriginalUri>().map(|u| u.0.path().to_string()).unwrap_or_else(|| parts.uri.path().to_string());
+            let path =
+                parts.extensions.get::<OriginalUri>().map(|u| u.0.path().to_string()).unwrap_or_else(|| parts.uri.path().to_string());
             let channel = channel_in_path(&path);
             let t = token_from(parts).ok_or_else(ApiError::unauthorized)?;
             let caller = auth.resolve(&t, channel.as_deref()).ok_or_else(ApiError::unauthorized)?;

@@ -19,8 +19,42 @@ use crate::AppState;
 use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult};
 
-pub async fn version() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "name": "liverix", "version": env!("CARGO_PKG_VERSION"), "api": 1 }))
+/// What this API offers beyond the first version, for clients that work
+/// with older servers.
+pub const FEATURES: &[&str] = &["authority", "uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize"];
+
+/// File in the project root keeping the server's id.
+const SERVER_ID_FILE: &str = ".server_id";
+
+/// A stable id of this project (generated on first use), so a client can
+/// tell whether it talks to the program on its own computer.
+fn server_id(root: &std::path::Path) -> String {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let file = root.join(SERVER_ID_FILE);
+        if let Ok(s) = std::fs::read_to_string(&file)
+            && !s.trim().is_empty()
+        {
+            return s.trim().to_string();
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        if let Err(e) = std::fs::write(&file, &id) {
+            tracing::warn!("{}: {e}", file.display());
+        }
+        id
+    })
+    .clone()
+}
+
+pub async fn version(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "name": "liverix",
+        "version": env!("CARGO_PKG_VERSION"),
+        "api": 1,
+        "api_level": 2,
+        "server_id": server_id(&s.engine.project_root),
+        "features": FEATURES,
+    }))
 }
 
 /// Application process-tree metrics and instrumented payload traffic.
@@ -152,10 +186,39 @@ pub async fn rundown(
     Ok(Json(r))
 }
 
-pub async fn preview(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Response> {
+#[derive(Deserialize)]
+pub struct PreviewQuery {
+    /// Largest width, px (the frame is never enlarged).
+    pub w: Option<u32>,
+    /// JPEG quality 10–95.
+    pub q: Option<u8>,
+}
+
+pub async fn preview(State(s): State<AppState>, c: Caller, Path(id): Path<String>, Query(q): Query<PreviewQuery>) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
     let frame = channel(&s, &id)?.preview().ok_or_else(|| ApiError::not_found("no preview frame yet"))?;
-    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], frame.to_vec()).into_response())
+    let data = if q.w.is_some() || q.q.is_some() {
+        let src = frame.to_vec();
+        tokio::task::spawn_blocking(move || shrink_jpeg(&src, q.w, q.q).unwrap_or(src))
+            .await
+            .map_err(|e| ApiError::bad_request(e.to_string()))?
+    } else {
+        frame.to_vec()
+    };
+    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], data).into_response())
+}
+
+/// Re-encode a JPEG no wider than `width`, with `quality`.
+fn shrink_jpeg(data: &[u8], width: Option<u32>, quality: Option<u8>) -> Option<Vec<u8>> {
+    let mut img = image::load_from_memory_with_format(data, image::ImageFormat::Jpeg).ok()?;
+    if let Some(w) = width.filter(|w| *w >= 16 && *w < img.width()) {
+        let h = (img.height() as u64 * w as u64 / img.width() as u64).max(1) as u32;
+        img = img.resize_exact(w, h, image::imageops::FilterType::Triangle);
+    }
+    let mut out = Vec::new();
+    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.unwrap_or(80).clamp(10, 95));
+    img.to_rgb8().write_with_encoder(enc).ok()?;
+    Some(out)
 }
 
 #[derive(Deserialize)]
