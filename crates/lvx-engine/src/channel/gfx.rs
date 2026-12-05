@@ -266,12 +266,38 @@ fn serve(latest: &Mutex<LiveFrame>, mut stream: TcpStream, fps: f64, stop: &Atom
             continue;
         }
         let frame = latest.lock().unwrap_or_else(|e| e.into_inner()).rgba.clone();
-        if let Err(e) = stream.write_all(&frame) {
+        if let Err(e) = write_frame(&mut stream, &frame, stop) {
             tracing::warn!(channel = %channel, "graphics consumer gone: {e}");
             return;
         }
         sent += 1;
     }
+}
+
+/// Write one frame, waiting as long as the encoder is alive. FFmpeg opens
+/// its inputs one by one: while it probes the main input nobody reads this
+/// socket, and a whole frame does not fit its buffer. A write timeout here
+/// is no reason to give up; only a closed socket or a stop request is.
+/// The stream needs a read timeout, or `peer_closed` blocks.
+fn write_frame(stream: &mut TcpStream, frame: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    let mut off = 0;
+    while off < frame.len() {
+        match stream.write(&frame[off..]) {
+            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+            Ok(n) => off += n,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(ErrorKind::Interrupted.into());
+                }
+                if peer_closed(stream) {
+                    return Err(ErrorKind::BrokenPipe.into());
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// A dead encoder cannot advance progress. Detect EOF even while the
@@ -312,6 +338,43 @@ fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn a_slow_reader_gets_the_whole_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let frame: Vec<u8> = (0..8 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        let expected = frame.clone();
+        let reader = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            // like FFmpeg probing another input first
+            std::thread::sleep(Duration::from_millis(400));
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).unwrap();
+            got
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        // as `serve` sets it up: short timeouts, so `peer_closed` never blocks
+        stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        let stop = AtomicBool::new(false);
+        write_frame(&mut stream, &frame, &stop).unwrap();
+        drop(stream);
+        assert!(reader.join().unwrap() == expected);
+    }
+
+    #[test]
+    fn a_closed_reader_ends_the_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
+        stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        drop(client);
+        let stop = AtomicBool::new(false);
+        assert!(write_frame(&mut stream, &vec![0u8; 8 * 1024 * 1024], &stop).is_err());
+    }
 
     struct StopOnDrop<'a>(&'a AtomicBool);
     impl Drop for StopOnDrop<'_> {
