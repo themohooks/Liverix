@@ -49,6 +49,29 @@ pub async fn import_copies(
     opt: ImportOptions,
     ctl: JobCtl,
 ) -> Result<Value, String> {
+    import_into_storage(h, ffprobe, inputs, opt, ctl, false).await
+}
+
+/// Like [`import_copies`], but the files are moved into the storage (they
+/// were uploaded for it); a file on another disk is copied and removed.
+pub async fn import_moves(
+    h: ChannelHandle,
+    ffprobe: String,
+    inputs: Vec<String>,
+    opt: ImportOptions,
+    ctl: JobCtl,
+) -> Result<Value, String> {
+    import_into_storage(h, ffprobe, inputs, opt, ctl, true).await
+}
+
+async fn import_into_storage(
+    h: ChannelHandle,
+    ffprobe: String,
+    inputs: Vec<String>,
+    opt: ImportOptions,
+    ctl: JobCtl,
+    move_files: bool,
+) -> Result<Value, String> {
     let root = h.shared.root.clone();
     let channel = h.id().to_string();
     let dir = h.read(|d| d.dir.join(MEDIA_DIR));
@@ -73,11 +96,21 @@ pub async fn import_copies(
             let (from, to, c2) = (src.clone(), dest.clone(), ctl.clone());
             let base = done;
             let copied = tokio::task::spawn_blocking(move || {
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                if move_files && std::fs::rename(&from, &to).is_ok() {
+                    return Ok(());
+                }
                 let mut n = 0u64;
                 copy_with_progress(&from, &to, &c2, |b| {
                     n += b;
                     c2.progress((base + n) as f32 / total as f32, format!("{}/{count}: {name}", i + 1));
-                })
+                })?;
+                if move_files {
+                    let _ = std::fs::remove_file(&from);
+                }
+                Ok::<(), String>(())
             })
             .await
             .map_err(|e| e.to_string())?;

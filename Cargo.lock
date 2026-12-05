@@ -3421,192 +3421,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "liverix"
-version = "0.2.1"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "dirs",
- "lvx-api",
- "lvx-core",
- "lvx-engine",
- "lvx-gfx",
- "lvx-gui",
- "lvx-media",
- "lvx-winres",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "ureq",
- "windows-service",
- "windows-sys 0.61.2",
- "zip",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
-
-[[package]]
-name = "lvx-api"
-version = "0.2.1"
-dependencies = [
- "axum",
- "chrono",
- "futures-util",
- "image",
- "lvx-core",
- "lvx-engine",
- "lvx-gfx",
- "lvx-media",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
-]
-
-[[package]]
-name = "lvx-core"
-version = "0.2.1"
-dependencies = [
- "chrono",
- "chrono-tz",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml 1.1.8+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
-name = "lvx-engine"
-version = "0.2.1"
-dependencies = [
- "chrono",
- "image",
- "lvx-core",
- "lvx-gfx",
- "lvx-media",
- "serde",
- "serde_json",
- "sha2",
- "sysinfo",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "ureq",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "lvx-gfx"
-version = "0.2.1"
-dependencies = [
- "ab_glyph",
- "base64 0.22.1",
- "chrono",
- "fontdb",
- "image",
- "lvx-core",
- "percent-encoding",
- "serde_json",
- "tiny-skia 0.12.0",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "lvx-gui"
-version = "0.2.1"
-dependencies = [
- "chrono",
- "dirs",
- "image",
- "ksni",
- "lvx-core",
- "lvx-gfx",
- "pollster",
- "rfd",
- "serde",
- "serde_json",
- "sha2",
- "slint",
- "slint-build",
- "tray-icon",
- "tungstenite 0.30.0",
- "ureq",
- "wgpu",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "lvx-installer"
-version = "0.2.1"
-dependencies = [
- "clap",
- "dirs",
- "image",
- "lvx-winres",
- "mslnk",
- "rfd",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "windows-sys 0.61.2",
- "winreg",
- "zip",
-]
-
-[[package]]
-name = "lvx-media"
-version = "0.2.1"
-dependencies = [
- "lvx-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "lvx-webview"
-version = "0.2.1"
-dependencies = [
- "base64 0.22.1",
- "block2 0.6.2",
- "cairo-rs",
- "gtk",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-web-kit",
- "serde_json",
- "soup3",
- "tao",
- "webkit2gtk",
- "webview2-com",
- "windows 0.62.2",
- "wry",
-]
-
-[[package]]
-name = "lvx-winres"
-version = "0.2.1"
 
 [[package]]
 name = "libappindicator"
@@ -3752,6 +3570,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
+name = "liverix"
+version = "0.2.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "dirs",
+ "lvx-api",
+ "lvx-core",
+ "lvx-engine",
+ "lvx-gfx",
+ "lvx-gui",
+ "lvx-media",
+ "lvx-winres",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "ureq",
+ "windows-service",
+ "windows-sys 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3765,6 +3612,160 @@ name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
+name = "lvx-api"
+version = "0.2.1"
+dependencies = [
+ "axum",
+ "chrono",
+ "futures-util",
+ "image",
+ "lvx-core",
+ "lvx-engine",
+ "lvx-gfx",
+ "lvx-media",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "lvx-core"
+version = "0.2.1"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml 1.1.8+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "lvx-engine"
+version = "0.2.1"
+dependencies = [
+ "chrono",
+ "image",
+ "lvx-core",
+ "lvx-gfx",
+ "lvx-media",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysinfo",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "ureq",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "lvx-gfx"
+version = "0.2.1"
+dependencies = [
+ "ab_glyph",
+ "base64 0.22.1",
+ "chrono",
+ "fontdb",
+ "image",
+ "lvx-core",
+ "percent-encoding",
+ "serde_json",
+ "tiny-skia 0.12.0",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "lvx-gui"
+version = "0.2.1"
+dependencies = [
+ "chrono",
+ "dirs",
+ "image",
+ "ksni",
+ "lvx-core",
+ "lvx-gfx",
+ "pollster",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slint",
+ "slint-build",
+ "tray-icon",
+ "tungstenite 0.30.0",
+ "ureq",
+ "wgpu",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "lvx-installer"
+version = "0.2.1"
+dependencies = [
+ "clap",
+ "dirs",
+ "image",
+ "lvx-winres",
+ "mslnk",
+ "rfd",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "windows-sys 0.61.2",
+ "winreg",
+ "zip",
+]
+
+[[package]]
+name = "lvx-media"
+version = "0.2.1"
+dependencies = [
+ "lvx-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "lvx-webview"
+version = "0.2.1"
+dependencies = [
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "cairo-rs",
+ "gtk",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-web-kit",
+ "serde_json",
+ "soup3",
+ "tao",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.62.2",
+ "wry",
+]
+
+[[package]]
+name = "lvx-winres"
+version = "0.2.1"
 
 [[package]]
 name = "lyon_algorithms"

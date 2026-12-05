@@ -71,6 +71,10 @@ pub struct LogQuery {
 /// Tail of today's application log file.
 pub async fn logs(State(s): State<AppState>, c: Caller, Query(q): Query<LogQuery>) -> ApiResult<Response> {
     c.require(Role::Viewer)?;
+    if !c.sees_all() {
+        // the log mentions every channel
+        return Err(crate::error::ApiError::forbidden("the server log needs access to all channels"));
+    }
     let dir = s.engine.project_root.join(&s.engine.app.log.dir);
     let n = q.lines.unwrap_or(200).min(5000);
     let latest = std::fs::read_dir(&dir)

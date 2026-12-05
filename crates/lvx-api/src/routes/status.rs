@@ -34,7 +34,7 @@ pub async fn system(c: Caller) -> ApiResult<Json<lvx_engine::system::SystemInfo>
 
 pub async fn channels(State(s): State<AppState>, c: Caller) -> ApiResult<Json<Vec<ChannelStatus>>> {
     c.require(Role::Viewer)?;
-    Ok(Json(s.engine.channels().iter().map(|h| h.status()).collect()))
+    Ok(Json(s.engine.channels().iter().filter(|h| c.sees(h.id())).map(|h| h.status()).collect()))
 }
 
 #[derive(Deserialize)]

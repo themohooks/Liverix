@@ -26,8 +26,7 @@ fn project(tokens: Vec<ApiToken>) -> tempfile::TempDir {
 
 async fn app(dir: &tempfile::TempDir) -> axum::Router {
     let engine = Arc::new(Engine::start(dir.path()).unwrap());
-    let api = Arc::new(engine.app.api.clone());
-    router(AppState { engine, api })
+    router(AppState::new(engine))
 }
 
 async fn call(app: &axum::Router, method: &str, uri: &str, token: Option<&str>, body: Option<&str>) -> (StatusCode, String) {
