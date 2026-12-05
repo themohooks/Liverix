@@ -112,8 +112,13 @@ impl GfxThread {
                 let mut blocks = 0u64;
                 let mut cursors = HashMap::<usize, u64>::new();
                 while !audio_stop.load(Ordering::Relaxed) {
-                    // Bound audio just like video when the encoder is stalled.
-                    if blocks as f64 * 0.01 > audio_consumed.load(Ordering::Relaxed) as f64 / fps.max(1.0) + MAX_AHEAD_S {
+                    // Bound audio just like video when the encoder is stalled,
+                    // but only once it has started: while FFmpeg still opens
+                    // its inputs it reads more than MAX_AHEAD_S of this
+                    // stream before reporting any progress, and holding the
+                    // audio back then deadlocks the encoder at frame 0.
+                    let consumed = audio_consumed.load(Ordering::Relaxed);
+                    if consumed > 0 && blocks as f64 * 0.01 > consumed as f64 / fps.max(1.0) + MAX_AHEAD_S {
                         if peer_closed(&stream) {
                             break;
                         }
@@ -130,7 +135,8 @@ impl GfxThread {
                     for sample in mixed {
                         bytes.extend(sample.clamp(-1.0, 1.0).to_le_bytes());
                     }
-                    if stream.write_all(&bytes).is_err() {
+                    if let Err(e) = write_frame(&mut stream, &bytes, &audio_stop) {
+                        tracing::debug!("graphics audio consumer gone: {e}");
                         break;
                     }
                     blocks += 1;
@@ -492,6 +498,21 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(3));
         drop(blocked);
         video.read_exact(&mut [0u8; 64]).unwrap();
+        gfx.shutdown();
+        gfx.handle.take().unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn audio_keeps_flowing_while_the_encoder_opens_its_inputs() {
+        let shared = Arc::new(Mutex::new(GfxState::default()));
+        let mut gfx = GfxThread::spawn(shared, 4, 4, 25.0, PathBuf::from("."), "test-opening".into()).unwrap();
+        let mut audio = TcpStream::connect(("127.0.0.1", gfx.audio_port)).unwrap();
+        audio.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        // no progress reported yet: more than MAX_AHEAD_S must still arrive
+        let blocks = (MAX_AHEAD_S * 100.0) as usize + 50;
+        for _ in 0..blocks {
+            audio.read_exact(&mut [0u8; 3840]).unwrap();
+        }
         gfx.shutdown();
         gfx.handle.take().unwrap().join().unwrap();
     }
