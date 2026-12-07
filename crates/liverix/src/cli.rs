@@ -60,6 +60,8 @@ pub enum Cmd {
     },
     /// Preview the planned schedule.
     Plan(PlanArgs),
+    /// Programme guide (EPG) for IPTV players: XMLTV or JSON.
+    Epg(EpgArgs),
     /// Media library.
     #[command(subcommand)]
     Media(MediaCmd),
@@ -105,6 +107,35 @@ pub struct PlanArgs {
     /// Only main programme items.
     #[arg(long)]
     pub programs_only: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct EpgArgs {
+    /// Days ahead (1-14; default: channel setting).
+    #[arg(long)]
+    pub days: Option<u32>,
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = EpgFormat::Xmltv)]
+    pub format: EpgFormat,
+    /// One programme per schedule block or per video (default: channel setting).
+    #[arg(long, value_enum)]
+    pub mode: Option<EpgModeArg>,
+    /// Write to a file instead of standard output.
+    #[arg(long, short)]
+    pub out: Option<PathBuf>,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpgFormat {
+    Xmltv,
+    Json,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpgModeArg {
+    Auto,
+    Blocks,
+    Items,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

@@ -6,12 +6,10 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
-use lvx_core::config::Role;
-use lvx_core::planner::{self, PlanInput};
+use lvx_core::config::{EpgMode, Role};
 use lvx_core::rules::RuleSet;
 use lvx_core::rundown::Rundown;
 use lvx_core::schedule::ScheduleSet;
-use lvx_engine::persist::{asrun, state as rstate};
 use lvx_engine::{ChannelHandle, ChannelStatus};
 
 use super::channel;
@@ -21,7 +19,7 @@ use crate::error::{ApiError, ApiResult};
 
 /// What this API offers beyond the first version, for clients that work
 /// with older servers.
-pub const FEATURES: &[&str] = &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize"];
+pub const FEATURES: &[&str] = &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize", "epg"];
 
 /// File in the project root keeping the server's id.
 const SERVER_ID_FILE: &str = ".server_id";
@@ -281,22 +279,46 @@ async fn plan_with(h: &ChannelHandle, from: Option<lvx_core::WallTime>, hours: O
     let h = h.clone();
     let job = move || {
         h.read(|d| {
-            let saved = rstate::load(&d.state_dir());
-            let hist = asrun::load_history(&d.asrun_dir(), from.date(), (d.config.planning.history.ms() / 86_400_000).max(1));
-            let input = PlanInput {
-                library: &d.library,
-                playlists: &d.playlists,
-                schedules: draft.schedules.as_ref().unwrap_or(&d.schedules),
-                rules: draft.rules.as_ref().unwrap_or(&d.rules),
-                history: &hist,
-                mode: &d.config.planning.mode,
-                seed: d.config.planning.seed,
-                force_schedule: saved.force_schedule.as_deref(),
-            };
-            planner::plan(&input, &saved.plan, from, lvx_core::add_ms(from, hours * 3_600_000))
+            let to = lvx_core::add_ms(from, hours * 3_600_000);
+            lvx_engine::epg::plan_window(d, from, to, draft.schedules.as_ref(), draft.rules.as_ref())
         })
     };
     tokio::task::spawn_blocking(job).await.unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+pub struct EpgQuery {
+    /// Days ahead (default: the channel setting, 1–14).
+    pub days: Option<u32>,
+    /// `xmltv` (default) or `json`.
+    pub format: Option<String>,
+    /// `blocks`, `items` or `auto` (default: the channel setting).
+    pub mode: Option<EpgMode>,
+}
+
+/// Programme guide: today's aired programmes and the plan ahead.
+pub async fn epg(State(s): State<AppState>, c: Caller, Path(id): Path<String>, Query(q): Query<EpgQuery>) -> ApiResult<Response> {
+    c.require(Role::Viewer)?;
+    let json = match q.format.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None | Some("xmltv") | Some("xml") => false,
+        Some("json") => true,
+        Some(f) => return Err(ApiError::bad_request(format!("unknown format '{f}' (xmltv, json)"))),
+    };
+    Ok(epg_response(channel(&s, &id)?, q.days, q.mode, json).await)
+}
+
+/// Build the guide on a blocking thread.
+pub async fn epg_response(h: ChannelHandle, days: Option<u32>, mode: Option<EpgMode>, json: bool) -> Response {
+    let job = move || {
+        h.read(|d| {
+            let now = chrono::Local::now().naive_local();
+            let progs = lvx_engine::epg::build(d, now, days.unwrap_or(d.config.epg.days), mode);
+            lvx_engine::epg::render(d, &progs, json)
+        })
+    };
+    let body = tokio::task::spawn_blocking(job).await.unwrap_or_default();
+    let ctype = if json { "application/json" } else { "application/xml; charset=utf-8" };
+    ([(header::CONTENT_TYPE, ctype), (header::CACHE_CONTROL, "no-store")], body).into_response()
 }
 
 pub async fn validate(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<lvx_core::validate::Report>> {

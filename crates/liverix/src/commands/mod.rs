@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod ctl;
+pub mod epg;
 pub mod init;
 pub mod media;
 pub mod plan;
@@ -25,6 +26,7 @@ pub fn dispatch(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Gui { connect, sign_in } => run::gui(ctx, connect, sign_in.as_deref()),
         Cmd::Validate { no_media } => validate::run(ctx, !no_media),
         Cmd::Plan(a) => plan::run(ctx, &a),
+        Cmd::Epg(a) => epg::run(ctx, &a),
         Cmd::Media(c) => media::run(ctx, c),
         Cmd::Playlist(c) => playlist::run(ctx, c),
         Cmd::Schedule(c) => schedule::run(ctx, c),

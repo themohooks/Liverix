@@ -31,6 +31,27 @@ impl Runtime {
         }
         self.update_graphics_state();
         self.publish_status();
+        self.epg_tick();
+    }
+
+    /// Rewrite the programme guide file when it is due (off the actor).
+    fn epg_tick(&mut self) {
+        let (enabled, refresh) = {
+            let d = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+            (d.config.epg.enabled, Duration::from_millis(d.config.epg.refresh.ms().max(60_000) as u64))
+        };
+        if !enabled || self.epg_due.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        self.epg_due = Some(Instant::now() + refresh);
+        let shared = self.shared.clone();
+        tokio::task::spawn_blocking(move || {
+            let d = shared.data.read().unwrap_or_else(|e| e.into_inner());
+            match crate::epg::export(&d, now()) {
+                Ok(p) => tracing::debug!(channel = %shared.id, "programme guide written: {}", p.display()),
+                Err(e) => tracing::warn!(channel = %shared.id, "programme guide not written: {e}"),
+            }
+        });
     }
 
     async fn check_encoder(&mut self) {

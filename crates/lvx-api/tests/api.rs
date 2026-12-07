@@ -152,6 +152,21 @@ async fn playlist_crud_and_plan_preview() {
 }
 
 #[tokio::test]
+async fn programme_guide() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "GET", "/api/v1/channels/main/epg?days=1", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.starts_with("<?xml") && body.contains("<channel id=\"main\">"), "{body}");
+    let (st, body) = call(&app, "GET", "/api/v1/channels/main/epg?format=json&mode=items", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["programmes"].is_array(), "{body}");
+    let (st, _) = call(&app, "GET", "/api/v1/channels/main/epg?format=pdf", None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn plan_with_draft_documents() {
     let dir = project(vec![]);
     let app = app(&dir).await;

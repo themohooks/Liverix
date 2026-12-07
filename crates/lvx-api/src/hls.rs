@@ -51,6 +51,14 @@ pub fn router(root: std::path::PathBuf) -> Router {
     Router::new().route("/{name}", get(file)).with_state(root)
 }
 
+/// Programme guide for IPTV players: `/epg.xml` (XMLTV) and `/epg.json`.
+pub fn guide_router(h: lvx_engine::ChannelHandle) -> Router {
+    let xml = h.clone();
+    Router::new()
+        .route("/epg.xml", get(move || crate::routes::status::epg_response(xml.clone(), None, None, false)))
+        .route("/epg.json", get(move || crate::routes::status::epg_response(h.clone(), None, None, true)))
+}
+
 pub async fn monitor(engine: Arc<Engine>) {
     let mut running: HashMap<String, (u16, tokio::sync::oneshot::Sender<()>)> = HashMap::new();
     let mut tasks = tokio::task::JoinSet::new();
@@ -67,7 +75,7 @@ pub async fn monitor(engine: Arc<Engine>) {
             match tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, cfg.port)).await {
                 Ok(listener) => {
                     let (tx, rx) = tokio::sync::oneshot::channel();
-                    let app = router(directory(&h));
+                    let app = guide_router(h.clone()).merge(router(directory(&h)));
                     tasks.spawn(async move {
                         let _ = axum::serve(listener, app)
                             .with_graceful_shutdown(async {

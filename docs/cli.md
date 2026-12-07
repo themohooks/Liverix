@@ -22,6 +22,7 @@ liverix [-p ПРОЕКТ] [-c КАНАЛ] [--token ТОКЕН] [--json] <ком�
 | `gui [--connect URL]` | интерфейс; без `--connect` подключается к работающему экземпляру или запускает встроенный движок |
 | `validate [--no-media]` | проверить конфигурацию и медиафайлы |
 | `plan [--from ДАТА] [--hours N] [--format table\|json\|csv] [--programs-only]` | прогноз эфира |
+| `epg [--days N] [--format xmltv\|json] [--mode auto\|blocks\|items] [-o FILE]` | программа передач (EPG) для IPTV‑плееров и сайтов: XMLTV или JSON |
 | `media list [--kind K]` | медиатека |
 | `media add ПУТИ... [--kind K] [--category C] [-r]` | добавить файлы, папки или URL (с анализом ffprobe) |
 | `media remove ID` | удалить из медиатеки |

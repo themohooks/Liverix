@@ -28,6 +28,7 @@ export struct BlockDetails {
     max-duration: string,
     max-items: string,
     category: string,
+    description: string,
     intro: string,
     outro: string,
     fill-gap: bool,
@@ -90,7 +91,7 @@ export global Grid {
     callback toggle-day(int);
     callback set-enabled(bool);
     // field: start, title, source-type, source-index, source-text, late, truncate,
-    //        max-duration, max-items, category, intro, outro, fill-gap, rules, restart
+    //        max-duration, max-items, category, description, intro, outro, fill-gap, rules, restart
     callback block-edited(int, string, string);
     callback block-select(int);
     callback add-block(bool);

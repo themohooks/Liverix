@@ -375,6 +375,72 @@ pub struct ChannelConfig {
     pub planning: PlanningConfig,
     #[serde(default)]
     pub graphics: GraphicsOutput,
+    #[serde(default)]
+    pub epg: EpgConfig,
+}
+
+/// How programmes are cut out of the rundown for the programme guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EpgMode {
+    /// Schedule blocks in grid mode, single videos in sequential mode.
+    #[default]
+    Auto,
+    /// One programme per schedule block.
+    Blocks,
+    /// One programme per main video (inserts belong to the video before).
+    Items,
+}
+
+/// Programme guide (EPG) export.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EpgConfig {
+    /// Write the guide to `path` and keep it up to date.
+    #[serde(default)]
+    pub enabled: bool,
+    /// File to write, relative to the channel folder. `.json` gives JSON,
+    /// anything else XMLTV.
+    #[serde(default = "EpgConfig::path")]
+    pub path: String,
+    /// Days ahead (1–14).
+    #[serde(default = "EpgConfig::days")]
+    pub days: u32,
+    /// Rewrite the file this often.
+    #[serde(default = "EpgConfig::refresh")]
+    pub refresh: Dur,
+    #[serde(default)]
+    pub mode: EpgMode,
+    /// Language of titles (`lang` attribute in XMLTV); empty = none.
+    #[serde(default = "EpgConfig::lang")]
+    pub lang: String,
+}
+
+impl EpgConfig {
+    fn path() -> String {
+        "epg.xml".into()
+    }
+    fn days() -> u32 {
+        3
+    }
+    fn refresh() -> Dur {
+        Dur::mins(30)
+    }
+    fn lang() -> String {
+        "ru".into()
+    }
+}
+
+impl Default for EpgConfig {
+    fn default() -> Self {
+        EpgConfig {
+            enabled: false,
+            path: Self::path(),
+            days: Self::days(),
+            refresh: Self::refresh(),
+            mode: EpgMode::Auto,
+            lang: Self::lang(),
+        }
+    }
 }
 
 impl ChannelConfig {
@@ -394,6 +460,7 @@ impl ChannelConfig {
             fallback: FallbackConfig::default(),
             planning: PlanningConfig::default(),
             graphics: GraphicsOutput::default(),
+            epg: EpgConfig::default(),
         }
     }
 }

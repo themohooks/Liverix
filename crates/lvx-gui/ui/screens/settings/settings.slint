@@ -307,6 +307,22 @@ export component SettingsScreen inherits Page {
                     Label { text: "На другом устройстве замените адрес на IP компьютера вещания. Поток доступен без пароля всем устройствам, имеющим доступ к этому порту."; wrap: word-wrap; color: Theme.color.on-surface-variant; }
                     Button { text: "Применить"; enabled: Settings.hls-can-edit; clicked => { Settings.hls-save(); } }
                 }
+                if root.category == 1: Card {
+                    card-style: CardStyle.low;
+                    CardHeader { title: "Программа передач (EPG)"; subtitle: "Файл XMLTV для IPTV‑плееров и сайтов: что уже прошло сегодня и что запланировано на дни вперёд."; }
+                    Switch { text: "Обновлять файл автоматически"; checked <=> Settings.epg-enabled; enabled: Settings.hls-can-edit; }
+                    TextField { label: "Файл: путь от папки канала или полный; .json — JSON"; text <=> Settings.epg-path; enabled: Settings.hls-can-edit; }
+                    HorizontalLayout {
+                        spacing: Theme.sp3;
+                        TextField { label: "Дней вперёд (1–14)"; text <=> Settings.epg-days; enabled: Settings.hls-can-edit; }
+                        TextField { label: "Обновлять раз в, мин"; text <=> Settings.epg-refresh; enabled: Settings.hls-can-edit; }
+                        TextField { label: "Язык"; text <=> Settings.epg-lang; enabled: Settings.hls-can-edit; }
+                    }
+                    Select { label: "Передача — это"; options: ["Авто: блок сетки, в режиме очереди — ролик", "Блок сетки", "Каждый ролик"]; current-index <=> Settings.epg-mode; enabled: Settings.hls-can-edit; }
+                    TextField { label: "Адрес для плеера (при включённой ретрансляции)"; text: Settings.epg-url; read-only: true; }
+                    Label { text: "Название передачи берётся из блока сетки, описание — из поля «Описание» блока или ролика, жанр — из категории."; wrap: word-wrap; color: Theme.color.on-surface-variant; }
+                    Button { text: "Применить"; enabled: Settings.hls-can-edit; clicked => { Settings.epg-save(); } }
+                }
                 if root.category == 0: Card {
                     card-style: CardStyle.low;
                     gap: Theme.sp4;

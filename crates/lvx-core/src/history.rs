@@ -110,6 +110,15 @@ pub struct AsRunRecord {
     pub block: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
+    /// Title of the schedule block (programme guide for past hours).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_title: Option<String>,
+    /// `date:block_id` of the block instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_key: Option<String>,
+    /// How the item got into the rundown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::rundown::Origin>,
     pub planned_start: WallTime,
     pub started: WallTime,
     pub ended: WallTime,

@@ -12,6 +12,16 @@ export global Settings {
     in property <bool> hls-can-edit;
     in property <string> hls-url;
     callback hls-save();
+    // programme guide (EPG) of the selected channel
+    in-out property <bool> epg-enabled;
+    in-out property <string> epg-path: "epg.xml";
+    in-out property <string> epg-days: "3";
+    in-out property <string> epg-refresh: "30";
+    // 0 auto, 1 blocks, 2 videos
+    in-out property <int> epg-mode;
+    in-out property <string> epg-lang: "ru";
+    in property <string> epg-url;
+    callback epg-save();
     // 0 system, 1 light, 2 dark
     in-out property <int> theme;
     // 80 … 200 %

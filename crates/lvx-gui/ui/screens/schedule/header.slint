@@ -131,6 +131,7 @@ export component GridHeader inherits VerticalLayout {
                         { id: "new-template", text: "Новый шаблон дня", icon: Icons.add, has-icon: true, enabled: Grid.has-schedule },
                         { id: "duplicate-template", text: "Дублировать шаблон", icon: Icons.content-copy, has-icon: true, enabled: Grid.templates.length > 0 },
                         { id: "replan", text: "Пересчитать прогноз", icon: Icons.refresh, has-icon: true, enabled: true, divider: true },
+                        { id: "export-epg", text: "Экспорт программы передач…", icon: Icons.download, has-icon: true, enabled: true },
                     ];
                     activated(id) => {
                         Grid.menu-action(id);

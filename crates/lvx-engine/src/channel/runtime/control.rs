@@ -223,6 +223,8 @@ impl Runtime {
                 || self.encoder_config.as_ref().is_some_and(|run| encoder_settings_changed(run, &fresh.config))
         };
         *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        // the guide follows schedule and settings edits
+        self.epg_due = None;
         self.sync_graphics_config();
         let from = self.expected_end();
         {

@@ -2,10 +2,8 @@
 
 use anyhow::Result;
 
-use lvx_core::planner::{self, PlanInput};
 use lvx_core::rundown::{Origin, Rundown};
 use lvx_core::{add_ms, fmt_ms};
-use lvx_engine::persist::{asrun, state};
 
 use crate::cli::{Format, PlanArgs};
 use crate::ctx::Ctx;
@@ -14,19 +12,7 @@ use crate::table::{Table, clip};
 pub fn compute(ctx: &Ctx, a: &PlanArgs) -> Result<Rundown> {
     let (_, ch) = ctx.channel_data()?;
     let from = a.from.unwrap_or_else(|| chrono::Local::now().naive_local());
-    let saved = state::load(&ch.state_dir());
-    let hist = asrun::load_history(&ch.asrun_dir(), from.date(), (ch.config.planning.history.ms() / 86_400_000).max(1));
-    let input = PlanInput {
-        library: &ch.library,
-        playlists: &ch.playlists,
-        schedules: &ch.schedules,
-        rules: &ch.rules,
-        history: &hist,
-        mode: &ch.config.planning.mode,
-        seed: ch.config.planning.seed,
-        force_schedule: saved.force_schedule.as_deref(),
-    };
-    Ok(planner::plan(&input, &saved.plan, from, add_ms(from, a.hours.clamp(1, 24 * 14) * 3_600_000)))
+    Ok(lvx_engine::epg::plan_window(&ch, from, add_ms(from, a.hours.clamp(1, 24 * 14) * 3_600_000), None, None))
 }
 
 pub fn run(ctx: &Ctx, a: &PlanArgs) -> Result<()> {

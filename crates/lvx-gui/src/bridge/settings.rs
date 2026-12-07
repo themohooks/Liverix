@@ -67,6 +67,31 @@ pub fn connect(ui: &AppWindow) {
             c.save_doc("/config", cfg, "Настройки локального HLS сохранены");
         })
     });
+    g.on_epg_save(|| {
+        with(|c| {
+            let Some(ui) = c.window() else { return };
+            let g = ui.global::<Settings>();
+            let Some(mut cfg) = super::sources::config(c) else { return };
+            let days = g.get_epg_days().trim().parse::<u32>().ok().filter(|d| (1..=14).contains(d));
+            let refresh = g.get_epg_refresh().trim().parse::<i64>().ok().filter(|m| (1..=1440).contains(m));
+            let (Some(days), Some(refresh)) = (days, refresh) else {
+                c.toast("Дней вперёд: 1–14, обновление: 1–1440 мин", true);
+                return;
+            };
+            let path = g.get_epg_path().trim().to_string();
+            cfg.epg.enabled = g.get_epg_enabled();
+            cfg.epg.path = if path.is_empty() { "epg.xml".into() } else { path };
+            cfg.epg.days = days;
+            cfg.epg.refresh = lvx_core::Dur::mins(refresh);
+            cfg.epg.mode = match g.get_epg_mode() {
+                1 => lvx_core::config::EpgMode::Blocks,
+                2 => lvx_core::config::EpgMode::Items,
+                _ => lvx_core::config::EpgMode::Auto,
+            };
+            cfg.epg.lang = g.get_epg_lang().trim().to_string();
+            c.save_doc("/config", cfg, "Настройки программы передач сохранены");
+        })
+    });
     g.on_theme_changed(|i| {
         with(move |c| {
             c.prefs.theme = match i {
@@ -259,6 +284,17 @@ pub fn show(c: &mut Ctx) {
         let authority = base.split_once("://").map_or(base.as_str(), |(_, rest)| rest).split('/').next().unwrap_or("127.0.0.1");
         let host = if authority.starts_with('[') { "127.0.0.1" } else { authority.split(':').next().unwrap_or("127.0.0.1") };
         g.set_hls_url(format!("http://{host}:{}/index.m3u8", cfg.local_hls.port).into());
+        g.set_epg_url(format!("http://{host}:{}/epg.xml", cfg.local_hls.port).into());
+        g.set_epg_enabled(cfg.epg.enabled);
+        g.set_epg_path(cfg.epg.path.clone().into());
+        g.set_epg_days(cfg.epg.days.to_string().into());
+        g.set_epg_refresh((cfg.epg.refresh.ms() / 60_000).max(1).to_string().into());
+        g.set_epg_mode(match cfg.epg.mode {
+            lvx_core::config::EpgMode::Auto => 0,
+            lvx_core::config::EpgMode::Blocks => 1,
+            lvx_core::config::EpgMode::Items => 2,
+        });
+        g.set_epg_lang(cfg.epg.lang.clone().into());
     } else {
         g.set_hls_can_edit(false);
     }

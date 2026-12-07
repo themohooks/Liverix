@@ -350,6 +350,7 @@ fn details(c: &mut Ctx) {
             max_duration: b.max_duration.map(|d| d.to_string()).unwrap_or_default().into(),
             max_items: b.max_items.map(|n| n.to_string()).unwrap_or_default().into(),
             category: b.category.clone().unwrap_or_default().into(),
+            description: b.meta.get("description").cloned().unwrap_or_default().into(),
             intro: b.intro.clone().unwrap_or_default().into(),
             outro: b.outro.clone().unwrap_or_default().into(),
             fill_gap: b.fill_gap,
@@ -448,6 +449,14 @@ fn block_edited(c: &mut Ctx, i: usize, field: &str, v: &str) {
             }
         }
         "category" => with_block(c, i, field, |b| b.category = opt(v)),
+        "description" => with_block(c, i, field, |b| match opt(v) {
+            Some(d) => {
+                b.meta.insert("description".into(), d);
+            }
+            None => {
+                b.meta.remove("description");
+            }
+        }),
         "intro" => with_block(c, i, field, |b| b.intro = opt(v)),
         "outro" => with_block(c, i, field, |b| b.outro = opt(v)),
         "fill-gap" => with_block(c, i, field, |b| b.fill_gap = v == "1"),
@@ -617,7 +626,34 @@ fn new_schedule(set: &ScheduleSet) -> Schedule {
     }
 }
 
+/// Save the programme guide (XMLTV or JSON) to a file of the user's choice.
+fn export_epg(c: &mut Ctx) {
+    let Some(mut path) = rfd::FileDialog::new()
+        .set_title("Программа передач")
+        .add_filter("XMLTV", &["xml"])
+        .add_filter("JSON", &["json"])
+        .set_file_name("epg.xml")
+        .save_file()
+    else {
+        return;
+    };
+    if path.extension().is_none() {
+        path.set_extension("xml");
+    }
+    let json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let ch = c.model.ch();
+    c.worker.spawn(move |api| {
+        let bytes = api.get_bytes(&format!("/channels/{ch}/epg?format={}", if json { "json" } else { "xmltv" }))?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(crate::net::Msg::Apply(Box::new(move |c: &mut Ctx| c.toast(&format!("Программа передач сохранена: {}", path.display()), false))))
+    });
+}
+
 fn menu_action(c: &mut Ctx, a: &str) {
+    if a == "export-epg" {
+        export_epg(c);
+        return;
+    }
     if c.grid.draft.is_none() {
         c.grid.draft = Some(c.model.schedules.clone());
     }

@@ -79,6 +79,8 @@ pub struct Runtime {
     encoder_config: Option<lvx_core::config::ChannelConfig>,
     /// Aired items of the programme on air.
     program: program::ProgramLog,
+    /// Next automatic programme guide export (`None` = now).
+    epg_due: Option<Instant>,
 }
 
 impl Runtime {
@@ -130,6 +132,7 @@ impl Runtime {
             last_error: None,
             encoder_config: None,
             program: Default::default(),
+            epg_due: None,
         }
     }
 

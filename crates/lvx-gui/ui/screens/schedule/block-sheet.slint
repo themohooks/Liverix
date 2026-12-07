@@ -66,6 +66,16 @@ export component BlockSheet inherits SideSheet {
             Grid.block-edited(Grid.details.index, "category", t);
         }
     }
+    TextField {
+        label: "Описание для программы передач";
+        text: Grid.details.description;
+        placeholder: "Пусто — описание первого ролика";
+        supporting: "Попадает в EPG (XMLTV) вместе с названием блока";
+        container-color: Theme.color.surface-container-low;
+        edited(t) => {
+            Grid.block-edited(Grid.details.index, "description", t);
+        }
+    }
     Label {
         text: "Оформление";
         type-style: Theme.title-small;

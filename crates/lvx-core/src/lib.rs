@@ -7,6 +7,7 @@
 pub mod browser;
 pub mod config;
 pub mod duration;
+pub mod epg;
 pub mod error;
 pub mod graphics;
 pub mod history;

@@ -14,6 +14,7 @@
 //! * [`transfer`] — channel export / import (ZIP)
 //! * [`stats`] — reports and CSV export
 //! * [`notify`] — critical event notifications
+//! * [`epg`] — programme guide (XMLTV / JSON)
 //! * [`system`] — host metrics (CPU, memory, disks, network)
 //! * [`google_fonts`] — Google Fonts catalogue and downloads
 
@@ -21,6 +22,7 @@ pub mod channel;
 pub mod download;
 pub mod edit;
 pub mod engine;
+pub mod epg;
 pub mod error;
 pub mod ffmpeg_tool;
 pub mod google_fonts;
