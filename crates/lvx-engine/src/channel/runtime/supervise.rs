@@ -22,6 +22,7 @@ impl Runtime {
             }
             self.check_encoder().await;
             self.check_signal();
+            self.check_primary().await;
             if let Some(subs) = &mut self.subs {
                 subs.update();
             }

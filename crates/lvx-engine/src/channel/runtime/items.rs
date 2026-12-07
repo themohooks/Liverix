@@ -50,6 +50,12 @@ impl Runtime {
                 continue;
             }
             let t = now();
+            if let Some(item) = self.rescue_item(t) {
+                if self.start_item(item, 0).await {
+                    return;
+                }
+                continue;
+            }
             let next = if self.fail_streak >= MAX_FAIL_STREAK {
                 None
             } else {
@@ -76,7 +82,12 @@ impl Runtime {
 
     /// Start `item` at `offset_ms`. Returns false when it could not start
     /// (missing file etc.) — an as-run "skipped" record is written then.
-    pub(super) async fn start_item(&mut self, mut item: RundownItem, offset_ms: i64) -> bool {
+    pub(super) async fn start_item(&mut self, item: RundownItem, offset_ms: i64) -> bool {
+        self.start_item_from(item, offset_ms, 0).await
+    }
+
+    /// [`Self::start_item`] from address `source` of a stream (0 = main).
+    pub(super) async fn start_item_from(&mut self, mut item: RundownItem, offset_ms: i64, source: usize) -> bool {
         self.ensure_probed(&item.media).await;
         if item.truncated && self.closing.is_none() && self.opening.is_empty() {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
@@ -89,9 +100,11 @@ impl Runtime {
                 item.duration_ms = offset_ms + diff_ms(at, now()).max(1);
             }
         }
-        let args = {
+        let (args, stall) = {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
-            job::build(&data, &self.shared.root, &item, offset_ms, &self.shared.app.ffmpeg.loglevel)
+            let stall = super::backup::is_stream(&data, &item)
+                .then(|| std::time::Duration::from_secs(u64::from(data.config.fallback.stall_secs.max(2))));
+            (job::build(&data, &self.shared.root, &item, offset_ms, source, &self.shared.app.ffmpeg.loglevel), stall)
         };
         let args = match args {
             Ok(a) => a,
@@ -110,6 +123,7 @@ impl Runtime {
             format!("{}:{}", self.shared.id, item.media),
             self.output.stdin.clone(),
             self.generation,
+            stall,
             self.done_tx.clone(),
         );
         let started = now();
@@ -127,7 +141,7 @@ impl Runtime {
         }
         self.replan_after_start(&item, started, offset_ms);
         tracing::info!(channel = %self.shared.id, media = %item.media, title = %item.title, "on air");
-        self.on_air = Some(OnAir { item: item.clone(), started, offset_ms, generation: self.generation, play: Some(play) });
+        self.on_air = Some(OnAir { item: item.clone(), started, offset_ms, source, generation: self.generation, play: Some(play) });
         self.sync_graphics_config();
         self.update_graphics_state();
         self.emit(Level::Info, EventKind::ItemStarted { item });
@@ -191,6 +205,10 @@ impl Runtime {
         let t = now();
         let played = diff_ms(t, cur.started);
         match outcome {
+            PlayOutcome::Completed if self.needs_fail_over(&cur, played) => {
+                self.write_asrun(&cur.item, cur.started, t, AsRunStatus::Interrupted, "stream ended early");
+                self.fail_over(&cur, played, "the stream ended").await;
+            }
             PlayOutcome::Completed => {
                 self.fail_streak = 0;
                 let status = if cur.item.truncated { AsRunStatus::Truncated } else { AsRunStatus::Completed };
@@ -198,11 +216,16 @@ impl Runtime {
                 self.start_next_if_running().await;
             }
             PlayOutcome::Failed { error, bytes } => {
-                self.fail_streak += 1;
                 let status = if bytes == 0 { AsRunStatus::Skipped } else { AsRunStatus::Interrupted };
-                self.emit(Level::Warning, EventKind::Message { text: format!("'{}' failed: {error}", cur.item.title) });
                 self.write_asrun(&cur.item, cur.started, t, status, &error);
-                self.start_next_if_running().await;
+                self.rescue_missed(&cur.item);
+                if self.needs_fail_over(&cur, played) {
+                    self.fail_over(&cur, played, &error).await;
+                } else {
+                    self.fail_streak += 1;
+                    self.emit(Level::Warning, EventKind::Message { text: format!("'{}' failed: {error}", cur.item.title) });
+                    self.start_next_if_running().await;
+                }
             }
             PlayOutcome::Stopped => {
                 // stop requested while still current (should not happen): move on

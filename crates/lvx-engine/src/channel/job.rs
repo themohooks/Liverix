@@ -38,7 +38,14 @@ fn input_kind(m: &MediaItem, resolved: &str) -> InputKind {
 }
 
 /// Decoder (or slate) arguments for `item`, starting `offset_ms` into it.
-pub fn build(data: &ChannelData, root: &Path, item: &RundownItem, offset_ms: i64, loglevel: &str) -> Result<Vec<String>, JobError> {
+pub fn build(
+    data: &ChannelData,
+    root: &Path,
+    item: &RundownItem,
+    offset_ms: i64,
+    source: usize,
+    loglevel: &str,
+) -> Result<Vec<String>, JobError> {
     let cfg = &data.config;
     let remaining = (item.duration_ms - offset_ms).max(500);
     if item.media.is_empty() {
@@ -49,8 +56,17 @@ pub fn build(data: &ChannelData, root: &Path, item: &RundownItem, offset_ms: i64
     if let Some(scene) = &m.scene {
         return scene_job(data, root, item, m, scene, offset_ms, remaining, loglevel);
     }
-    let input = paths::resolve_str(root, &m.path);
-    let kind = input_kind(m, &input);
+    let (input, kind) = match source {
+        0 => {
+            let input = paths::resolve_str(root, &m.path);
+            let kind = input_kind(m, &input);
+            (input, kind)
+        }
+        n => {
+            let url = m.backup_urls.get(n - 1).ok_or_else(|| JobError::MissingFile(format!("backup address {n}")))?;
+            (url.clone(), InputKind::Stream)
+        }
+    };
     if kind != InputKind::Stream && !Path::new(&input).exists() {
         return Err(JobError::MissingFile(input));
     }

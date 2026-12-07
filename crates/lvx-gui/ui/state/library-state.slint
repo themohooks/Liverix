@@ -104,6 +104,9 @@ export global Lib {
     // subtitles on air: 0 = by the channel's language, 1 = none, then files and streams
     in property <[string]> e-subs-options;
     in-out property <int> e-subs;
+    // a live stream: its backup addresses, separated by spaces
+    in property <bool> e-stream;
+    in-out property <string> e-backups;
 
     // edit sheet, display settings (scaling, crop, picture filters)
     // 0 = channel setting, 1 fit, 2 fill, 3 stretch, 4 blurred background

@@ -395,6 +395,9 @@ pub fn refresh(c: &mut Ctx) {
         let fb = &cfg.fallback;
         rec.push(fact("Резервная картинка", fb.image.clone().unwrap_or_else(|| "—".into())));
         rec.push(fact("Резервный ролик", fb.media.clone().unwrap_or_else(|| "—".into())));
+        rec.push(fact("Плейлист при сбое потока", fb.playlist.clone().unwrap_or_else(|| "— (заставка)".into())));
+        rec.push(fact("Поток считается пропавшим", format!("через {} с без данных", fb.stall_secs)));
+        rec.push(fact("Проверка основного адреса", format!("раз в {} с", fb.retry_primary_secs)));
         g.set_recording(vec_model(rec));
     }
 
@@ -407,7 +410,11 @@ pub fn refresh(c: &mut Ctx) {
             .map(|(i, m)| StreamRow {
                 index: i as i32,
                 title: if m.title.is_empty() { m.id.as_str().into() } else { m.title.as_str().into() },
-                url: mask_url(&m.path).into(),
+                url: if m.backup_urls.is_empty() {
+                    mask_url(&m.path).into()
+                } else {
+                    format!("{} · резервных: {}", mask_url(&m.path), m.backup_urls.len()).into()
+                },
                 enabled: m.enabled,
             })
             .collect(),

@@ -6,6 +6,7 @@
 //! * [`publish`] — status snapshots, events, notifications, state file
 //! * [`program`] — the programme on air for countdowns and progress bars
 
+mod backup;
 mod control;
 mod graphics;
 mod items;
@@ -43,6 +44,8 @@ pub(crate) struct OnAir {
     pub started: WallTime,
     /// Offset into the item at which playback started (resume).
     pub offset_ms: i64,
+    /// Address of a stream being played: 0 = main, then its backups.
+    pub source: usize,
     pub generation: u64,
     pub play: Option<super::playout::PlayHandle>,
 }
@@ -84,6 +87,8 @@ pub struct Runtime {
     subs: Option<super::subtitles::SubtitleTrack>,
     /// Problems of the broadcast signal being reported.
     signal: signal::SignalWatch,
+    /// Failover of a live stream that stopped.
+    backup: backup::Backup,
 }
 
 impl Runtime {
@@ -137,6 +142,7 @@ impl Runtime {
             program: Default::default(),
             subs: None,
             signal: signal::SignalWatch::default(),
+            backup: Default::default(),
         }
     }
 

@@ -335,17 +335,30 @@ impl Default for PreviewConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FallbackConfig {
     /// Standby image used for slates and when nothing can play.
-    #[serde(default)]
     pub image: Option<String>,
     /// Backup media/stream played when the rundown is empty or failing.
-    #[serde(default)]
     pub media: Option<String>,
     /// Text drawn on the generated slate.
-    #[serde(default)]
     pub text: Option<String>,
+    /// Playlist (by id or name) aired when a stream and all its backup
+    /// addresses fail, before falling back to the slate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<String>,
+    /// A stream that sends nothing for this long is treated as failed.
+    pub stall_secs: u32,
+    /// How often to check whether the main address of a failed stream
+    /// is back, in seconds.
+    pub retry_primary_secs: u32,
+}
+
+impl Default for FallbackConfig {
+    fn default() -> Self {
+        Self { image: None, media: None, text: None, playlist: None, stall_secs: 10, retry_primary_secs: 60 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -85,6 +85,13 @@ export component MediaEditSheet inherits SideSheet {
         supporting: "Файлы .srt / .vtt / .ass рядом с медиа и текстовые субтитры внутри файла";
         container-color: Theme.color.surface-container-low;
     }
+    if Lib.e-stream: TextField {
+        label: "Резервные адреса";
+        text <=> Lib.e-backups;
+        placeholder: "srt://… rtmp://…";
+        supporting: "Через пробел, по порядку. Если поток пропал, канал переходит на следующий адрес и возвращается к основному, когда тот снова доступен";
+        container-color: Theme.color.surface-container-low;
+    }
     if Lib.e-audio-unknown: HorizontalLayout {
         spacing: Theme.sp2;
         alignment: start;

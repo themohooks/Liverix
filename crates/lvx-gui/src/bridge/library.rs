@@ -365,10 +365,17 @@ fn open_edit(c: &mut Ctx, row: i32) {
     let subs = subtitle_choices(&m);
     g.set_e_subs(subs.iter().position(|(_, s)| *s == m.subtitle).unwrap_or(0) as i32);
     g.set_e_subs_options(vec_model(subs.into_iter().map(|(l, _)| SharedString::from(l)).collect()));
+    g.set_e_stream(m.scene.is_none() && (m.is_url() || m.kind == MediaKind::Stream));
+    g.set_e_backups(m.backup_urls.join(" ").into());
     g.set_focused(row);
     g.set_edit_open(true);
     c.lib.edit_id = Some(id);
     super::media_display::load(c, &m);
+}
+
+/// Backup addresses typed in one field: by spaces, commas or lines.
+fn backup_list(s: &str) -> Vec<String> {
+    s.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|u| !u.is_empty()).map(str::to_string).collect()
 }
 
 fn parse_num(s: &str) -> Option<f64> {
@@ -409,6 +416,9 @@ fn save_edit(c: &mut Ctx) {
     m.audio_track = usize::try_from(g.get_e_audio() - 1).ok().and_then(|i| m.probe.audio_streams.get(i)).map(|s| s.index);
     if let Some((_, s)) = usize::try_from(g.get_e_subs()).ok().and_then(|i| subtitle_choices(&m).into_iter().nth(i)) {
         m.subtitle = s;
+    }
+    if g.get_e_stream() {
+        m.backup_urls = backup_list(&g.get_e_backups());
     }
     if let Some(d) = super::media_display::read(c) {
         m.display = d;
@@ -703,6 +713,12 @@ pub fn shortcut(c: &mut Ctx, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_addresses() {
+        assert_eq!(backup_list(" srt://a:1, rtmp://b/live\nudp://c:2 "), ["srt://a:1", "rtmp://b/live", "udp://c:2"]);
+        assert!(backup_list("  ").is_empty());
+    }
 
     #[test]
     fn subtitle_options() {

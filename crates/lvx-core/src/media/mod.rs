@@ -225,6 +225,10 @@ pub struct MediaItem {
     /// Subtitles to air; `None` = by the channel's subtitle language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<SubtitleSource>,
+    /// Backup addresses of a stream, tried in order when it fails or
+    /// stalls; the channel returns to the main address once it is back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup_urls: Vec<String>,
 }
 
 fn one() -> f64 {
@@ -260,6 +264,7 @@ impl MediaItem {
             audio_track: None,
             subtitles: vec![],
             subtitle: None,
+            backup_urls: vec![],
         }
     }
 
