@@ -84,6 +84,8 @@ pub fn router(state: AppState) -> Router {
         .route("/playlists/{pl}/entries/{idx}", axum::routing::delete(playlists::remove_entry))
         .route("/playlists/{pl}/move", post(playlists::move_entry))
         .route("/playlists/{pl}/m3u", get(playlists::export_m3u).post(playlists::import_m3u))
+        .route("/playlists/{pl}/preview", get(playlists::preview))
+        .route("/smart/preview", post(playlists::preview_query))
         .route("/schedules", get(config::get_schedules).put(config::put_schedules))
         .route("/rules", get(config::get_rules).put(config::put_rules))
         .route("/graphics", get(config::get_graphics).put(config::put_graphics))

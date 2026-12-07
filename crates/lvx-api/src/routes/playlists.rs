@@ -25,13 +25,22 @@ pub struct PlaylistSummary {
     #[serde(rename = "loop")]
     pub looped: bool,
     pub shuffle: bool,
+    /// Smart playlist: `entries` / `duration_ms` count the media matching now.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub smart: bool,
 }
 
 pub async fn list(State(s): State<AppState>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Vec<PlaylistSummary>>> {
     c.require(Role::Viewer)?;
     Ok(Json(channel(&s, &id)?.read(|d| {
+        let hist = d.playlists.iter().any(|p| p.smart.is_some()).then(|| lvx_engine::library::smart::history(d));
+        let now = chrono::Local::now().naive_local();
         d.playlists
             .iter()
+            .map(|p| match (&p.smart, &hist) {
+                (Some(_), Some(h)) => std::borrow::Cow::Owned(lvx_core::smart::expand(p, &d.library, now, h)),
+                _ => std::borrow::Cow::Borrowed(p),
+            })
             .map(|p| PlaylistSummary {
                 id: p.id.clone(),
                 name: p.name.clone(),
@@ -39,6 +48,7 @@ pub async fn list(State(s): State<AppState>, c: Caller, Path(id): Path<String>) 
                 duration_ms: p.total_duration(&d.library),
                 looped: p.looped,
                 shuffle: p.shuffle,
+                smart: p.smart.is_some(),
             })
             .collect()
     })))
@@ -188,7 +198,7 @@ pub async fn move_entry(
 pub async fn export_m3u(State(s): State<AppState>, c: Caller, Path((id, pl)): Path<(String, String)>) -> ApiResult<impl IntoResponse> {
     c.require(Role::Viewer)?;
     let text = channel(&s, &id)?
-        .read(|d| d.playlist(&pl).map(|p| m3u::export(p, &d.library)))
+        .read(|d| d.playlist(&pl).map(|p| m3u::export(&lvx_engine::library::smart::expanded(d, p), &d.library)))
         .ok_or_else(|| ApiError::not_found(format!("playlist '{pl}'")))?;
     Ok(([(header::CONTENT_TYPE, "audio/x-mpegurl")], text))
 }
@@ -214,4 +224,72 @@ pub async fn import_m3u(
         })
         .await?;
     Ok(Json(serde_json::json!({ "entries": count, "not_in_library": missing })))
+}
+
+#[derive(serde::Serialize)]
+pub struct SmartMatch {
+    pub id: String,
+    pub title: String,
+    pub kind: lvx_core::media::MediaKind,
+    pub duration_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_at: Option<lvx_core::WallTime>,
+}
+
+#[derive(serde::Serialize)]
+pub struct SmartPreview {
+    pub count: usize,
+    pub duration_ms: i64,
+    pub items: Vec<SmartMatch>,
+}
+
+fn preview_of(d: &lvx_core::project::ChannelData, q: &lvx_core::smart::SmartQuery) -> SmartPreview {
+    let found = lvx_engine::library::smart::matching(d, q);
+    SmartPreview {
+        count: found.len(),
+        duration_ms: found.iter().map(|m| m.play_duration()).sum(),
+        items: found
+            .into_iter()
+            .take(500)
+            .map(|m| SmartMatch {
+                id: m.id.clone(),
+                title: m.title.clone(),
+                kind: m.kind,
+                duration_ms: m.play_duration(),
+                category: m.category.clone(),
+                added_at: m.added_at,
+            })
+            .collect(),
+    }
+}
+
+/// Media a saved smart playlist takes now (first 500).
+pub async fn preview(State(s): State<AppState>, c: Caller, Path((id, pl)): Path<(String, String)>) -> ApiResult<Json<SmartPreview>> {
+    c.require(Role::Viewer)?;
+    let h = channel(&s, &id)?;
+    let out = tokio::task::spawn_blocking(move || h.read(|d| d.playlist(&pl).map(|p| p.smart.as_ref().map(|q| preview_of(d, q)))))
+        .await
+        .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match out {
+        Some(Some(p)) => Ok(Json(p)),
+        Some(None) => Err(ApiError::bad_request("not a smart playlist")),
+        None => Err(ApiError::not_found("playlist")),
+    }
+}
+
+/// Media a draft query would take (the create / edit dialog).
+pub async fn preview_query(
+    State(s): State<AppState>,
+    c: Caller,
+    Path(id): Path<String>,
+    Json(q): Json<lvx_core::smart::SmartQuery>,
+) -> ApiResult<Json<SmartPreview>> {
+    c.require(Role::Viewer)?;
+    let h = channel(&s, &id)?;
+    let out = tokio::task::spawn_blocking(move || h.read(|d| preview_of(d, &q)))
+        .await
+        .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(out))
 }

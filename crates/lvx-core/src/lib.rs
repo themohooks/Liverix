@@ -19,6 +19,7 @@ pub mod rng;
 pub mod rules;
 pub mod rundown;
 pub mod schedule;
+pub mod smart;
 pub mod validate;
 
 pub use duration::Dur;

@@ -4,6 +4,7 @@ mod ads_promos;
 mod grid;
 mod rules;
 mod sequential;
+mod smart;
 
 use chrono::{NaiveDate, NaiveTime};
 

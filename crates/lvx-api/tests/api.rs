@@ -167,6 +167,33 @@ async fn programme_guide() {
 }
 
 #[tokio::test]
+async fn smart_playlists_preview_and_plan() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(
+        &app,
+        "POST",
+        "/api/v1/channels/main/playlists",
+        None,
+        Some(r#"{"id":"new","smart":{"order":"newest","max_duration":"00:00:30"}}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (st, body) = call(&app, "GET", "/api/v1/channels/main/playlists/new/preview", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"count\":0"), "{body}");
+    let (st, body) = call(&app, "POST", "/api/v1/channels/main/smart/preview", None, Some(r#"{"kinds":["program"]}"#)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"count\":1") && body.contains("\"id\":\"a\""), "{body}");
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/playlists", None, None).await;
+    assert!(body.contains("\"smart\":true"), "{body}");
+    let (st, _) = call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"plain","entries":[{"media":"a"}]}"#)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&app, "GET", "/api/v1/channels/main/playlists/plain/preview", None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn plan_with_draft_documents() {
     let dir = project(vec![]);
     let app = app(&dir).await;

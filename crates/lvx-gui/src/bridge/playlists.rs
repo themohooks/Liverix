@@ -1,10 +1,12 @@
 //! Playlists screen: list, draft editing with undo, drag & drop, entry
 //! actions, add from library, create / delete / export.
 
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
+use lvx_core::Dur;
 use lvx_core::media::{Library, MediaKind};
 use lvx_core::playlist::{Playlist, PlaylistEntry};
+use lvx_core::smart::{SmartOrder, SmartQuery};
 
 use super::{Ctx, same_rows, thumbs, vec_model, with};
 use crate::fmt::{KINDS, hms, kind_id};
@@ -23,6 +25,9 @@ pub struct PlaylistsState {
     /// Playlist ids in the order shown in the list (after filtering).
     shown: Vec<String>,
     entry: Option<usize>,
+    /// Fields of the smart editor are being typed: do not write them back.
+    smart_typing: bool,
+    smart_seq: u64,
 }
 
 impl PlaylistsState {
@@ -60,6 +65,17 @@ pub fn connect(ui: &AppWindow) {
     p.on_undo(|| with(undo));
     p.on_redo(|| with(redo));
     p.on_validate_new_id(|id| with(move |c| validate_new_id(c, id.as_str())));
+    p.on_smart_edited(|| with(smart_edited));
+    p.on_smart_kind_toggled(|i, v| {
+        with(move |c| {
+            let Some(ui) = c.window() else { return };
+            let kinds = ui.global::<Pl>().get_smart_kinds();
+            if (i as usize) < kinds.row_count() {
+                kinds.set_row_data(i as usize, v);
+            }
+            smart_edited(c);
+        })
+    });
     p.on_create(|| with(create));
     p.on_menu_action(|a| with(move |c| menu_action(c, a.as_str())));
 }
@@ -97,7 +113,12 @@ pub fn lists_changed(c: &mut Ctx) {
         items.push(PlaylistItem {
             id: p.id.clone().into(),
             name: if p.name.is_empty() { p.id.clone() } else { p.name.clone() }.into(),
-            meta: format!("{} · {}{}", p.entries.len(), hms(p.total_duration(&lib)), if p.shuffle { " · случайно" } else { "" }).into(),
+            meta: if p.smart.is_some() {
+                "смарт‑плейлист".to_string()
+            } else {
+                format!("{} · {}{}", p.entries.len(), hms(p.total_duration(&lib)), if p.shuffle { " · случайно" } else { "" })
+            }
+            .into(),
             problems: problems as i32,
         });
         c.pl.shown.push(p.id.clone());
@@ -344,6 +365,13 @@ pub fn rows_changed(c: &mut Ctx) {
     g.set_looped(p.looped);
     g.set_shuffle(p.shuffle);
     g.set_entries(same_rows(g.get_entries(), rows));
+    g.set_is_smart(p.smart.is_some());
+    if let Some(q) = &p.smart {
+        if !c.pl.smart_typing {
+            smart_to_ui(c, &g, q);
+        }
+        smart_preview(c, q.clone());
+    }
     g.set_summary(
         format!(
             "{} элементов ({} включено) · {}{}",
@@ -354,6 +382,9 @@ pub fn rows_changed(c: &mut Ctx) {
         )
         .into(),
     );
+    if p.smart.is_some() {
+        g.set_summary(if p.looped { "Смарт‑плейлист · по кругу" } else { "Смарт‑плейлист" }.into());
+    }
     g.set_missing_count(missing);
     g.set_dirty(c.pl.dirty());
     g.set_can_undo(c.pl.history.can_undo());
@@ -442,6 +473,10 @@ fn create(c: &mut Ctx) {
     }
     let mut p = Playlist::new(id.clone());
     p.name = g.get_new_name().trim().to_string();
+    if g.get_new_smart() {
+        p.smart = Some(SmartQuery::default());
+        g.set_new_smart(false);
+    }
     g.set_create_open(false);
     let ch = c.model.ch();
     // open it once the reload arrives
@@ -501,4 +536,138 @@ pub fn apply_prefs(c: &mut Ctx) {
     if let Some(w) = c.prefs.panels.get("playlists.list") {
         ui.global::<Pl>().set_list_width(*w);
     }
+}
+
+const SMART_ORDERS: [SmartOrder; 5] =
+    [SmartOrder::Random, SmartOrder::Newest, SmartOrder::Oldest, SmartOrder::LeastPlayed, SmartOrder::Title];
+/// Pause after the last keystroke before asking the server for matches.
+const SMART_PREVIEW_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
+
+fn list(s: &str) -> Vec<String> {
+    s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+fn number(s: &str) -> Option<f64> {
+    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| *v > 0.0)
+}
+
+fn mins_of(d: Option<Dur>, per: i64) -> String {
+    d.map(|d| {
+        let v = d.ms() as f64 / (per as f64 * 60_000.0);
+        if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.1}") }
+    })
+    .unwrap_or_default()
+}
+
+fn folder_options(c: &Ctx) -> Vec<String> {
+    let lib = Library::new(c.model.library.clone());
+    std::iter::once("Любая папка".to_string()).chain(lib.all_folders()).collect()
+}
+
+/// The query into the editor fields.
+fn smart_to_ui(c: &Ctx, g: &Pl, q: &SmartQuery) {
+    let kinds: Vec<bool> =
+        crate::fmt::KINDS.iter().map(|k| if q.kinds.is_empty() { *k == MediaKind::Program } else { q.kinds.contains(k) }).collect();
+    g.set_smart_kinds(vec_model(kinds));
+    g.set_smart_categories(q.categories.join(", ").into());
+    g.set_smart_tags_any(q.tags_any.join(", ").into());
+    g.set_smart_tags_all(q.tags_all.join(", ").into());
+    let folders = folder_options(c);
+    let fi = q.folder.as_ref().and_then(|f| folders.iter().position(|x| x == f)).unwrap_or(0);
+    g.set_smart_folder_options(vec_model(folders.into_iter().map(SharedString::from).collect()));
+    g.set_smart_folder(fi as i32);
+    g.set_smart_text(q.text.clone().unwrap_or_default().into());
+    g.set_smart_min(mins_of(q.min_duration, 1).into());
+    g.set_smart_max(mins_of(q.max_duration, 1).into());
+    g.set_smart_added_days(mins_of(q.added_within, 1440).into());
+    g.set_smart_recent_hours(mins_of(q.exclude_recent, 60).into());
+    g.set_smart_order(SMART_ORDERS.iter().position(|o| *o == q.order).unwrap_or(0) as i32);
+    g.set_smart_limit(q.limit.map(|n| n.to_string()).unwrap_or_default().into());
+}
+
+/// The editor fields as a query.
+fn smart_from_ui(g: &Pl) -> SmartQuery {
+    let kinds: Vec<MediaKind> = g.get_smart_kinds().iter().zip(crate::fmt::KINDS).filter(|(on, _)| *on).map(|(_, k)| k).collect();
+    let dur = |s: SharedString, per: f64| number(&s).map(|v| Dur::mins((v * per).round() as i64));
+    let folder = g.get_smart_folder();
+    SmartQuery {
+        kinds: if kinds == [MediaKind::Program] { vec![] } else { kinds },
+        categories: list(&g.get_smart_categories()),
+        tags_any: list(&g.get_smart_tags_any()),
+        tags_all: list(&g.get_smart_tags_all()),
+        folder: (folder > 0).then(|| g.get_smart_folder_options().row_data(folder as usize)).flatten().map(|s| s.to_string()),
+        text: Some(g.get_smart_text().trim().to_string()).filter(|t| !t.is_empty()),
+        min_duration: dur(g.get_smart_min(), 1.0),
+        max_duration: dur(g.get_smart_max(), 1.0),
+        added_within: dur(g.get_smart_added_days(), 1440.0),
+        exclude_recent: dur(g.get_smart_recent_hours(), 60.0),
+        order: SMART_ORDERS.get(g.get_smart_order().max(0) as usize).copied().unwrap_or_default(),
+        limit: g.get_smart_limit().trim().parse::<u32>().ok().filter(|n| *n > 0),
+    }
+}
+
+fn smart_edited(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let q = smart_from_ui(&ui.global::<Pl>());
+    if c.pl.draft.as_ref().and_then(|p| p.smart.as_ref()) == Some(&q) {
+        return;
+    }
+    c.pl.smart_typing = true;
+    mutate(c, move |p| p.smart = Some(q));
+    c.pl.smart_typing = false;
+}
+
+/// Ask the server which media the query takes now (debounced).
+fn smart_preview(c: &mut Ctx, q: SmartQuery) {
+    c.pl.smart_seq += 1;
+    let seq = c.pl.smart_seq;
+    slint::Timer::single_shot(SMART_PREVIEW_DELAY, move || {
+        with(move |c| {
+            if c.pl.smart_seq != seq {
+                return;
+            }
+            let ch = c.model.ch();
+            c.worker.spawn(move |api| {
+                let v: serde_json::Value = api.post(&format!("/channels/{ch}/smart/preview"), &q)?;
+                Ok(Msg::Apply(Box::new(move |c: &mut Ctx| smart_matches(c, seq, v))))
+            });
+        })
+    });
+}
+
+fn smart_matches(c: &mut Ctx, seq: u64, v: serde_json::Value) {
+    if c.pl.smart_seq != seq {
+        return;
+    }
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Pl>();
+    let count = v["count"].as_u64().unwrap_or(0);
+    let total = v["duration_ms"].as_i64().unwrap_or(0);
+    let rows: Vec<crate::shell::SmartRow> = v["items"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|m| {
+                    let kind = serde_json::from_value::<MediaKind>(m["kind"].clone()).unwrap_or_default();
+                    let names = ["Передача", "Заставка", "Реклама", "Анонс", "Заполнение", "Изображение", "Поток"];
+                    let name = crate::fmt::KINDS.iter().position(|k| *k == kind).map_or("", |i| names[i]);
+                    let mut meta = vec![name.to_string()];
+                    if let Some(cat) = m["category"].as_str() {
+                        meta.push(cat.to_string());
+                    }
+                    if let Some(added) = m["added_at"].as_str().and_then(|s| s.get(..10)) {
+                        meta.push(format!("добавлен {added}"));
+                    }
+                    crate::shell::SmartRow {
+                        title: m["title"].as_str().unwrap_or_default().into(),
+                        meta: meta.join(" · ").into(),
+                        duration: hms(m["duration_ms"].as_i64().unwrap_or(0)).into(),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let shown = if count as usize > rows.len() { format!(" (показаны первые {})", rows.len()) } else { String::new() };
+    g.set_smart_summary(format!("Подходит роликов: {count} · {}{shown}", hms(total)).into());
+    g.set_smart_matches(vec_model(rows));
 }

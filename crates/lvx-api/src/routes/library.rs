@@ -30,6 +30,11 @@ pub async fn add(State(s): State<AppState>, c: Caller, Path(id): Path<String>, J
     let it = item.clone();
     channel(&s, &id)?
         .modify(move |d| {
+            let mut it = it;
+            if it.added_at.is_none() {
+                // keep the date of a replaced item; a new one is added now
+                it.added_at = d.library.get(&it.id).map_or(Some(chrono::Local::now().naive_local()), |m| m.added_at);
+            }
             d.library.upsert(it);
             Ok(())
         })

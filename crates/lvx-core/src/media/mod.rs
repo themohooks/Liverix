@@ -131,6 +131,9 @@ pub struct MediaItem {
     /// A scene composed on air instead of a file (`path` is empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<Scene>,
+    /// When the item entered the library (local time; unknown for old items).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_at: Option<crate::WallTime>,
 }
 
 fn one() -> f64 {
@@ -163,6 +166,7 @@ impl MediaItem {
             original_name: None,
             display: MediaDisplay::default(),
             scene: None,
+            added_at: None,
         }
     }
 

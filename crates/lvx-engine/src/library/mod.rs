@@ -5,6 +5,7 @@
 //! * [`backgrounds`] — ready-made backgrounds and video loops of a channel
 
 pub mod backgrounds;
+pub mod smart;
 pub mod storage;
 
 use std::path::{Path, PathBuf};
@@ -128,6 +129,7 @@ pub fn new_item(lib: &lvx_core::media::Library, stored: &str, stem: &str, is_url
     item.title = stem.replace(['_', '.'], " ");
     item.category = opt.category.clone();
     item.folder = lvx_core::media::folders::normalize(&opt.folder);
+    item.added_at = Some(chrono::Local::now().naive_local());
     if is_image {
         item.duration = opt.image_duration.unwrap_or(Dur::secs(10));
     }

@@ -137,6 +137,16 @@ pub fn plan(input: &PlanInput, state: &PlanState, from: WallTime, until: WallTim
 
 /// Plan with full control over continuation.
 pub fn plan_req(input: &PlanInput, state: &PlanState, req: &PlanRequest) -> Rundown {
+    // smart playlists take their media from the library at planning time
+    let expanded;
+    let smart_input;
+    let input = if input.playlists.iter().any(|p| p.smart.is_some()) {
+        expanded = crate::smart::expand_all(input.playlists, input.library, req.from, input.history);
+        smart_input = PlanInput { playlists: &expanded, ..*input };
+        &smart_input
+    } else {
+        input
+    };
     // Sequential mode is modelled as one endless follow block.
     let seq_block = match input.mode {
         PlanMode::Sequential { playlist } => {

@@ -40,6 +40,12 @@ export struct EntryProps {
     problem: string,
 }
 
+export struct SmartRow {
+    title: string,
+    meta: string,
+    duration: string,
+}
+
 export global Pl {
     // list of playlists
     in property <[PlaylistItem]> lists;
@@ -79,6 +85,29 @@ export global Pl {
     in-out property <string> new-id;
     in-out property <string> new-name;
     in property <string> new-id-error;
+    in-out property <bool> new-smart;
+
+    // smart playlist of the open draft: library filters instead of entries
+    in property <bool> is-smart;
+    // program, jingle, ad, promo, filler, image, stream
+    in-out property <[bool]> smart-kinds: [true, false, false, false, false, false, false];
+    in-out property <string> smart-categories;
+    in-out property <string> smart-tags-any;
+    in-out property <string> smart-tags-all;
+    in property <[string]> smart-folder-options;
+    in-out property <int> smart-folder;
+    in-out property <string> smart-text;
+    in-out property <string> smart-min;
+    in-out property <string> smart-max;
+    in-out property <string> smart-added-days;
+    in-out property <string> smart-recent-hours;
+    // random, newest, oldest, least played, title
+    in-out property <int> smart-order;
+    in-out property <string> smart-limit;
+    in property <string> smart-summary;
+    in property <[SmartRow]> smart-matches;
+    callback smart-edited();
+    callback smart-kind-toggled(int, bool);
 
     callback open(int);
     callback filter-lists(string);

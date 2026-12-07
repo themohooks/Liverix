@@ -39,6 +39,10 @@ pub struct Playlist {
     /// Default category for entries when the media has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// Smart playlist: entries are taken from the library by these filters
+    /// at every planning pass (stored entries are ignored).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<crate::smart::SmartQuery>,
 }
 
 fn yes() -> bool {
@@ -48,7 +52,7 @@ fn yes() -> bool {
 impl Playlist {
     pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
-        Playlist { name: id.clone(), id, entries: vec![], looped: true, shuffle: false, category: None }
+        Playlist { name: id.clone(), id, entries: vec![], looped: true, shuffle: false, category: None, smart: None }
     }
 
     pub fn with_media(mut self, ids: &[&str]) -> Self {

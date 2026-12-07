@@ -6,6 +6,7 @@ import { Icons } from "../../theme/icons.slint";
 import { Dialog, DialogActions } from "../../components/dialog.slint";
 import { TextField } from "../../components/text-field.slint";
 import { Button, ButtonVariant } from "../../components/button.slint";
+import { Switch } from "../../components/switch.slint";
 import { Pl } from "../../state/playlists-state.slint";
 
 export component CreatePlaylistDialog inherits Dialog {
@@ -26,6 +27,10 @@ export component CreatePlaylistDialog inherits Dialog {
 
         id-edited(t) => { Pl.validate-new-id(t); }
         accepted => { if Pl.new-id != "" && Pl.new-id-error == "" { Pl.create(); } }
+    }
+    Switch {
+        text: "Смарт‑плейлист: ролики подбираются из медиатеки по условиям";
+        checked <=> Pl.new-smart;
     }
     DialogActions {
         Button {

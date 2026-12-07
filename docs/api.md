@@ -69,6 +69,8 @@
 | DELETE | `/playlists/{pl}/entries/{n}` | удалить позицию |
 | POST | `/playlists/{pl}/move` | `{"from": 3, "to": 0}` |
 | GET, POST | `/playlists/{pl}/m3u` | экспорт и импорт M3U (тело — текст M3U) |
+| GET | `/playlists/{pl}/preview` | смарт‑плейлист: какие ролики подходят сейчас (`count`, `duration_ms`, первые 500 в `items`) |
+| POST | `/smart/preview` | то же для черновика условий (тело — объект `smart`), ничего не сохраняется |
 | GET, PUT | `/schedules` | сетка (`ScheduleSet`) целиком |
 | GET, PUT | `/rules` | правила (`RuleSet`) целиком |
 | GET, PUT | `/graphics` | графика (`GraphicsConfig`) целиком |
