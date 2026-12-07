@@ -30,6 +30,11 @@ export global StateTone {
 
 export component AppBar inherits TopAppBar {
     in property <bool> narrow: false;
+    // very narrow: the channel switcher stays in the channels dialog (the
+    // tune button); the status chips are cut off on the right, the clock
+    // and the window buttons always stay
+    in property <bool> tight: false;
+    gap: root.narrow ? Theme.sp2 : Theme.sp4;
     title: App.project;
     subtitle: App.channel-name;
     logo: @image-url("../../assets/app/liverix.svg");
@@ -43,7 +48,7 @@ export component AppBar inherits TopAppBar {
             initial: App.channel-initial;
         }
     }
-    if App.channels.length > 1: VerticalLayout {
+    if App.channels.length > 1 && !root.tight: VerticalLayout {
         alignment: center;
         Select {
             width: 200px;
@@ -69,8 +74,15 @@ export component AppBar inherits TopAppBar {
         }
     }
 
-    HorizontalLayout {
+    // the chips give way first: cut off rather than push the clock and the
+    // window buttons out of the window
+    chips := Rectangle {
         horizontal-stretch: 1;
+        min-width: 0;
+        clip: true;
+        HorizontalLayout {
+        x: 0;
+        width: max(self.preferred-width, chips.width);
         spacing: Theme.sp2;
         alignment: start;
         if !App.no-channels: VerticalLayout {
@@ -107,6 +119,7 @@ export component AppBar inherits TopAppBar {
                 text: "План: " + App.status.plan-warnings;
                 tone: StatusTone.warning;
             }
+        }
         }
     }
 

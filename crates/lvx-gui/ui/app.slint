@@ -102,8 +102,10 @@ export component AppWindow inherits Window {
     // below this width the drawer collapses into a rail; updated on resize
     // (a plain binding would loop through the window's layout constraints)
     property <bool> narrow: false;
+    property <bool> tight: false;
     changed width => {
         self.narrow = self.width < 1200px;
+        self.tight = self.width < 900px;
         App.narrow = self.narrow;
         MenuBounds.width = self.width;
         WindowChrome.resized();
@@ -188,6 +190,7 @@ export component AppWindow inherits Window {
         VerticalLayout {
             AppBar {
                 narrow: root.narrow;
+                tight: root.tight;
             }
             if App.no-channels: Rectangle {
                 vertical-stretch: 1;
@@ -215,7 +218,7 @@ export component AppWindow inherits Window {
                 pages := ScrollView {
                     horizontal-stretch: 1;
                 Rectangle {
-                    width: max(pages.visible-width, 960px);
+                    width: max(pages.visible-width, 560px);
                     height: max(pages.visible-height, 480px);
                     background: Theme.color.surface;
                     if App.section == "gallery": Gallery {

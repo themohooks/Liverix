@@ -12,6 +12,8 @@ export component TopAppBar inherits Rectangle {
     in property <string> subtitle;
     // the program's mark before the title (none: no mark)
     in property <image> logo;
+    // space between the bar's parts (less in a narrow window)
+    in property <length> gap: Theme.sp4;
     height: Theme.dense(52px, 60px);
     background: Theme.color.surface-container-low;
 
@@ -20,7 +22,7 @@ export component TopAppBar inherits Rectangle {
     HorizontalLayout {
         padding-left: Theme.sp4;
         padding-right: Theme.sp3;
-        spacing: Theme.sp4;
+        spacing: root.gap;
         if root.logo.width > 0: VerticalLayout {
             alignment: center;
             Image {
