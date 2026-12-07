@@ -25,6 +25,8 @@ pub struct SceneTrack {
     pub input: String,
     pub seek_ms: i64,
     pub play_ms: i64,
+    /// Audio stream of the file (`a:N`).
+    pub audio: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,8 +103,9 @@ pub fn scene_args(job: &SceneJob, v: &VideoFormat, a: &AudioFormat, loglevel: &s
         // every track in the channel format, then one after another
         let norm = format!("aresample={},aformat=sample_fmts=s16:channel_layouts={}", a.sample_rate, layout(a));
         let mut labels = String::new();
-        for i in 0..job.tracks.len() {
-            fc.push_str(&format!("[{}:a:0]{norm}[m{i}];", i + 1));
+        for (i, t) in job.tracks.iter().enumerate() {
+            let s = if t.input.is_empty() { 0 } else { t.audio };
+            fc.push_str(&format!("[{}:a:{s}]{norm}[m{i}];", i + 1));
             labels.push_str(&format!("[m{i}]"));
         }
         let mut music = vec![format!("{labels}concat=n={}:v=0:a=1", job.tracks.len())];
@@ -168,10 +171,10 @@ mod tests {
     #[test]
     fn pauses_and_music_shorter_than_the_scene() {
         let tracks = vec![
-            SceneTrack { input: String::new(), seek_ms: 0, play_ms: 5_000 },
-            SceneTrack { input: "a.mp3".into(), seek_ms: 0, play_ms: 20_000 },
-            SceneTrack { input: String::new(), seek_ms: 0, play_ms: 2_000 },
-            SceneTrack { input: "b.mp3".into(), seek_ms: 0, play_ms: 10_000 },
+            SceneTrack { input: String::new(), seek_ms: 0, play_ms: 5_000, audio: 0 },
+            SceneTrack { input: "a.mp3".into(), seek_ms: 0, play_ms: 20_000, audio: 0 },
+            SceneTrack { input: String::new(), seek_ms: 0, play_ms: 2_000, audio: 0 },
+            SceneTrack { input: "b.mp3".into(), seek_ms: 0, play_ms: 10_000, audio: 0 },
         ];
         let mut j = job(SceneVideo::Color("#000000".into()), tracks);
         j.music_end_ms = Some(37_000);
@@ -188,8 +191,8 @@ mod tests {
     #[test]
     fn looped_video_with_two_tracks() {
         let tracks = vec![
-            SceneTrack { input: "a.mp3".into(), seek_ms: 5000, play_ms: 30_000 },
-            SceneTrack { input: "b.mp3".into(), seek_ms: 0, play_ms: 30_000 },
+            SceneTrack { input: "a.mp3".into(), seek_ms: 5000, play_ms: 30_000, audio: 1 },
+            SceneTrack { input: "b.mp3".into(), seek_ms: 0, play_ms: 30_000, audio: 0 },
         ];
         let mut j = job(SceneVideo::Video { input: "loop.mp4".into(), length_ms: 20_000 }, tracks);
         j.offset_ms = 45_000;
@@ -198,5 +201,6 @@ mod tests {
         assert!(s.contains("-ss 5.000 -t 30.000 -i a.mp3 -t 30.000 -i b.mp3"), "{s}");
         assert!(s.contains("[m0][m1]concat=n=2:v=0:a=1,volume=-6.00dB,afade=t=in:st=0:d=1.000,afade=t=out:st=58.000:d=2.000"), "{s}");
         assert!(!s.contains("anullsrc"));
+        assert!(s.contains("[1:a:1]aresample") && s.contains("[2:a:0]aresample"), "{s}");
     }
 }

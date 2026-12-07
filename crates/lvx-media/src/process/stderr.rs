@@ -63,8 +63,16 @@ pub fn spawn_reader<R>(
                 }
                 continue;
             }
-            let l = line.trim();
+            let (level, l) = split_level(line.trim());
+            let l = l.as_str();
             if l.is_empty() {
+                continue;
+            }
+            // `-loglevel level+info` (output analysis): information is not a problem
+            if matches!(level, Some("info" | "verbose" | "debug" | "trace")) {
+                if !parser.feed_signal(l) {
+                    tracing::debug!(target: "ffmpeg", process = %label, "{}", crate::redact::urls(l));
+                }
                 continue;
             }
             if is_benign(l) {
@@ -93,6 +101,21 @@ pub fn spawn_reader<R>(
             }
         }
     });
+}
+
+/// The level tag of `-loglevel level+…` (`[Parsed_x @ 0x1] [info] text`):
+/// the level and the line without it.
+fn split_level(l: &str) -> (Option<&'static str>, String) {
+    const LEVELS: &[&str] = &["trace", "debug", "verbose", "info", "warning", "error", "fatal", "panic"];
+    for level in LEVELS {
+        let tag = format!("[{level}] ");
+        if let Some(at) = l.find(&tag)
+            && (at == 0 || l[..at].ends_with("] "))
+        {
+            return (Some(level), format!("{}{}", &l[..at], &l[at + tag.len()..]));
+        }
+    }
+    (None, l.to_string())
 }
 
 /// Expected messages of the concatenated pipeline that are not problems.
@@ -165,5 +188,15 @@ mod tests {
         assert!(!super::is_trailer("[tee @ 0000] Slave '[f=flv]rtmps://h/s/k': error opening: I/O error"));
         assert!(super::is_output_problem("[fifo @ 0000] Error opening rtmps://h/s/k: I/O error"));
         assert!(!super::is_output_problem("[in#0/mpegts @ 0000] Packet corrupt"));
+    }
+
+    #[test]
+    fn level_tags() {
+        assert_eq!(super::split_level("[info] Input #0, mpegts"), (Some("info"), "Input #0, mpegts".to_string()));
+        assert_eq!(
+            super::split_level("[fifo @ 0000] [warning] Error opening x"),
+            (Some("warning"), "[fifo @ 0000] Error opening x".to_string())
+        );
+        assert_eq!(super::split_level("Connection refused [info] x"), (None, "Connection refused [info] x".to_string()));
     }
 }

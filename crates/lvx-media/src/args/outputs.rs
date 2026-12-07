@@ -50,7 +50,14 @@ pub fn tee_slave(o: &OutputTarget) -> String {
     let fmt = o.format.clone().unwrap_or_else(|| guess_format(&o.url).to_string());
     let mut opts = match fmt.as_str() {
         "flv" => "f=flv".to_string(),
-        "hls" => "f=hls:onfail=ignore:hls_time=4:hls_list_size=8:hls_start_number_source=epoch:hls_flags=delete_segments+independent_segments+temp_file+omit_endlist+discont_start".to_string(),
+        "hls" => {
+            let h = o.hls.clone().unwrap_or_default();
+            format!(
+                "f=hls:onfail=ignore:hls_time={}:hls_list_size={}:hls_start_number_source=epoch:hls_flags=delete_segments+independent_segments+temp_file+omit_endlist+discont_start+program_date_time",
+                h.segment_secs.clamp(1, 30),
+                h.list_size.clamp(2, 60)
+            )
+        }
         "mpegts" => "f=mpegts:bsfs/v=dump_extra".to_string(),
         "mp4" => "f=mp4:movflags=+frag_keyframe+empty_moov".to_string(),
         other => format!("f={other}"),
@@ -77,7 +84,7 @@ mod tests {
     use super::*;
 
     fn out(url: &str) -> OutputTarget {
-        OutputTarget { name: "x".into(), url: url.into(), enabled: true, format: None }
+        OutputTarget::new("x", url)
     }
 
     #[test]
@@ -91,6 +98,17 @@ mod tests {
         assert!(tee_slave(&out("udp://239.0.0.1:1234")).starts_with("[f=mpegts:bsfs/v=dump_extra:onfail=ignore:use_fifo=1:"));
         // local files are written directly
         assert_eq!(tee_slave(&out("D:/tv/out.ts")), "[f=mpegts:bsfs/v=dump_extra]D:/tv/out.ts");
+    }
+
+    #[test]
+    fn hls_options() {
+        let plain = tee_slave(&out("D:/tv/hls/live.m3u8"));
+        assert!(plain.contains(":hls_time=4:hls_list_size=8:"), "{plain}");
+        assert!(plain.contains("+program_date_time]"), "{plain}");
+        let mut o = out("D:/tv/hls/live.m3u8");
+        o.hls = Some(lvx_core::config::HlsOptions { segment_secs: 0, list_size: 100 });
+        let s = tee_slave(&o);
+        assert!(s.contains(":hls_time=1:hls_list_size=60:"), "{s}");
     }
 
     #[test]

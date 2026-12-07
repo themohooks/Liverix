@@ -96,6 +96,14 @@ export global Lib {
     in-out property <int> e-folder;
     in property <string> e-volume-error;
     in property <string> e-weight-error;
+    // audio streams of the file: index 0 = automatic, then one per stream
+    in property <[string]> e-audio-options;
+    in-out property <int> e-audio;
+    // the file has sound but was probed before streams were listed
+    in property <bool> e-audio-unknown;
+    // subtitles on air: 0 = by the channel's language, 1 = none, then files and streams
+    in property <[string]> e-subs-options;
+    in-out property <int> e-subs;
 
     // edit sheet, display settings (scaling, crop, picture filters)
     // 0 = channel setting, 1 fit, 2 fill, 3 stretch, 4 blurred background

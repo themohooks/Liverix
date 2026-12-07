@@ -413,6 +413,7 @@ mod tests {
             preview: None,
             gfx: Some(GfxInput { port: gfx.port, audio_port: gfx.audio_port, fps: video.fps }),
             loglevel: "error",
+            monitor: None,
         });
         // Exercise the production overlay/audio graph and codec settings with
         // paced synthetic main A/V instead of the MPEG-TS stdin decoder.

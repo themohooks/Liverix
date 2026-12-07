@@ -33,7 +33,8 @@ fn app_config_example() {
 #[test]
 fn channel_example() {
     let c: ChannelConfig = toml::from_str(&toml_blocks_under(&doc(), "channel.toml")[0]).unwrap();
-    assert_eq!(c.outputs.len(), 2);
+    assert_eq!(c.outputs.len(), 3);
+    assert_eq!(c.outputs[1].profile.as_ref().map(|p| p.height), Some(720));
 }
 
 #[test]

@@ -19,15 +19,50 @@ pub enum Level {
 pub enum EventKind {
     Started,
     Stopped,
-    ItemStarted { item: RundownItem },
-    ItemEnded { record: AsRunRecord },
-    RundownChanged { items: usize, warnings: usize },
-    ModeChanged { manual: bool },
-    ScheduleSwitched { schedule: Option<String> },
-    EncoderStarted { codec: String },
-    EncoderStopped { error: Option<String> },
+    ItemStarted {
+        item: RundownItem,
+    },
+    ItemEnded {
+        record: AsRunRecord,
+    },
+    RundownChanged {
+        items: usize,
+        warnings: usize,
+    },
+    ModeChanged {
+        manual: bool,
+    },
+    ScheduleSwitched {
+        schedule: Option<String>,
+    },
+    EncoderStarted {
+        codec: String,
+    },
+    EncoderStopped {
+        error: Option<String>,
+    },
     GraphicsChanged,
-    Message { text: String },
+    Message {
+        text: String,
+    },
+    /// The broadcast output has a problem: silence, black or frozen picture.
+    SignalProblem {
+        problem: SignalProblem,
+    },
+    /// The problem is gone after `secs` seconds.
+    SignalRestored {
+        problem: SignalProblem,
+        secs: u64,
+    },
+}
+
+/// What is wrong with the picture or sound on air.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignalProblem {
+    Silence,
+    Black,
+    Freeze,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

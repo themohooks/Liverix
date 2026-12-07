@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
-use lvx_core::media::{MediaItem, MediaKind};
+use lvx_core::media::{MediaItem, MediaKind, SubtitleSource};
 use lvx_core::project::{ChannelData, paths};
 use lvx_core::rundown::RundownItem;
 use lvx_media::args::decoder::{DecodeJob, InputKind, decoder_args};
 use lvx_media::args::scene::{SceneJob, SceneTrack, SceneVideo, scene_args};
 use lvx_media::args::slate::slate_args;
+use lvx_media::args::subs::{BurnSubs, force_style};
 
 /// Why an item cannot be played.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,12 +61,44 @@ pub fn build(data: &ChannelData, root: &Path, item: &RundownItem, offset_ms: i64
         seek_ms: item.seek_ms + offset_ms,
         duration_ms: remaining,
         has_audio: m.probe.has_audio,
+        audio_track: m.audio_index(cfg.audio.preferred_lang.as_deref()),
         volume_db: m.volume_db,
         fade_in_ms: if offset_ms == 0 { item.fade_in_ms } else { 0 },
         fade_out_ms: fade_out,
         display: m.display.clone(),
+        subtitles: if kind == InputKind::File { burn_subs(data, root, m) } else { None },
     };
     Ok(decoder_args(&job, &cfg.video, &cfg.audio, loglevel))
+}
+
+/// Subtitles to burn into `m`, when the channel burns them in.
+fn burn_subs(data: &ChannelData, root: &Path, m: &MediaItem) -> Option<BurnSubs> {
+    let cfg = &data.config.subtitles;
+    if !cfg.burn {
+        return None;
+    }
+    let styled = |codec_or_ext: &str| matches!(codec_or_ext.to_ascii_lowercase().as_str(), "ass" | "ssa");
+    let (file, stream, has_style) = match m.subtitle_source(cfg.lang.as_deref())? {
+        SubtitleSource::Off => return None,
+        SubtitleSource::File(p) => {
+            let file = paths::resolve_str(root, &p);
+            if !Path::new(&file).exists() {
+                tracing::warn!(file = %file, "subtitle file not found; airing without subtitles");
+                return None;
+            }
+            let ext = Path::new(&file).extension().and_then(|e| e.to_str()).unwrap_or_default().to_string();
+            (file, None, styled(&ext))
+        }
+        SubtitleSource::Stream(n) => {
+            let codec = m.probe.subtitle_streams.iter().find(|s| s.index == n).map(|s| s.codec.clone()).unwrap_or_default();
+            (paths::resolve_str(root, &m.path), Some(n), styled(&codec))
+        }
+    };
+    let fonts_dir = [root.join("channels").join(&data.config.id).join("fonts"), root.join("fonts")]
+        .into_iter()
+        .find(|d| d.is_dir())
+        .map(|d| d.to_string_lossy().into_owned());
+    Some(BurnSubs { file, stream, style: (!has_style).then(|| force_style(cfg)), fonts_dir })
 }
 
 /// A scene: its background and the music of this airing.
@@ -102,6 +135,7 @@ fn scene_job(
             (v, bg.display.clone())
         }
     };
+    let lang = cfg.audio.preferred_lang.as_deref();
     // the whole airing's music, so a restart / rewind continues it
     let plan = scene.music_plan(&data.library, item.start, &item.uid, offset_ms, remaining);
     let tracks = plan
@@ -109,11 +143,12 @@ fn scene_job(
         .iter()
         .filter_map(|c| {
             if c.is_silence() {
-                return Some(SceneTrack { input: String::new(), seek_ms: 0, play_ms: c.play_ms });
+                return Some(SceneTrack { input: String::new(), seek_ms: 0, play_ms: c.play_ms, audio: 0 });
             }
             let t = data.library.get(&c.media)?;
             let p = paths::resolve_str(root, &t.path);
-            Path::new(&p).exists().then_some(SceneTrack { input: p, seek_ms: c.seek_ms, play_ms: c.play_ms })
+            let audio = t.audio_index(lang);
+            Path::new(&p).exists().then_some(SceneTrack { input: p, seek_ms: c.seek_ms, play_ms: c.play_ms, audio })
         })
         .collect();
     let fade_out = if offset_ms + remaining >= item.duration_ms { item.fade_out_ms } else { 0 };

@@ -286,6 +286,67 @@ export component EncoderDialog inherits Dialog {
                     text: "Выравнивать громкость роликов (EBU R128)";
                     checked <=> Src.k-normalize;
                 }
+                Field {
+                    label: "Язык звука";
+                    placeholder: "ru";
+                    mono: true;
+                    text <=> Src.k-audio-lang;
+                    supporting: "Для файлов с несколькими звуковыми дорожками: какую брать, если у ролика не выбрана своя (ru, en, rus…). Пусто — основная дорожка файла.";
+                }
+            }
+
+            Section {
+                title: "Локальная сеть (HLS)";
+                Field {
+                    label: "Дополнительные качества";
+                    placeholder: "720p 2500k, 480p 1000k";
+                    mono: true;
+                    text <=> Src.k-hls-variants;
+                    supporting: "Кроме полного качества: плеер сам выбирает по скорости сети. Каждое качество кодируется отдельно. Пусто — одно качество.";
+                }
+            }
+
+            Section {
+                title: "Субтитры";
+                Field {
+                    label: "Язык субтитров";
+                    placeholder: "ru";
+                    mono: true;
+                    text <=> Src.k-subs-lang;
+                    supporting: "Субтитры этого языка показываются у всех роликов, где они есть (файл рядом или дорожка внутри). Пусто — только там, где выбраны в карточке ролика.";
+                }
+                Switch {
+                    text: "Вшивать в картинку (видно на всех выходах)";
+                    checked <=> Src.k-subs-burn;
+                }
+                Switch {
+                    text: "Отдельная дорожка WebVTT в локальном HLS (зритель включает сам)";
+                    checked <=> Src.k-subs-webvtt;
+                }
+                HorizontalLayout {
+                    spacing: Theme.sp3;
+                    Field {
+                        label: "Шрифт";
+                        placeholder: "Arial";
+                        text <=> Src.k-subs-font;
+                    }
+                    Field {
+                        label: "Размер, пикс.";
+                        placeholder: "48";
+                        mono: true;
+                        text <=> Src.k-subs-size;
+                    }
+                    Field {
+                        label: "Цвет";
+                        placeholder: "#FFFFFF";
+                        mono: true;
+                        text <=> Src.k-subs-color;
+                    }
+                }
+                Switch {
+                    text: "Тёмная подложка вместо обводки";
+                    checked <=> Src.k-subs-background;
+                }
             }
 
             Section {

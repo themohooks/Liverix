@@ -9,6 +9,7 @@ pub mod display;
 pub mod edit;
 pub mod folders;
 pub mod scene;
+pub mod subtitles;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -16,6 +17,7 @@ use std::collections::HashMap;
 use crate::{Dur, Ms};
 pub use display::MediaDisplay;
 pub use scene::Scene;
+pub use subtitles::{SubtitleFile, SubtitleSource};
 
 /// What role a media item plays on air.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -63,9 +65,91 @@ pub struct ProbeInfo {
     pub audio_codec: String,
     #[serde(default)]
     pub format: String,
+    /// Every audio stream of the file, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_streams: Vec<AudioStreamInfo>,
+    /// Every subtitle stream of the file, in file order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitle_streams: Vec<SubtitleStreamInfo>,
     /// When probing failed, the error text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// One audio stream of a file. `index` counts audio streams only
+/// (`0:a:{index}` in ffmpeg terms).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct AudioStreamInfo {
+    pub index: u32,
+    /// ISO 639 language code from the file (`rus`, `eng`); empty = unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default)]
+    pub channels: u32,
+    #[serde(default)]
+    pub codec: String,
+    /// Marked as the default stream in the file.
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// One subtitle stream of a file. `index` counts subtitle streams only
+/// (`0:s:{index}`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SubtitleStreamInfo {
+    pub index: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default)]
+    pub codec: String,
+    #[serde(default)]
+    pub default: bool,
+    #[serde(default)]
+    pub forced: bool,
+}
+
+impl SubtitleStreamInfo {
+    /// Text subtitles (can be burned in through libass and turned into
+    /// WebVTT); picture subtitles (`hdmv_pgs_subtitle`, `dvd_subtitle`) can not.
+    pub fn is_text(&self) -> bool {
+        matches!(self.codec.as_str(), "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text")
+    }
+}
+
+/// Whether a language code of a file (`rus`) matches a wanted language
+/// (`ru`, `rus`, `RU`). Two- and three-letter ISO 639 codes are accepted.
+pub fn lang_matches(file: &str, wanted: &str) -> bool {
+    let (f, w) = (file.trim().to_ascii_lowercase(), wanted.trim().to_ascii_lowercase());
+    if f.is_empty() || w.is_empty() {
+        return false;
+    }
+    if f == w {
+        return true;
+    }
+    const PAIRS: &[(&str, &[&str])] = &[
+        ("ru", &["rus"]),
+        ("en", &["eng"]),
+        ("uk", &["ukr"]),
+        ("be", &["bel"]),
+        ("kk", &["kaz"]),
+        ("de", &["deu", "ger"]),
+        ("fr", &["fra", "fre"]),
+        ("es", &["spa"]),
+        ("it", &["ita"]),
+        ("pt", &["por"]),
+        ("ja", &["jpn"]),
+        ("zh", &["zho", "chi"]),
+        ("ko", &["kor"]),
+        ("tr", &["tur"]),
+        ("pl", &["pol"]),
+        ("ar", &["ara"]),
+    ];
+    let code = |s: &str| PAIRS.iter().find(|(two, three)| *two == s || three.contains(&s)).map(|(two, _)| *two);
+    code(&f).is_some_and(|a| code(&w) == Some(a))
 }
 
 /// Link from a promo to the programme it advertises.
@@ -131,6 +215,16 @@ pub struct MediaItem {
     /// A scene composed on air instead of a file (`path` is empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<Scene>,
+    /// Audio stream to air (`0:a:N`); `None` = the channel's preferred
+    /// language, else the file's default stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_track: Option<u32>,
+    /// Subtitle files found next to the media file (or added by hand).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitles: Vec<SubtitleFile>,
+    /// Subtitles to air; `None` = by the channel's subtitle language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<SubtitleSource>,
 }
 
 fn one() -> f64 {
@@ -163,6 +257,9 @@ impl MediaItem {
             original_name: None,
             display: MediaDisplay::default(),
             scene: None,
+            audio_track: None,
+            subtitles: vec![],
+            subtitle: None,
         }
     }
 
@@ -195,6 +292,105 @@ impl MediaItem {
 
     pub fn has_tag(&self, t: &str) -> bool {
         self.tags.iter().any(|x| x.eq_ignore_ascii_case(t))
+    }
+
+    /// Audio stream to air: the chosen one (if the file has it), else the
+    /// first stream in `preferred_lang`, else the file's default, else 0.
+    pub fn audio_index(&self, preferred_lang: Option<&str>) -> u32 {
+        let streams = &self.probe.audio_streams;
+        if let Some(n) = self.audio_track
+            && (streams.is_empty() || streams.iter().any(|s| s.index == n))
+        {
+            return n;
+        }
+        if let Some(lang) = preferred_lang.filter(|l| !l.trim().is_empty())
+            && let Some(s) = streams.iter().find(|s| lang_matches(&s.lang, lang))
+        {
+            return s.index;
+        }
+        streams.iter().find(|s| s.default).map_or(0, |s| s.index)
+    }
+
+    /// Subtitles to air: the chosen ones (if still there), else the first
+    /// file or text stream in `lang` (when the channel sets one).
+    pub fn subtitle_source(&self, lang: Option<&str>) -> Option<SubtitleSource> {
+        let text_streams = || self.probe.subtitle_streams.iter().filter(|s| s.is_text());
+        match &self.subtitle {
+            Some(SubtitleSource::Off) => return None,
+            Some(SubtitleSource::File(p)) if self.subtitles.iter().any(|f| &f.path == p) => return self.subtitle.clone(),
+            Some(SubtitleSource::Stream(n)) if text_streams().any(|s| s.index == *n) => return self.subtitle.clone(),
+            _ => {}
+        }
+        let lang = lang.filter(|l| !l.trim().is_empty())?;
+        if let Some(f) = self.subtitles.iter().find(|f| lang_matches(&f.lang, lang)) {
+            return Some(SubtitleSource::File(f.path.clone()));
+        }
+        text_streams().find(|s| lang_matches(&s.lang, lang)).map(|s| SubtitleSource::Stream(s.index))
+    }
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    fn with_tracks(langs: &[(&str, bool)]) -> MediaItem {
+        let mut m = MediaItem::new("a", "a.mkv", MediaKind::Program, Dur::secs(10));
+        m.probe.has_audio = true;
+        m.probe.audio_streams = langs
+            .iter()
+            .enumerate()
+            .map(|(i, (l, d))| AudioStreamInfo { index: i as u32, lang: l.to_string(), default: *d, ..Default::default() })
+            .collect();
+        m
+    }
+
+    #[test]
+    fn language_codes() {
+        assert!(lang_matches("rus", "ru"));
+        assert!(lang_matches("eng", "EN"));
+        assert!(lang_matches("ger", "deu"));
+        assert!(!lang_matches("eng", "ru"));
+        assert!(!lang_matches("", "ru"));
+        assert!(lang_matches("xyz", "XYZ"));
+    }
+
+    #[test]
+    fn subtitle_choice() {
+        let mut m = with_tracks(&[]);
+        m.subtitles = vec![SubtitleFile { path: "a.rus.srt".into(), lang: "rus".into() }];
+        m.probe.subtitle_streams = vec![
+            SubtitleStreamInfo { index: 0, lang: "eng".into(), codec: "hdmv_pgs_subtitle".into(), ..Default::default() },
+            SubtitleStreamInfo { index: 1, lang: "eng".into(), codec: "subrip".into(), ..Default::default() },
+        ];
+        assert_eq!(m.subtitle_source(None), None);
+        assert_eq!(m.subtitle_source(Some("ru")), Some(SubtitleSource::File("a.rus.srt".into())));
+        // picture subtitles are not used
+        assert_eq!(m.subtitle_source(Some("en")), Some(SubtitleSource::Stream(1)));
+        m.subtitle = Some(SubtitleSource::Off);
+        assert_eq!(m.subtitle_source(Some("ru")), None);
+        m.subtitle = Some(SubtitleSource::Stream(0));
+        assert_eq!(m.subtitle_source(None), None);
+        m.subtitle = Some(SubtitleSource::Stream(1));
+        assert_eq!(m.subtitle_source(Some("ru")), Some(SubtitleSource::Stream(1)));
+    }
+
+    #[test]
+    fn audio_track_choice() {
+        let mut m = with_tracks(&[("eng", true), ("rus", false)]);
+        assert_eq!(m.audio_index(None), 0);
+        assert_eq!(m.audio_index(Some("ru")), 1);
+        assert_eq!(m.audio_index(Some("fr")), 0);
+        m.audio_track = Some(0);
+        assert_eq!(m.audio_index(Some("ru")), 0);
+        // a stream the file does not have falls back to the automatic choice
+        m.audio_track = Some(5);
+        assert_eq!(m.audio_index(Some("ru")), 1);
+        let m = with_tracks(&[("eng", false), ("rus", true)]);
+        assert_eq!(m.audio_index(None), 1);
+        // old items without stream info keep the chosen number
+        let mut m = MediaItem::new("b", "b.mp4", MediaKind::Program, Dur::secs(1));
+        m.audio_track = Some(2);
+        assert_eq!(m.audio_index(None), 2);
     }
 }
 

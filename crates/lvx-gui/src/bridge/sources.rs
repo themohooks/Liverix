@@ -77,10 +77,36 @@ fn output_edit(c: &mut Ctx, i: Option<usize>) {
     g.set_e_url(server.into());
     g.set_e_key(key.into());
     g.set_e_format(t.as_ref().and_then(|t| t.format.as_deref()).and_then(|f| FORMATS.iter().position(|x| *x == f)).unwrap_or(0) as i32);
+    let p = t.as_ref().and_then(|t| t.profile.clone()).unwrap_or_default();
+    let heights = height_choices(p.height);
+    g.set_e_height(heights.iter().position(|h| *h == p.height).unwrap_or(0) as i32);
+    g.set_e_heights(vec_model(heights.iter().map(|h| SharedString::from(height_label(*h))).collect()));
+    g.set_e_vbitrate(p.video_bitrate.clone().into());
     g.set_e_error(SharedString::new());
     g.set_dialog_new(t.is_none());
     g.set_dialog("output".into());
     c.src.editing = i.filter(|_| t.is_some());
+}
+
+/// Picture heights offered for an output's own quality (0 = the channel's),
+/// with `current` kept when it is not a usual one.
+fn height_choices(current: u32) -> Vec<u32> {
+    let mut v = vec![0, 1080, 720, 540, 480, 360];
+    if !v.contains(&current) {
+        v.push(current);
+    }
+    v
+}
+
+fn height_label(h: u32) -> String {
+    if h == 0 { "Как у канала".into() } else { format!("{h}p") }
+}
+
+/// `2500k`, `2.5M`, `800000`.
+pub(super) fn valid_bitrate(s: &str) -> bool {
+    let s = s.trim();
+    let num = s.strip_suffix(['k', 'K', 'm', 'M']).unwrap_or(s);
+    !num.is_empty() && num.parse::<f64>().is_ok_and(|n| n > 0.0)
 }
 
 fn output_remove(c: &mut Ctx, i: usize) {
@@ -197,6 +223,18 @@ fn dialog_save(c: &mut Ctx) {
             g.set_e_error("Точка вещания с таким названием уже есть".into());
             return;
         }
+        let old = editing.and_then(|i| config(c).and_then(|cfg| cfg.outputs.get(i).and_then(|t| t.profile.clone())));
+        let height = height_choices(old.as_ref().map_or(0, |p| p.height)).get(g.get_e_height().max(0) as usize).copied().unwrap_or(0);
+        let vb = g.get_e_vbitrate().trim().to_string();
+        if !vb.is_empty() && !valid_bitrate(&vb) {
+            g.set_e_error("Битрейт: число с k или M, например 2500k".into());
+            return;
+        }
+        let profile = (height > 0 || !vb.is_empty()).then(|| lvx_core::config::OutputProfile {
+            height,
+            video_bitrate: vb,
+            audio_bitrate: old.map(|p| p.audio_bitrate).unwrap_or_default(),
+        });
         g.set_dialog(SharedString::new());
         change_outputs(c, "Точка вещания", move |o| {
             let n = o.len() + 1;
@@ -206,8 +244,9 @@ fn dialog_save(c: &mut Ctx) {
                     t.name = name;
                     t.url = url;
                     t.format = format;
+                    t.profile = profile;
                 }
-                None => o.push(OutputTarget { name, url, enabled: true, format }),
+                None => o.push(OutputTarget { format, profile, ..OutputTarget::new(name, url) }),
             }
         });
     } else {

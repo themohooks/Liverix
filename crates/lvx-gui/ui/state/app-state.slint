@@ -24,6 +24,10 @@ export struct StatusInfo {
     outputs: string,
     manual-queue: int,
     force-schedule: string,
+    // problems of the broadcast signal ("Тишина · Чёрный кадр"), empty = fine
+    signal-alarm: string,
+    // short-term loudness of the broadcast ("−23 LUFS"), empty = not measured
+    loudness: string,
 }
 
 export global App {

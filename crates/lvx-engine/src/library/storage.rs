@@ -99,6 +99,14 @@ async fn import_into_storage(
                 if let Some(parent) = to.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
+                // subtitle files go along under the new name
+                let new_stem = to.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let old_stem = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                for (sub, _) in super::sibling_subtitles(&from) {
+                    let name = sub.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let target = to.with_file_name(format!("{new_stem}{}", &name[old_stem.len().min(name.len())..]));
+                    let _ = std::fs::copy(&sub, &target);
+                }
                 if move_files && std::fs::rename(&from, &to).is_ok() {
                     return Ok(());
                 }

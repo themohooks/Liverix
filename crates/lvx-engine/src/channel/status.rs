@@ -46,6 +46,9 @@ pub struct OutputStatus {
     /// Recording to files, while it is on and the encoder runs.
     #[serde(default)]
     pub recording: Option<super::recordings::RecordingStatus>,
+    /// Problems of the broadcast signal right now (levels: `stats.signal`).
+    #[serde(default)]
+    pub alarms: Vec<super::events::SignalProblem>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

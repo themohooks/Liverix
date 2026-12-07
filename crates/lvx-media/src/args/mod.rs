@@ -22,6 +22,7 @@ pub mod outputs;
 pub mod record;
 pub mod scene;
 pub mod slate;
+pub mod subs;
 
 /// Intermediate format between decoders and the encoder: MPEG-TS with
 /// high-quality MPEG-2 video and PCM audio (SMPTE 302M). PCM keeps audio

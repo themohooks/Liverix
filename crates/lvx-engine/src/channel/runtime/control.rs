@@ -366,6 +366,10 @@ impl Runtime {
 
 fn encoder_settings_changed(a: &ChannelConfig, b: &ChannelConfig) -> bool {
     a.local_hls.enabled != b.local_hls.enabled
+        || a.local_hls.variants != b.local_hls.variants
+        || a.local_hls.segment_secs != b.local_hls.segment_secs
+        || a.local_hls.list_size != b.local_hls.list_size
+        || a.monitor != b.monitor
         || a.video != b.video
         || a.audio != b.audio
         || a.encoder != b.encoder

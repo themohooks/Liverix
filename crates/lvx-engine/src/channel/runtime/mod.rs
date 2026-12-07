@@ -11,6 +11,7 @@ mod graphics;
 mod items;
 mod program;
 mod publish;
+mod signal;
 mod supervise;
 
 use std::collections::HashMap;
@@ -79,6 +80,10 @@ pub struct Runtime {
     encoder_config: Option<lvx_core::config::ChannelConfig>,
     /// Aired items of the programme on air.
     program: program::ProgramLog,
+    /// WebVTT track of the local HLS output.
+    subs: Option<super::subtitles::SubtitleTrack>,
+    /// Problems of the broadcast signal being reported.
+    signal: signal::SignalWatch,
 }
 
 impl Runtime {
@@ -130,6 +135,8 @@ impl Runtime {
             last_error: None,
             encoder_config: None,
             program: Default::default(),
+            subs: None,
+            signal: signal::SignalWatch::default(),
         }
     }
 

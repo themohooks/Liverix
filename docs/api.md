@@ -52,7 +52,7 @@
 | POST | `/start`, `/stop`, `/skip` | короткие формы команд |
 | PUT | `/var/{key}` | `{"value": "…"}` — переменная графики (`null` — удалить) |
 | GET, POST | `/media` | список; добавить или заменить элемент (`MediaItem`, в том числе сцену — см. configuration.md) |
-| GET, PUT, DELETE | `/media/{media}` | элемент; при удалении копия файла в хранилище канала тоже удаляется |
+| GET, PUT, DELETE | `/media/{media}` | элемент; при удалении копия файла в хранилище канала тоже удаляется. Поля `probe.audio_streams` и `probe.subtitle_streams` заполняет анализ файла; выбор оператора — `audio_track` (номер звуковой дорожки, `0:a:N`) и `subtitle` (`"off"`, `{"file": "путь"}` или `{"stream": N}`); `subtitles` — найденные рядом файлы субтитров |
 | POST | `/media/{media}/preview.jpg?w=480` | кадр ролика так, как он выйдет в эфир с настройками показа из тела запроса (`display`, см. library.json); не кэшируется |
 | GET | `/media/{media}/thumb.jpg?w=320` | миниатюра (JPEG, кадр на 10 % длительности, ширина 32…1280). Кэшируется в `<проект>/cache/thumbs/<канал>/`, не более двух ffmpeg одновременно; 404 для потоков, аудио и отсутствующих файлов |
 | POST | `/media/import` | `{"paths": [...], "kind": "ad", "category": "x", "recursive": true, "folder": "Фильмы", "copy": true}` — импорт с анализом. С `copy` файлы копируются в `channels/<id>/media/<uuid>.<ext>` фоновой задачей (ответ `{"job": id}`), исходное имя сохраняется в `original_name` |
@@ -61,7 +61,7 @@
 | GET | `/graphics/backgrounds/{file}` | файл текстуры (PNG) |
 | GET | `/media/folders` | все папки медиатеки |
 | POST | `/media/folders` | `{"op": "create"/"rename"/"delete"/"move", "path", "to", "ids"}` — папки виртуальные: файлы на диске не перемещаются; при удалении содержимое переходит в родительскую папку |
-| POST | `/media/check` | перепроверка всех файлов |
+| POST | `/media/check` | перепроверка всех файлов (заодно заново читаются дорожки звука и субтитров и файлы субтитров рядом) |
 | GET, POST | `/playlists` | список (с длительностями); создать |
 | GET, PUT, DELETE | `/playlists/{pl}` | плейлист |
 | POST | `/playlists/{pl}/entries` | `{"media": "id", "index": 0, "pinned": false}` |
@@ -127,8 +127,10 @@
 | `encoder_started` / `encoder_stopped` | `codec` / `error` |
 | `graphics_changed` | — |
 | `message` | `text` (пропущенные файлы, сбои декодера, сторожевой таймер) |
+| `signal_problem` | `problem`: `silence` \| `black` \| `freeze` — проблема сигнала на выходе (`[monitor]`) |
+| `signal_restored` | `problem`, `secs` — проблема прошла через `secs` секунд |
 
-Раз в секунду также приходит `{"type": "status", "channel": "…", "status": {...}}`.
+Раз в секунду также приходит `{"type": "status", "channel": "…", "status": {...}}`. В `status.output.alarms` — текущие проблемы сигнала, в `status.output.stats.signal` — измерения: `momentary_lufs`, `short_lufs`, `integrated_lufs` (громкость), `silence`, `frozen`, `black_secs`.
 
 ## Удалённая работа
 

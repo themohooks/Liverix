@@ -124,6 +124,8 @@ export component HomeScreen inherits Page {
                     live: App.status.state == "on_air";
                     timecode: Air.now.remaining;
                     progress: Air.now.has-item ? Air.now.progress : -1;
+                    alarm: App.status.signal-alarm;
+                    loudness: App.status.loudness;
                     placeholder: App.online ? "Ожидание кадра…" : "Нет связи с сервером";
                     fullscreen => {
                         App.navigate("air");

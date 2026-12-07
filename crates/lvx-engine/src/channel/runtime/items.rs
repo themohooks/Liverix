@@ -113,6 +113,15 @@ impl Runtime {
             self.done_tx.clone(),
         );
         let started = now();
+        if let Some(subs) = &mut self.subs {
+            let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+            let source = data
+                .library
+                .get(&item.media)
+                .filter(|m| !m.is_url() && !m.is_scene())
+                .and_then(|m| super::super::subtitles::cue_source(&data, &self.shared.root, m, &self.shared.app.ffmpeg.ffmpeg));
+            subs.item_started(started, item.seek_ms + offset_ms, source);
+        }
         if offset_ms == 0 {
             self.sched.on_start(&item);
         }

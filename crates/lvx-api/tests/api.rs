@@ -332,7 +332,7 @@ async fn channel_export_and_import() {
     let mut p = Project::load(dir.path()).unwrap();
     let ch = p.channel_mut("main").unwrap();
     ch.library.upsert(lvx_core::media::MediaItem::new("ext", "external.png", lvx_core::media::MediaKind::Image, lvx_core::Dur::secs(5)));
-    ch.config.outputs.push(lvx_core::config::OutputTarget { name: "yt".into(), url: "rtmp://x/key".into(), enabled: true, format: None });
+    ch.config.outputs.push(lvx_core::config::OutputTarget::new("yt", "rtmp://x/key"));
     ch.save().unwrap();
     let app = app(&dir).await;
 
@@ -588,4 +588,29 @@ async fn an_authority_hides_foreign_channels() {
     assert_eq!(st, StatusCode::OK);
     let (st, _) = call(&app, "GET", "/api/v1/fs/list", Some("main-op"), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn audio_stream_choice_is_stored() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/media/a", None, None).await;
+    let mut m: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(m.get("audio_track").is_none());
+    m["audio_track"] = 1.into();
+    m["probe"]["audio_streams"] = serde_json::json!([{"index":0,"lang":"eng","codec":"aac","channels":2,"default":true},{"index":1,"lang":"rus","codec":"ac3","channels":6}]);
+    let (st, b) = call(&app, "PUT", "/api/v1/channels/main/media/a", None, Some(&m.to_string())).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/media/a", None, None).await;
+    let m: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(m["audio_track"], 1);
+    assert_eq!(m["probe"]["audio_streams"][1]["lang"], "rus");
+    // the channel's preferred language
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/config", None, None).await;
+    let mut cfg: serde_json::Value = serde_json::from_str(&body).unwrap();
+    cfg["audio"]["preferred_lang"] = "ru".into();
+    let (st, b) = call(&app, "PUT", "/api/v1/channels/main/config", None, Some(&cfg.to_string())).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/config", None, None).await;
+    assert!(body.contains("\"preferred_lang\":\"ru\""), "{body}");
 }

@@ -131,10 +131,73 @@ fn format_of(m: &MediaItem) -> String {
     if p.has_audio {
         parts.push(if p.audio_codec.is_empty() { "звук".into() } else { p.audio_codec.clone() });
     }
+    if p.audio_streams.len() > 1 {
+        parts.push(tracks(p.audio_streams.len()));
+    }
+    let subs = p.subtitle_streams.len() + m.subtitles.len();
+    if subs > 0 {
+        parts.push(format!("субтитры: {subs}"));
+    }
     if parts.is_empty() && m.is_url() {
         parts.push("поток (URL)".into());
     }
     parts.join(" · ")
+}
+
+/// "2 дорожки", "5 дорожек".
+fn tracks(n: usize) -> String {
+    let word = match (n % 10, n % 100) {
+        (1, r) if r != 11 => "дорожка",
+        (2..=4, r) if !(12..=14).contains(&r) => "дорожки",
+        _ => "дорожек",
+    };
+    format!("{n} {word}")
+}
+
+/// One line of the audio stream choice: "2 · rus · 5.1 · ac3 · Дубляж".
+fn audio_option(s: &lvx_core::media::AudioStreamInfo) -> String {
+    let mut p = vec![(s.index + 1).to_string()];
+    if !s.lang.is_empty() {
+        p.push(s.lang.clone());
+    }
+    p.push(match s.channels {
+        0 => String::new(),
+        1 => "моно".into(),
+        2 => "стерео".into(),
+        6 => "5.1".into(),
+        8 => "7.1".into(),
+        n => format!("{n} кан."),
+    });
+    p.push(s.codec.clone());
+    if !s.title.is_empty() {
+        p.push(s.title.clone());
+    }
+    if s.default {
+        p.push("основная".into());
+    }
+    p.retain(|x| !x.is_empty());
+    p.join(" · ")
+}
+
+/// Subtitle choices of the edit sheet: label and what is stored.
+fn subtitle_choices(m: &MediaItem) -> Vec<(String, Option<lvx_core::media::SubtitleSource>)> {
+    use lvx_core::media::SubtitleSource;
+    let mut v = vec![("По языку субтитров канала".to_string(), None), ("Без субтитров".to_string(), Some(SubtitleSource::Off))];
+    for f in &m.subtitles {
+        let name = std::path::Path::new(&f.path).file_name().map_or(f.path.clone(), |n| n.to_string_lossy().into_owned());
+        let label = if f.lang.is_empty() { format!("Файл {name}") } else { format!("Файл {name} · {}", f.lang) };
+        v.push((label, Some(SubtitleSource::File(f.path.clone()))));
+    }
+    for s in m.probe.subtitle_streams.iter().filter(|s| s.is_text()) {
+        let mut p = vec![format!("Дорожка {}", s.index + 1)];
+        for x in [&s.lang, &s.title, &s.codec] {
+            if !x.is_empty() {
+                p.push(x.clone());
+            }
+        }
+        v.push((p.join(" · "), Some(SubtitleSource::Stream(s.index))));
+    }
+    v
 }
 
 fn media_row(c: &Ctx, row: usize, m: &MediaItem) -> MediaRow {
@@ -293,6 +356,15 @@ fn open_edit(c: &mut Ctx, row: i32) {
     g.set_e_folder(folders::option_index(c, &m.folder));
     g.set_e_volume_error(SharedString::new());
     g.set_e_weight_error(SharedString::new());
+    let mut audio = vec![SharedString::from("Автоматически")];
+    audio.extend(p.audio_streams.iter().map(|s| SharedString::from(audio_option(s))));
+    g.set_e_audio_options(vec_model(audio));
+    g.set_e_audio(m.audio_track.and_then(|n| p.audio_streams.iter().position(|s| s.index == n)).map_or(0, |i| i as i32 + 1));
+    // probed by an older version that did not list the streams
+    g.set_e_audio_unknown(p.has_audio && p.audio_streams.is_empty() && !m.is_url());
+    let subs = subtitle_choices(&m);
+    g.set_e_subs(subs.iter().position(|(_, s)| *s == m.subtitle).unwrap_or(0) as i32);
+    g.set_e_subs_options(vec_model(subs.into_iter().map(|(l, _)| SharedString::from(l)).collect()));
     g.set_focused(row);
     g.set_edit_open(true);
     c.lib.edit_id = Some(id);
@@ -334,6 +406,10 @@ fn save_edit(c: &mut Ctx) {
     m.weight = parse_num(&g.get_e_weight()).unwrap_or(1.0);
     m.enabled = g.get_e_enabled();
     m.folder = folders::option_path(c, g.get_e_folder());
+    m.audio_track = usize::try_from(g.get_e_audio() - 1).ok().and_then(|i| m.probe.audio_streams.get(i)).map(|s| s.index);
+    if let Some((_, s)) = usize::try_from(g.get_e_subs()).ok().and_then(|i| subtitle_choices(&m).into_iter().nth(i)) {
+        m.subtitle = s;
+    }
     if let Some(d) = super::media_display::read(c) {
         m.display = d;
     }
@@ -627,6 +703,31 @@ pub fn shortcut(c: &mut Ctx, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_options() {
+        use lvx_core::media::{SubtitleFile, SubtitleSource, SubtitleStreamInfo};
+        let mut m = MediaItem::new("a", "D:/m/a.mkv", lvx_core::media::MediaKind::Program, lvx_core::Dur::secs(1));
+        m.subtitles = vec![SubtitleFile { path: "D:/m/a.rus.srt".into(), lang: "rus".into() }];
+        m.probe.subtitle_streams = vec![
+            SubtitleStreamInfo { index: 0, codec: "hdmv_pgs_subtitle".into(), ..Default::default() },
+            SubtitleStreamInfo { index: 1, lang: "eng".into(), codec: "subrip".into(), ..Default::default() },
+        ];
+        let c = subtitle_choices(&m);
+        let labels: Vec<&str> = c.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["По языку субтитров канала", "Без субтитров", "Файл a.rus.srt · rus", "Дорожка 2 · eng · subrip"]);
+        assert_eq!(c[3].1, Some(SubtitleSource::Stream(1)));
+    }
+
+    #[test]
+    fn track_words() {
+        assert_eq!(tracks(2), "2 дорожки");
+        assert_eq!(tracks(5), "5 дорожек");
+        assert_eq!(tracks(21), "21 дорожка");
+        assert_eq!(tracks(12), "12 дорожек");
+        let s = lvx_core::media::AudioStreamInfo { index: 1, lang: "rus".into(), channels: 6, codec: "ac3".into(), ..Default::default() };
+        assert_eq!(audio_option(&s), "2 · rus · 5.1 · ac3");
+    }
 
     #[test]
     fn several_files_in_one_field() {

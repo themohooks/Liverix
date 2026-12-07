@@ -21,6 +21,10 @@ impl Runtime {
                 self.restart_encoder().await;
             }
             self.check_encoder().await;
+            self.check_signal();
+            if let Some(subs) = &mut self.subs {
+                subs.update();
+            }
             for p in self.output.housekeep() {
                 tracing::info!(channel = %self.shared.id, "old recording deleted: {}", p.display());
             }
@@ -62,6 +66,8 @@ impl Runtime {
         match self.output.start(&self.shared.app.ffmpeg, &data, &self.shared.root, gfx).await {
             Ok(()) => {
                 self.encoder_up_since = Some(Instant::now());
+                self.subs = (data.config.local_hls.enabled && data.config.subtitles.webvtt)
+                    .then(|| super::super::subtitles::SubtitleTrack::new(data.dir.join("runtime/hls")));
                 let codec = self.output.status().video_codec;
                 self.emit(Level::Info, EventKind::EncoderStarted { codec });
             }

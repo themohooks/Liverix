@@ -53,7 +53,7 @@ pub async fn frame(
     }
     let w = q.w.unwrap_or(960).clamp(64, 1920);
     let at = q.at.clamp(0, (item.duration.ms() - 40).max(0));
-    let args = lvx_media::args::edit::frame_args(&src.to_string_lossy(), &spec, &edit::source(&item), at, w);
+    let args = lvx_media::args::edit::frame_args(&src.to_string_lossy(), &spec, &edit::source(&item, None), at, w);
     static SLOTS: OnceLock<Semaphore> = OnceLock::new();
     let _slot = SLOTS.get_or_init(|| Semaphore::new(2)).acquire().await.map_err(|_| ApiError::not_found("shutting down"))?;
     let mut cmd = lvx_media::process::command(&s.engine.app.ffmpeg.ffmpeg);
@@ -84,8 +84,10 @@ pub async fn waveform(State(s): State<AppState>, c: Caller, Path((id, media)): P
     static SLOTS: OnceLock<Semaphore> = OnceLock::new();
     let _slot = SLOTS.get_or_init(|| Semaphore::new(1)).acquire().await.map_err(|_| ApiError::not_found("shutting down"))?;
     let mut cmd = lvx_media::process::command(&s.engine.app.ffmpeg.ffmpeg);
+    let lang = h.read(|d| d.config.audio.preferred_lang.clone());
     let filter = format!(
-        "aformat=channel_layouts=stereo,apad,atrim=duration={},showwavespic=s=1600x96:split_channels=1:colors=0xf3bdc7:scale=sqrt:filter=peak:draw=full",
+        "[0:a:{}]aformat=channel_layouts=stereo,apad,atrim=duration={},showwavespic=s=1600x96:split_channels=1:colors=0xf3bdc7:scale=sqrt:filter=peak:draw=full",
+        item.audio_index(lang.as_deref()),
         item.duration.ms().max(1) as f64 / 1000.0
     );
     cmd.args(["-v", "error", "-i"])

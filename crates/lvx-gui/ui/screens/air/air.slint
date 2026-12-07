@@ -33,6 +33,8 @@ component ControlColumn inherits VerticalLayout {
             caption: Air.now.title;
             timecode: Air.now.remaining;
             progress: Air.now.has-item ? Air.now.progress : -1;
+            alarm: App.status.signal-alarm;
+            loudness: App.status.loudness;
             placeholder: App.online ? "Ожидание кадра…" : "Нет связи с сервером";
             fullscreen => {
                 App.toggle-fullscreen();
@@ -90,6 +92,8 @@ export component AirScreen inherits Page {
             caption: Air.now.title;
             timecode: Air.now.remaining;
             progress: Air.now.has-item ? Air.now.progress : -1;
+            alarm: App.status.signal-alarm;
+            loudness: App.status.loudness;
             fullscreen => {
                 App.toggle-fullscreen();
             }

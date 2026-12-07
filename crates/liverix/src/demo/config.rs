@@ -45,6 +45,7 @@ fn library(ch: &mut ChannelData) {
             audio_codec: "aac".into(),
             format: "mov,mp4".into(),
             error: None,
+            ..Default::default()
         };
         if *stem == "promo-movie" {
             m.promo = Some(PromoTarget { block: Some("evening".into()), media: None, category: None });
@@ -296,13 +297,8 @@ pub fn apply(_root: &Path, ch: &mut ChannelData, _generated: bool) -> Result<()>
     ch.config.name = "LIVERIX TV (demo)".into();
     ch.config.encoder.video_bitrate = "2500k".into();
     ch.config.outputs = vec![
-        OutputTarget { name: "hls".into(), url: "output/hls/live.m3u8".into(), enabled: true, format: None },
-        OutputTarget {
-            name: "youtube".into(),
-            url: "rtmp://a.rtmp.youtube.com/live2/YOUR-STREAM-KEY".into(),
-            enabled: false,
-            format: None,
-        },
+        OutputTarget::new("hls", "output/hls/live.m3u8"),
+        OutputTarget { enabled: false, ..OutputTarget::new("youtube", "rtmp://a.rtmp.youtube.com/live2/YOUR-STREAM-KEY") },
     ];
     library(ch);
     playlists(ch);
