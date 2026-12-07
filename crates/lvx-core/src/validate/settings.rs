@@ -30,6 +30,20 @@ pub(super) fn check(ch: &ChannelData, r: &mut Report) {
             r.error(loc, format!("output '{}' has an empty url", o.name));
         }
     }
+    for w in &c.watch {
+        if w.path.trim().is_empty() {
+            r.error(loc, "a watched folder has an empty path");
+        }
+        if let Some(p) = &w.playlist {
+            match ch.playlists.iter().find(|x| &x.id == p) {
+                None => r.warn(loc, format!("watched folder '{}' adds to unknown playlist '{p}'", w.path)),
+                Some(x) if x.smart.is_some() => {
+                    r.warn(loc, format!("watched folder '{}': playlist '{p}' is smart, files are not added to it", w.path))
+                }
+                _ => {}
+            }
+        }
+    }
     if c.encoder.gop_seconds <= 0.0 {
         r.error(loc, "encoder.gop_seconds must be positive");
     }

@@ -42,6 +42,7 @@ pub mod stats;
 pub mod system;
 pub mod thumbs;
 pub mod update;
+pub mod watch;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -204,6 +205,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     air::connect(ui);
     playlists::connect(ui);
     library::connect(ui);
+    watch::connect(ui);
     download::connect(ui);
     editor::connect(ui);
     media_display::connect(ui);
@@ -566,6 +568,7 @@ impl Ctx {
             Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                 c.channel_config = cfg;
                 settings::show(c);
+                watch::show(c);
                 if c.section() == "graphics" {
                     graphics::refresh(c);
                 }

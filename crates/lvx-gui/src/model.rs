@@ -137,6 +137,11 @@ impl LogLine {
             "mode_changed" => format!("manual mode: {}", v["manual"]),
             "schedule_switched" => format!("schedule: {}", v["schedule"].as_str().unwrap_or("auto")),
             "rundown_changed" => format!("rundown updated ({} items, {} warnings)", v["items"], v["warnings"]),
+            "media_watched" => format!(
+                "отслеживаемая папка {}: добавлено роликов — {}",
+                v["folder"].as_str().unwrap_or(""),
+                v["media"].as_array().map_or(0, Vec::len)
+            ),
             other => other.replace('_', " "),
         };
         LogLine {

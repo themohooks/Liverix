@@ -377,6 +377,54 @@ pub struct ChannelConfig {
     pub graphics: GraphicsOutput,
     #[serde(default)]
     pub epg: EpgConfig,
+    /// Folders whose new files are added to the library automatically.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch: Vec<WatchFolder>,
+}
+
+/// A folder watched for new media files. Files are referenced in place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WatchFolder {
+    /// Folder on the server (absolute or relative to the project).
+    pub path: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Subfolders too.
+    #[serde(default = "yes")]
+    pub recursive: bool,
+    /// Kind of the new media; none — guessed from the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<crate::media::MediaKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Library folder for the new media.
+    #[serde(default)]
+    pub folder: String,
+    /// Append the new media to the end of this playlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<String>,
+    /// A file is taken once its size has not changed this long (still
+    /// being copied otherwise).
+    #[serde(default = "WatchFolder::settle")]
+    pub settle: Dur,
+}
+
+impl WatchFolder {
+    fn settle() -> Dur {
+        Dur::secs(10)
+    }
+    pub fn new(path: &str) -> Self {
+        WatchFolder {
+            path: path.into(),
+            enabled: true,
+            recursive: true,
+            kind: None,
+            category: None,
+            folder: String::new(),
+            playlist: None,
+            settle: Self::settle(),
+        }
+    }
 }
 
 /// How programmes are cut out of the rundown for the programme guide.
@@ -461,6 +509,7 @@ impl ChannelConfig {
             planning: PlanningConfig::default(),
             graphics: GraphicsOutput::default(),
             epg: EpgConfig::default(),
+            watch: vec![],
         }
     }
 }

@@ -24,6 +24,12 @@ export struct TileLine {
 }
 
 // One folder of the tree (depth = nesting level).
+export struct WatchRow {
+    path: string,
+    meta: string,
+    enabled: bool,
+}
+
 export struct FolderRow {
     path: string,
     name: string,
@@ -163,4 +169,31 @@ export global Lib {
     callback browse-import(bool);
     callback do-import();
     callback check-files();
+
+    // watched folders dialog (channel settings `watch`)
+    in-out property <bool> watch-open;
+    in property <[WatchRow]> watch-rows;
+    // row being edited; -1 = a new folder
+    in-out property <int> watch-index: -1;
+    in-out property <string> watch-path;
+    in-out property <bool> watch-enabled: true;
+    in-out property <bool> watch-recursive: true;
+    // 0 = auto, then kinds
+    in-out property <int> watch-kind;
+    in-out property <string> watch-category;
+    // index in folder-options
+    in-out property <int> watch-folder;
+    // [0] = do not add to a playlist
+    in property <[string]> watch-playlists;
+    in-out property <int> watch-playlist;
+    in-out property <string> watch-settle: "10";
+    // the server is this computer: a folder can be picked
+    in property <bool> watch-can-browse;
+    callback watch-opened();
+    callback watch-select(int);
+    callback watch-new();
+    callback watch-delete();
+    callback watch-save();
+    callback watch-toggle(int, bool);
+    callback watch-browse();
 }

@@ -100,6 +100,23 @@ pub fn event(c: &mut Ctx, v: &Value) {
                 Urgency::Critical,
             );
         }
+        "media_watched" => {
+            let n = v["media"].as_array().map_or(0, Vec::len);
+            if ch == c.model.ch() {
+                // the library and the playlist changed on the server
+                c.load_all();
+            }
+            let pl = v["playlist"].as_str().map(|p| format!(" и в конец плейлиста «{p}»")).unwrap_or_default();
+            send(
+                c,
+                Some(&ch),
+                Topic::Programs,
+                &format!("watch-{ch}"),
+                &format!("{name}: новые ролики"),
+                &format!("Из папки {} добавлено в медиатеку{pl}: {n}.", v["folder"].as_str().unwrap_or("")),
+                Urgency::Info,
+            );
+        }
         "encoder_started" if c.notify.encoder_down => {
             c.notify.encoder_down = false;
             send(

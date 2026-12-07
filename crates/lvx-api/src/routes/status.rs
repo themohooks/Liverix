@@ -19,7 +19,8 @@ use crate::error::{ApiError, ApiResult};
 
 /// What this API offers beyond the first version, for clients that work
 /// with older servers.
-pub const FEATURES: &[&str] = &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize", "epg", "smart_playlists"];
+pub const FEATURES: &[&str] =
+    &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize", "epg", "smart_playlists", "watch_folders"];
 
 /// File in the project root keeping the server's id.
 const SERVER_ID_FILE: &str = ".server_id";

@@ -267,15 +267,18 @@ export component LibraryToolbar inherits VerticalLayout {
                 add-menu.open-at(add.width - add-menu.menu-width, add.height);
             }
             add-menu := Menu {
-                menu-width: 260px;
+                menu-width: 280px;
                 entries: [
                     { id: "files", text: "Файлы с компьютера…", icon: Icons.movie, has-icon: true, enabled: Lib.can-browse },
                     { id: "link", text: "Скачать по ссылке…", icon: Icons.download, has-icon: true, enabled: true },
                     { id: "import", text: "Импорт: путь, папка, URL…", icon: Icons.upload, has-icon: true, enabled: true },
+                    { id: "watch", text: "Отслеживаемые папки…", icon: Icons.visibility, has-icon: true, enabled: true },
                 ];
                 activated(id) => {
                     if id == "files" {
                         Lib.browse-import(false);
+                    } else if id == "watch" {
+                        Lib.watch-opened();
                     } else if id == "link" {
                         Dl.open = true;
                         Dl.opened();

@@ -3,10 +3,12 @@
 //!
 //! * [`storage`] — copying media into the channel's own folder
 //! * [`backgrounds`] — ready-made backgrounds and video loops of a channel
+//! * [`watch`] — folders whose new files are added automatically
 
 pub mod backgrounds;
 pub mod smart;
 pub mod storage;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 

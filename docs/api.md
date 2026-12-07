@@ -129,6 +129,7 @@
 | `schedule_switched` | `schedule` |
 | `encoder_started` / `encoder_stopped` | `codec` / `error` |
 | `graphics_changed` | — |
+| `media_watched` | `media` (id новых роликов), `folder` (отслеживаемая папка), `playlist` (куда добавлены или `null`) |
 | `message` | `text` (пропущенные файлы, сбои декодера, сторожевой таймер) |
 
 Раз в секунду также приходит `{"type": "status", "channel": "…", "status": {...}}`.

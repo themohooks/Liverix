@@ -76,6 +76,7 @@ impl ChannelHandle {
         let (preview_tx, preview) = watch::channel(None);
         let rt = runtime::Runtime::new(shared.clone(), rx, status_tx, rundown_tx, events.clone(), preview_tx);
         tokio::spawn(rt.run());
+        tokio::spawn(crate::library::watch::run(Arc::downgrade(&shared), tx.downgrade(), events.clone()));
         ChannelHandle { shared, tx, status, rundown, events, preview }
     }
 

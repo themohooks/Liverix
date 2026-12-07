@@ -19,15 +19,38 @@ pub enum Level {
 pub enum EventKind {
     Started,
     Stopped,
-    ItemStarted { item: RundownItem },
-    ItemEnded { record: AsRunRecord },
-    RundownChanged { items: usize, warnings: usize },
-    ModeChanged { manual: bool },
-    ScheduleSwitched { schedule: Option<String> },
-    EncoderStarted { codec: String },
-    EncoderStopped { error: Option<String> },
+    ItemStarted {
+        item: RundownItem,
+    },
+    ItemEnded {
+        record: AsRunRecord,
+    },
+    RundownChanged {
+        items: usize,
+        warnings: usize,
+    },
+    ModeChanged {
+        manual: bool,
+    },
+    ScheduleSwitched {
+        schedule: Option<String>,
+    },
+    EncoderStarted {
+        codec: String,
+    },
+    EncoderStopped {
+        error: Option<String>,
+    },
     GraphicsChanged,
-    Message { text: String },
+    /// New files of a watched folder were added to the library.
+    MediaWatched {
+        media: Vec<String>,
+        folder: String,
+        playlist: Option<String>,
+    },
+    Message {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
