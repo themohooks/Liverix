@@ -23,6 +23,7 @@ pub mod ffmpeg;
 pub mod folders;
 mod forms;
 pub mod graphics;
+pub mod hotkeys;
 pub mod jobs;
 pub mod library;
 pub mod log;
@@ -227,11 +228,13 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     record::connect(ui);
     settings::connect(ui);
     startup::connect(ui);
+    hotkeys::connect(ui);
     picker::connect(ui);
     update::connect(ui);
     with(|c| {
         forms::refresh(c);
         startup::refresh(c);
+        hotkeys::apply(c);
         shell::apply_prefs(c);
         settings::apply_preview_rate(c);
         air::apply_prefs(c);

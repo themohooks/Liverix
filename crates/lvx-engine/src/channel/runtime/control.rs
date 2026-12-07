@@ -87,6 +87,23 @@ impl Runtime {
                 self.save_state();
                 Ok(if enabled { "manual mode" } else { "automatic mode" }.into())
             }
+            Command::Standby => {
+                self.require_running()?;
+                if !self.sched.manual {
+                    self.sched.manual = true;
+                    self.emit(Level::Info, EventKind::ModeChanged { manual: true });
+                    self.save_state();
+                }
+                self.interrupt_current("standby by operator");
+                let item = {
+                    let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+                    self.sched.standby_item(&data, now(), super::items::STANDBY_MS)
+                };
+                if !self.start_item(item, 0).await {
+                    self.start_next().await;
+                }
+                Ok("standby".into())
+            }
             Command::PlayNow { media } => {
                 let item = {
                     let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());

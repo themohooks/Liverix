@@ -129,7 +129,7 @@ fn on_tray(a: TrayAction, embedded_engine: bool) {
 /// Show the window (hidden in the tray or minimized), raise it and give it
 /// the focus: a question asked from the tray must not wait unseen behind
 /// other windows or in the taskbar.
-fn show_window() {
+pub(crate) fn show_window() {
     bridge::with(|c| {
         if let Some(w) = c.window() {
             let _ = w.show();

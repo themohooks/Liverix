@@ -170,6 +170,10 @@ pub struct UiPrefs {
     /// Ask before stopping the air and before quitting while this program
     /// broadcasts.
     pub confirm_exit: bool,
+    /// Shortcut changes: action id → key ("" = none), see `keymap`.
+    pub keys: std::collections::BTreeMap<String, String>,
+    /// Air shortcuts work system-wide.
+    pub global_keys: bool,
     /// System notifications (Windows / Linux / macOS).
     pub notify: NotifyPrefs,
     /// Plate designs saved by the user ("my styles").
@@ -198,6 +202,8 @@ impl Default for UiPrefs {
             close_to_tray: true,
             start_minimized: true,
             confirm_exit: true,
+            keys: Default::default(),
+            global_keys: false,
             notify: NotifyPrefs::default(),
             plate_styles: Vec::new(),
             confirm_graphic_delete: true,
@@ -253,6 +259,7 @@ impl UiPrefs {
         n.low_disk_gb = n.low_disk_gb.clamp(1, 10_000);
         n.repeat_secs = n.repeat_secs.clamp(5, 86_400);
         n.sound.volume = if n.sound.volume.is_finite() { n.sound.volume.clamp(0.0, 1.0) } else { 0.6 };
+        crate::keymap::sanitize(&mut self.keys);
         self
     }
 

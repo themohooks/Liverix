@@ -13,7 +13,7 @@ use crate::persist::asrun;
 /// Consecutive failures before falling back to the standby slate.
 const MAX_FAIL_STREAK: u32 = 5;
 /// Length of standby chunks when nothing is available.
-const STANDBY_MS: Ms = 10_000;
+pub(super) const STANDBY_MS: Ms = 10_000;
 
 impl Runtime {
     /// Start the next item from the queue / rundown (or standby).

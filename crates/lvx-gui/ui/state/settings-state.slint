@@ -1,5 +1,16 @@
 // Data contract of the settings screen (src/bridge/settings.rs).
 
+// One action on the keyboard shortcuts list; `group` is set on the first
+// action of a group (its heading).
+export struct KeyBind {
+    id: string,
+    label: string,
+    group: string,
+    keys: string,
+    changed: bool,
+    air: bool,
+}
+
 export global Settings {
     in property <[string]> preview-options;
     in-out property <int> preview-preset;
@@ -67,6 +78,15 @@ export global Settings {
     in-out property <int> sound-volume: 60;
     callback sound-volume-changed(int);
     callback sound-test();
+    // keyboard shortcuts (src/bridge/hotkeys.rs)
+    in property <[KeyBind]> key-binds;
+    in property <bool> global-keys;
+    in property <bool> global-keys-supported;
+    callback key-captured(string, string, bool, bool, bool);
+    callback key-clear(string);
+    callback key-reset(string);
+    callback keys-reset-all();
+    callback global-keys-changed(bool);
     callback reset-layout();
     callback reset-all();
     // working with a remote server (signed in as `user`)

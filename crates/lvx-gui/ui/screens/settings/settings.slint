@@ -59,7 +59,7 @@ component Row inherits HorizontalLayout {
     }
 }
 
-component Key inherits HorizontalLayout {
+component KeyRow inherits HorizontalLayout {
     in property <string> keys;
     in property <string> action;
     spacing: Theme.sp3;
@@ -170,6 +170,8 @@ component CategoryNav inherits VerticalLayout {
 export component SettingsScreen inherits Page {
     // index into the CategoryNav list
     property <int> category: 0;
+    // action whose new key is being captured (keyboard shortcuts)
+    property <string> capturing;
     VerticalLayout {
         padding: Theme.sp4;
         spacing: Theme.sp2;
@@ -745,15 +747,123 @@ export component SettingsScreen inherits Page {
                     gap: Theme.sp2;
                     CardHeader {
                         title: "Горячие клавиши";
+                        subtitle: "«Изменить» — нажмите новое сочетание (Esc — отмена). Нужен Ctrl или Alt; без них — F1–F12, Delete, Insert, Pause";
                     }
-                    Key { keys: "Ctrl+1 … Ctrl+0"; action: "Первые десять разделов по порядку"; }
-                    Key { keys: "Ctrl+S"; action: "Сохранить изменения на экране"; }
-                    Key { keys: "Ctrl+Z / Ctrl+Y"; action: "Отменить / повторить (также Ctrl+Shift+Z)"; }
-                    Key { keys: "Ctrl+F"; action: "Поиск"; }
-                    Key { keys: "Delete"; action: "Удалить выбранное"; }
-                    Key { keys: "F5"; action: "Обновить данные с сервера"; }
-                    Key { keys: "F11"; action: "Монитор эфира на весь экран"; }
-                    Key { keys: "Esc"; action: "Закрыть диалог или панель"; }
+                    capture := FocusScope {
+                        height: root.capturing != "" ? self.preferred-height : 0px;
+                        visible: root.capturing != "";
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                root.capturing = "";
+                                return accept;
+                            }
+                            if e.text == Key.Shift || e.text == Key.Control || e.text == Key.Alt || e.text == Key.AltGr || e.text == Key.Meta || e.text == Key.ShiftR || e.text == Key.ControlR || e.text == Key.MetaR {
+                                return accept;
+                            }
+                            Settings.key-captured(root.capturing, e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt);
+                            root.capturing = "";
+                            accept
+                        }
+                        focus-changed-event => {
+                            if !self.has-focus {
+                                root.capturing = "";
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.radius-xs;
+                            background: Theme.color.primary-container;
+                            HorizontalLayout {
+                                padding: Theme.sp2;
+                                Label {
+                                    text: "Нажмите новое сочетание… (Esc — отмена)";
+                                    color: Theme.color.on-primary-container;
+                                }
+                            }
+                        }
+                    }
+                    for k in Settings.key-binds: VerticalLayout {
+                        spacing: Theme.sp1;
+                        if k.group != "": Label {
+                            text: k.group;
+                            type-style: Theme.title-small;
+                            color: Theme.color.primary;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.sp2;
+                            Label {
+                                horizontal-stretch: 1;
+                                text: k.label;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                width: 150px;
+                                border-radius: Theme.radius-xs;
+                                background: root.capturing == k.id ? Theme.color.primary-container : Theme.color.surface-container-highest;
+                                border-width: 1px;
+                                border-color: Theme.color.outline-variant;
+                                Label {
+                                    text: root.capturing == k.id ? "…" : k.keys == "" ? "нет" : k.keys;
+                                    horizontal-alignment: center;
+                                    mono: true;
+                                    type-style: Theme.label-medium;
+                                    color: k.keys == "" ? Theme.color.on-surface-variant : Theme.color.on-surface;
+                                }
+                            }
+                            Button {
+                                text: "Изменить";
+                                variant: ButtonVariant.text;
+                                clicked => {
+                                    root.capturing = k.id;
+                                    capture.focus();
+                                }
+                            }
+                            Button {
+                                text: "Снять";
+                                variant: ButtonVariant.text;
+                                enabled: k.keys != "";
+                                clicked => {
+                                    Settings.key-clear(k.id);
+                                }
+                            }
+                            Button {
+                                text: "Сбросить";
+                                variant: ButtonVariant.text;
+                                enabled: k.changed;
+                                clicked => {
+                                    Settings.key-reset(k.id);
+                                }
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Системные сочетания";
+                        hint: "Клавиши раздела «Эфир» работают во всей системе: окно в трее или впереди другая программа. Linux — только X11";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Switch {
+                                text: "Эфирные клавиши — везде";
+                                enabled: Settings.global-keys-supported;
+                                checked: Settings.global-keys;
+                                toggled(v) => {
+                                    Settings.global-keys-changed(v);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Вернуть стандартные";
+                            variant: ButtonVariant.outlined;
+                            clicked => {
+                                Settings.keys-reset-all();
+                            }
+                        }
+                    }
+                    KeyRow { keys: "Esc"; action: "Закрыть диалог, выйти из полноэкранного монитора (не меняется)"; }
+                    KeyRow { keys: "Ctrl+колесо"; action: "Масштаб таймлайна сетки (не меняется)"; }
                 }
                 if root.category == 8: Card {
                     card-style: CardStyle.low;

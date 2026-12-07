@@ -589,3 +589,13 @@ async fn an_authority_hides_foreign_channels() {
     let (st, _) = call(&app, "GET", "/api/v1/fs/list", Some("main-op"), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn standby_is_a_command_of_a_running_channel() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "POST", "/api/v1/channels/main/command", None, Some(r#"{"cmd":"standby"}"#)).await;
+    // parsed and routed to the channel, which is not on air in tests
+    assert_ne!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.contains("not broadcasting"), "{body}");
+}

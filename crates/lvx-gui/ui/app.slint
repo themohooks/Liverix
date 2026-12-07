@@ -68,7 +68,7 @@ export { Gfx, CanvasItem, LayerRow, GRuleRow, RuleTextRow, VarRow, PlateFieldRow
 export { Log } from "state/log-state.slint";
 export { Stats, StatRow, Kpi, SysCard, SysDisk, SysProc, SysLine } from "state/stats-state.slint";
 export { Src, SceneRow, OutRow, StreamRow, Fact } from "state/sources-state.slint";
-export { Settings } from "state/settings-state.slint";
+export { Settings, KeyBind } from "state/settings-state.slint";
 export { Upd } from "state/update-state.slint";
 export { Chan, ChannelRow } from "state/channels-state.slint";
 export { Jobs, JobRow } from "state/jobs-state.slint";
@@ -131,57 +131,15 @@ export component AppWindow inherits Window {
         App.navigate(id);
     }
 
-    // any layout: keys.rs turns Ctrl+«ы» into Ctrl+S before it gets here
+    // any layout: keys.rs turns Ctrl+«ы» into Ctrl+S before it gets here;
+    // the keys themselves are in src/keymap.rs (changeable in Settings)
     keys := FocusScope {
         key-pressed(e) => {
-            if e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt {
-                if e.text >= "1" && e.text <= "9" {
-                    let i = e.text.to-float() - 1;
-                    if i < App.nav-items.length {
-                        root.go(App.nav-items[i].id);
-                    }
-                    return accept;
-                }
-                if e.text == "0" {
-                    root.go(App.nav-items[9].id);
-                    return accept;
-                }
-                if e.text == "s" {
-                    App.shortcut("save");
-                    return accept;
-                }
-                if e.text == "z" {
-                    App.shortcut("undo");
-                    return accept;
-                }
-                if e.text == "y" {
-                    App.shortcut("redo");
-                    return accept;
-                }
-                if e.text == "f" {
-                    App.shortcut("search");
-                    return accept;
-                }
-            }
-            if e.modifiers.control && e.modifiers.shift && (e.text == "Z" || e.text == "z") {
-                App.shortcut("redo");
-                return accept;
-            }
-            // text inputs consume Delete themselves, so this only fires for selections
-            if e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt {
-                App.shortcut("delete");
-                return accept;
-            }
-            if e.text == Key.F5 {
-                App.refresh();
-                return accept;
-            }
-            if e.text == Key.F11 {
-                App.toggle-fullscreen();
-                return accept;
-            }
             if e.text == Key.Escape && App.monitor-fullscreen {
                 App.toggle-fullscreen();
+                return accept;
+            }
+            if App.key-pressed(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) {
                 return accept;
             }
             reject

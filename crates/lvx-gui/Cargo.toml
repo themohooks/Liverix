@@ -25,6 +25,8 @@ slint = { version = "1.18.1", features = ["unstable-winit-030", "renderer-femtov
 pollster = "0.4.0"
 # notification chime and listening to the air (C6); no decoders needed
 rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
+# system-wide shortcuts for the air actions (Windows, macOS, X11)
+global-hotkey = "0.11.0"
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan"] }
 # wss:// to servers behind TLS
 tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }

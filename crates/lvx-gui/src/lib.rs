@@ -22,6 +22,7 @@ pub mod devtools;
 mod fmt;
 #[cfg(test)]
 mod input_tests;
+mod keymap;
 mod keys;
 mod logic;
 mod model;

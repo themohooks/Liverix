@@ -113,6 +113,9 @@ export global App {
     callback toggle-fullscreen();
     // global shortcuts that screens handle: "save", "undo", "redo", "search", "delete"
     callback shortcut(string);
+    // every key press the screens did not take: true when it ran an
+    // action (src/bridge/hotkeys.rs, keys from src/keymap.rs)
+    callback key-pressed(string, bool, bool, bool) -> bool;
     // splitter positions are persisted by id
     callback panel-resized(string, length);
 }
