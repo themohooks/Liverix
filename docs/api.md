@@ -30,6 +30,8 @@
 | POST | `/archives/import` | импорт канала из архива (admin, фоновая задача): `{"path", "id", "name", "directory"}` — `id` по умолчанию из архива; необязательный `directory` задаёт родительскую папку на сервере; канал создаётся без автозапуска |
 | GET | `/jobs`, `/jobs/{job}` | фоновые задачи (копирование медиа, экспорт и импорт каналов): `state` = `running`/`done`/`failed`/`cancelled`, `progress` 0…1, `message`, `result` |
 | DELETE | `/jobs/{job}` | отменить идущую задачу или убрать завершённую из списка |
+| GET | `/tools/ffmpeg` | есть ли FFmpeg: `available`, `version`, `path`, `can_install` (для этой платформы есть сборка), `installed_by_us` |
+| POST | `/tools/ffmpeg/install` | (Admin) скачать FFmpeg в `tools/ffmpeg` проекта — фоновая задача `install_ffmpeg`; ответ `{"job": id}` |
 
 ## Канал `/channels/{id}`
 

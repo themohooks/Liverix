@@ -28,6 +28,8 @@ impl Engine {
     /// inside a tokio runtime). Channels with `autostart` begin airing.
     pub fn start(root: &Path) -> Result<Self> {
         let project = Project::load(root)?;
+        // an FFmpeg Liverix downloaded itself (crate::ffmpeg_tool)
+        lvx_media::process::set_installed_dir(crate::ffmpeg_tool::installed_dir(&project.root));
         let mut channels = BTreeMap::new();
         for ch in project.channels {
             if !ch.config.enabled {

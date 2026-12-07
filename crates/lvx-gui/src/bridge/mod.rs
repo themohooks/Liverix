@@ -19,6 +19,7 @@ pub mod channels;
 pub mod download;
 pub mod editor;
 pub mod encoder;
+pub mod ffmpeg;
 pub mod folders;
 mod forms;
 pub mod graphics;
@@ -100,6 +101,9 @@ pub struct Ctx {
     pub jobs: jobs::JobsState,
     pub sfb: server_files::ServerFilesState,
     /// Working with a remote server (its paths are not this computer's).
+    /// Channel whose encoder error offered to install FFmpeg: restarted
+    /// once it is installed.
+    pub ffmpeg_retry: Option<String>,
     pub remote: bool,
     /// New versions from GitHub.
     pub upd: update::UpdateState,
@@ -183,6 +187,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         system: Default::default(),
         jobs: Default::default(),
         sfb: Default::default(),
+        ffmpeg_retry: None,
         remote: opts.remote,
         upd: update::UpdateState::new(opts.embedded_engine),
         has_tray: false,
@@ -224,6 +229,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         playlists::apply_prefs(c);
         library::apply_prefs(c);
         c.load_channels();
+        ffmpeg::check(c);
     });
 }
 
@@ -750,6 +756,7 @@ mod tests {
                 channel: None,
                 embedded_engine: false,
                 project: None,
+                ffmpeg_retry: None,
                 remote: false,
             },
             UiPrefs { persist: false, ..Default::default() },

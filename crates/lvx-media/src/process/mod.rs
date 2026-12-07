@@ -29,11 +29,23 @@ pub fn command(program: &str) -> Command {
     c
 }
 
-/// Prefer shipped media tools for default names; explicit paths still win.
+static INSTALLED_DIR: std::sync::RwLock<Option<std::path::PathBuf>> = std::sync::RwLock::new(None);
+
+/// Folder where Liverix installed FFmpeg itself (`<project>/tools/ffmpeg`):
+/// looked at after the program's own folder, before `PATH`.
+pub fn set_installed_dir(dir: std::path::PathBuf) {
+    *INSTALLED_DIR.write().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+}
+
+/// Prefer shipped media tools for default names, then the copy Liverix
+/// installed; explicit paths still win.
 pub fn bundled_program(program: &str) -> std::path::PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            return bundled_in_directory(program, dir);
+    let shipped = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let installed = INSTALLED_DIR.read().unwrap_or_else(|e| e.into_inner()).clone();
+    for dir in shipped.iter().chain(installed.iter()) {
+        let found = bundled_in_directory(program, dir);
+        if found.as_os_str() != program {
+            return found;
         }
     }
     program.into()

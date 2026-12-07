@@ -42,6 +42,7 @@ pub fn connect(ui: &AppWindow) {
     });
     g.on_validate_new_channel(|id| with(move |c| validate_new_channel(c, id.as_str())));
     g.on_create_channel(|| with(create_channel));
+    g.on_install_ffmpeg(|| with(super::ffmpeg::install));
     g.on_retry_encoder(|| {
         with(|c| {
             let Some(ui) = c.window() else { return };
@@ -145,6 +146,7 @@ pub fn encoder_failed(c: &mut Ctx, ch: &str, error: &str) {
     let g = ui.global::<App>();
     g.set_encoder_error_channel(ch.into());
     g.set_encoder_error_message(error.into());
+    g.set_encoder_error_ffmpeg_missing(!c.remote && super::ffmpeg::is_missing(error));
     g.set_encoder_error_logs("Загрузка последних логов…".into());
     g.set_encoder_error_open(true);
     let ch = ch.to_string();

@@ -38,6 +38,21 @@ pub async fn install(State(s): State<AppState>, c: Caller) -> ApiResult<Json<Val
     Ok(Json(json!({ "job": job })))
 }
 
+/// Is FFmpeg there, which version, can a build be downloaded.
+pub async fn ffmpeg_status(State(s): State<AppState>, c: Caller) -> ApiResult<Json<lvx_engine::ffmpeg_tool::FfmpegStatus>> {
+    c.require(Role::Viewer)?;
+    Ok(Json(lvx_engine::ffmpeg_tool::status(&s.engine.app.ffmpeg.ffmpeg, &s.engine.project_root).await))
+}
+
+/// Download FFmpeg into `<project>/tools/ffmpeg` (a background job).
+pub async fn ffmpeg_install(State(s): State<AppState>, c: Caller) -> ApiResult<Json<Value>> {
+    c.require(Role::Admin)?;
+    let root = s.engine.project_root.clone();
+    let job =
+        s.engine.jobs.spawn("install_ffmpeg", "Установка FFmpeg", None, move |ctl| lvx_engine::ffmpeg_tool::install(root, ctl));
+    Ok(Json(json!({ "job": job })))
+}
+
 /// How yt-dlp signs in to sites (browser cookies or a cookies.txt).
 pub async fn get_login(State(s): State<AppState>, c: Caller) -> ApiResult<Json<login::Login>> {
     c.require(Role::Operator)?;

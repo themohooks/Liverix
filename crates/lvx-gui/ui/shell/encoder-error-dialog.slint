@@ -22,6 +22,11 @@ export component EncoderErrorDialog inherits Dialog {
     }
     DialogActions {
         Button { text: "Закрыть"; variant: ButtonVariant.text; clicked => { App.encoder-error-open = false; } }
-        Button { text: "Перезапустить кодировщик"; clicked => { App.retry-encoder(); } }
+        if App.encoder-error-ffmpeg-missing: Button { text: "Установить FFmpeg"; clicked => { App.install-ffmpeg(); } }
+        Button {
+            text: "Перезапустить кодировщик";
+            variant: App.encoder-error-ffmpeg-missing ? ButtonVariant.text : ButtonVariant.filled;
+            clicked => { App.retry-encoder(); }
+        }
     }
 }

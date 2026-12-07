@@ -259,6 +259,12 @@ fn finished(c: &mut Ctx, j: &JobView) {
         ("failed", "download_media") if super::download::needs_login(&j.message) => {
             c.toast_with("Сайт просит войти в аккаунт, чтобы скачать это видео", "Войти", super::download::open_login);
         }
+        (state, "install_ffmpeg") => {
+            if state != "done" {
+                c.toast(format!("Установка FFmpeg: {}", crate::ru::server(&j.message)), true);
+            }
+            super::ffmpeg::installed(c, state == "done");
+        }
         (state, "install_ytdlp") => {
             if state != "done" {
                 c.toast(format!("Установка компонента загрузки: {}", crate::ru::server(&j.message)), true);

@@ -377,6 +377,9 @@ async fn downloads_reject_bad_requests() {
     let (st, body) = call(&app, "GET", "/api/v1/tools/ytdlp", None, None).await;
     assert_eq!(st, StatusCode::OK, "{body}");
     assert!(body.contains("\"available\""), "{body}");
+    let (st, body) = call(&app, "GET", "/api/v1/tools/ffmpeg", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"can_install\""), "{body}");
     // checked before yt-dlp is looked for: no program is ever started with these
     let (st, _) = call(&app, "POST", "/api/v1/channels/main/media/download", None, Some(r#"{"url":"file:///etc/passwd"}"#)).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);

@@ -131,7 +131,7 @@ pub fn checksum_for(sums: &str, asset: &str) -> Option<String> {
     })
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     let cfg = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(600))).build();
     ureq::Agent::new_with_config(cfg)
 }
@@ -164,7 +164,7 @@ pub async fn install(project_root: PathBuf, ctl: JobCtl) -> Result<Value, String
     let tmp = dir.join(format!("{}.download", exe_name()));
     let url = format!("{RELEASE_URL}/{asset}");
     let (t, c) = (tmp.clone(), ctl.clone());
-    let digest = tokio::task::spawn_blocking(move || download_to(&url, &t, &c)).await.map_err(|e| e.to_string())?;
+    let digest = tokio::task::spawn_blocking(move || download_to(&url, &t, &c, MAX_BYTES)).await.map_err(|e| e.to_string())?;
     let digest = match digest {
         Ok(d) => d,
         Err(e) => {
@@ -190,15 +190,16 @@ pub async fn install(project_root: PathBuf, ctl: JobCtl) -> Result<Value, String
     Ok(json!({ "version": version, "path": dest.display().to_string() }))
 }
 
-/// Stream `url` into `to`, reporting progress; returns the SHA-256 (hex).
-fn download_to(url: &str, to: &Path, ctl: &JobCtl) -> Result<String, String> {
+/// Stream `url` into `to` (at most `max` bytes), reporting progress;
+/// returns the SHA-256 (hex).
+pub(crate) fn download_to(url: &str, to: &Path, ctl: &JobCtl, max: u64) -> Result<String, String> {
     use std::io::{Read, Write};
     let mut res = agent().get(url).header("User-Agent", "Liverix").call().map_err(|e| format!("{url}: {e}"))?;
     let total: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
-    if total > MAX_BYTES {
+    if total > max {
         return Err(format!("{url}: file too large"));
     }
-    let mut body = res.body_mut().with_config().limit(MAX_BYTES).reader();
+    let mut body = res.body_mut().with_config().limit(max).reader();
     let mut file = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];

@@ -108,6 +108,8 @@ pub fn router(state: AppState) -> Router {
         .route("/jobs", get(jobs::list))
         .route("/tools/ytdlp", get(download::status))
         .route("/tools/ytdlp/install", post(download::install))
+        .route("/tools/ffmpeg", get(download::ffmpeg_status))
+        .route("/tools/ffmpeg/install", post(download::ffmpeg_install))
         .route(
             "/tools/ytdlp/login",
             get(download::get_login)

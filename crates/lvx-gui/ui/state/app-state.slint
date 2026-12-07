@@ -77,6 +77,9 @@ export global App {
     in property <string> encoder-error-message;
     in property <string> encoder-error-logs;
     callback retry-encoder();
+    // the error is "FFmpeg is not there": offer to download it
+    in property <bool> encoder-error-ffmpeg-missing;
+    callback install-ffmpeg();
     in-out property <bool> new-channel-copy: true;
     in property <string> new-channel-error;
     callback validate-new-channel(string);
