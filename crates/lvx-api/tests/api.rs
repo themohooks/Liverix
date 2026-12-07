@@ -682,3 +682,36 @@ async fn storage_is_counted_kept_and_cleared() {
     assert!(body.contains("\"files\":1"), "{body}");
     assert!(!thumbs.join("a-1-160.jpg").exists());
 }
+
+#[tokio::test]
+async fn the_air_can_be_listened_to() {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let dir = project(vec![]);
+    let engine = Arc::new(Engine::start(dir.path()).unwrap());
+    let port = engine.channel("main").unwrap().shared.monitor.as_ref().expect("monitor port").port();
+    let app = router(AppState::new(engine));
+    let req = Request::builder().uri("/api/v1/channels/main/monitor.pcm").body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["x-lvx-pcm"], "s16le;rate=48000;channels=2");
+    // the encoder's side: one 50 ms chunk
+    let chunk = vec![7u8; 48_000 / 20 * 4];
+    let mut enc = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    enc.write_all(&chunk).await.unwrap();
+    let mut body = res.into_body().into_data_stream();
+    // silence may come first while nothing plays
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let b = body.next().await.unwrap().unwrap();
+            if b.iter().any(|&x| x != 0) {
+                return b;
+            }
+        }
+    })
+    .await
+    .expect("no audio");
+    assert_eq!(&got[..], &chunk[..]);
+    let (st, _) = call(&app, "GET", "/api/v1/channels/nope/monitor.pcm", None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

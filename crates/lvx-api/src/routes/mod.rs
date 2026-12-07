@@ -3,6 +3,7 @@
 //! | area | module |
 //! |------|--------|
 //! | channels, status, rundown, preview | [`status`] |
+//! | listening to the air (PCM) | [`monitor`] |
 //! | playback / graphics commands | [`control`] |
 //! | media library | [`library`] |
 //! | downloads from sites (yt-dlp) | [`download`] |
@@ -27,6 +28,7 @@ pub mod files;
 pub mod fonts;
 pub mod jobs;
 pub mod library;
+pub mod monitor;
 pub mod playlists;
 pub mod render;
 pub mod reports;
@@ -61,6 +63,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/rundown", get(status::rundown))
         .route("/preview.jpg", get(status::preview))
+        .route("/monitor.pcm", get(monitor::pcm))
         .route("/plan", get(status::plan_preview).post(status::plan_draft))
         .route("/validate", get(status::validate))
         .route("/command", post(control::command))

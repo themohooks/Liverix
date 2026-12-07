@@ -410,6 +410,7 @@ mod tests {
             video_codec: "libx264",
             outputs: &[],
             record_feed: None,
+            monitor: None,
             preview: None,
             gfx: Some(GfxInput { port: gfx.port, audio_port: gfx.audio_port, fps: video.fps }),
             loglevel: "error",

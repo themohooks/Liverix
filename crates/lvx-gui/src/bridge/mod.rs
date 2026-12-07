@@ -26,6 +26,7 @@ pub mod graphics;
 pub mod hotkeys;
 pub mod jobs;
 pub mod library;
+pub mod listen;
 pub mod log;
 pub mod media_display;
 pub mod notifications;
@@ -231,6 +232,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     startup::connect(ui);
     hotkeys::connect(ui);
     storage::connect(ui);
+    listen::connect(ui);
     picker::connect(ui);
     update::connect(ui);
     with(|c| {
@@ -240,6 +242,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         shell::apply_prefs(c);
         settings::apply_preview_rate(c);
         air::apply_prefs(c);
+        listen::apply_prefs(c);
         playlists::apply_prefs(c);
         library::apply_prefs(c);
         c.load_channels();

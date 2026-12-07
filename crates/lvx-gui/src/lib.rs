@@ -24,6 +24,7 @@ mod fmt;
 mod input_tests;
 mod keymap;
 mod keys;
+mod listen;
 mod logic;
 mod model;
 mod net;
