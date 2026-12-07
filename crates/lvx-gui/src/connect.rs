@@ -32,8 +32,6 @@ pub enum Choice {
 pub struct Servers {
     /// Most recent first.
     pub list: Vec<Server>,
-    /// The program was last used with a server (a desktop start goes there).
-    pub remote: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -66,23 +64,6 @@ impl Servers {
         self.list.retain(|x| !(x.url == s.url && x.user == s.user));
         self.list.insert(0, s);
         self.list.truncate(MAX_SERVERS);
-        self.remote = true;
-    }
-}
-
-/// The server the program was last used with, if it was used remotely
-/// (for a start from the desktop).
-pub fn remembered_server() -> Option<String> {
-    let s = Servers::load();
-    s.remote.then(|| s.list.first().map(|x| x.url.clone())).flatten()
-}
-
-/// Remember that the program now works on this computer.
-pub fn remember_local() {
-    let mut s = Servers::load();
-    if s.remote {
-        s.remote = false;
-        s.save();
     }
 }
 
@@ -233,7 +214,6 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
         let (w, result) = (w.as_weak(), result.clone());
         move || {
             *result.lock().unwrap_or_else(|e| e.into_inner()) = Choice::Local;
-            remember_local();
             if let Some(w) = w.upgrade() {
                 let _ = w.hide();
             }
@@ -294,6 +274,5 @@ mod tests {
         s.used(Server { url: "b".into(), user: "x".into() });
         s.used(Server { url: "a".into(), user: "x".into() });
         assert_eq!(s.list.iter().map(|x| x.url.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-        assert!(s.remote);
     }
 }

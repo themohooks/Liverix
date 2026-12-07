@@ -62,10 +62,6 @@ fn main() {
 fn parse() -> (Cli, bool) {
     let outside = desktop::outside_terminal();
     if outside && std::env::args_os().len() == 1 {
-        // the program was last used with a server: go there again
-        if let Some(url) = lvx_gui::remembered_server() {
-            return (Cli::parse_from(["liverix", "gui", "--connect", url.as_str()]), true);
-        }
         let mut cli = Cli::parse_from(["liverix", "gui"]);
         // `LIVERIX_PROJECT` still wins; otherwise the remembered project
         if cli.project == std::path::Path::new(".") {

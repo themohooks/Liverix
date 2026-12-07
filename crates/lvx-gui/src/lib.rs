@@ -53,7 +53,7 @@ pub struct GuiOptions {
     pub remote: bool,
 }
 
-pub use connect::{Choice, forget_token, is_local_url, normalize_url, remember_local, remembered_server};
+pub use connect::{Choice, forget_token, is_local_url, normalize_url};
 
 /// The connection screen (blocks until the user signs in, picks this
 /// computer or closes it). A valid saved session for `url` is used without

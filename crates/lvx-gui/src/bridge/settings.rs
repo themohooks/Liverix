@@ -32,6 +32,16 @@ pub struct SettingsState {
 pub fn connect(ui: &AppWindow) {
     let g = ui.global::<Settings>();
     g.on_switch_server(|| with(|c| super::shell::sign_in_again(c, "switch")));
+    g.on_connect_server(|| {
+        with(|c| {
+            c.ask(
+                "Подключиться к серверу?",
+                "Эфир, запущенный этим окном, остановится. Следующий запуск с ярлыка снова откроет этот компьютер.",
+                "Подключиться",
+                |_| crate::shell::relaunch(vec!["gui".into(), "--connect".into()]),
+            )
+        })
+    });
     g.on_sign_out(|| {
         with(|c| {
             c.ask("Выйти с сервера?", "Сеанс этого компьютера завершится; эфир на сервере продолжится.", "Выйти", super::shell::sign_out)

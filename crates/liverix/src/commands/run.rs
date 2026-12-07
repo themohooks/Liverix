@@ -61,7 +61,6 @@ pub fn run(ctx: &Ctx, api: bool) -> Result<()> {
 #[cfg(feature = "gui")]
 pub fn gui(ctx: &Ctx, connect: Option<String>, sign_in: Option<&str>) -> Result<()> {
     let Some(url) = connect else {
-        lvx_gui::remember_local();
         return gui_local(ctx);
     };
     let url = (!url.trim().is_empty()).then(|| lvx_gui::normalize_url(&url));
@@ -113,8 +112,21 @@ fn gui_local(ctx: &Ctx) -> Result<()> {
     let mut embedded_engine = false;
     let base = format!("http://{}", project.app.api.bind.replace("0.0.0.0", "127.0.0.1"));
     let token = ctx.token.clone().or_else(|| project.app.api.tokens.iter().max_by_key(|t| t.role).map(|t| t.token.clone()));
-    // embedded engine on a background runtime unless one is already running
-    if crate::api_client::Client::new(&base, token.clone(), std::time::Duration::from_secs(1)).get("/version").is_err() {
+    // embedded engine on a background runtime unless this project's engine
+    // is already running; another server on the port is not taken for it
+    let running = crate::api_client::Client::new(&base, token.clone(), std::time::Duration::from_secs(1)).get_json("/version").ok();
+    if let Some(v) = &running {
+        // the engine writes this file when it first reports its id
+        let own = std::fs::read_to_string(ctx.root.join(".server_id")).unwrap_or_default();
+        if v["server_id"].as_str().is_some_and(|id| id != own.trim()) {
+            anyhow::bail!(
+                "Адрес {} занят другим сервером Liverix, поэтому эфир на этом компьютере не запустить. Остановите тот сервер или поменяйте [api] bind в {}",
+                project.app.api.bind,
+                ctx.root.join(lvx_core::project::APP_FILE).display()
+            );
+        }
+    }
+    if running.is_none() {
         let (tx, rx) = watch::channel(false);
         let ctx2 = Ctx { root: ctx.root.clone(), channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
         std::thread::spawn(move || {

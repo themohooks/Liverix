@@ -530,6 +530,11 @@ export component SettingsScreen inherits Page {
                             clicked => { Settings.sign-out(); }
                         }
                     }
+                    if !Settings.remote: Button {
+                        text: "Подключиться к серверу";
+                        variant: ButtonVariant.tonal;
+                        clicked => { Settings.connect-server(); }
+                    }
                     Label {
                         text: "Интерфейс — отдельный клиент: его закрытие или перезапуск не прерывает эфир. Параметры канала (выходы, кодирование, ключи трансляции) задаются в channels/<канал>/channel.toml или через API с ролью администратора.";
                         type-style: Theme.body-small;
