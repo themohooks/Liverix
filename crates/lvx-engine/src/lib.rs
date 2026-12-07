@@ -17,6 +17,7 @@
 //! * [`system`] — host metrics (CPU, memory, disks, network)
 //! * [`google_fonts`] — Google Fonts catalogue and downloads
 
+pub mod backup;
 pub mod channel;
 pub mod download;
 pub mod edit;

@@ -134,6 +134,42 @@ impl Default for ToolsConfig {
     }
 }
 
+/// `[backup]`: automatic zip archives of the configuration (media
+/// excluded), see `lvx_engine::backup`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupConfig {
+    pub enabled: bool,
+    /// Hours between automatic backups (1 … 720).
+    pub interval_hours: u32,
+    /// Automatic backups to keep (1 … 365); manual ones are never removed.
+    pub keep: u32,
+    /// Folder, relative to the project root or absolute.
+    pub dir: String,
+}
+
+impl Default for BackupConfig {
+    fn default() -> Self {
+        BackupConfig { enabled: false, interval_hours: 24, keep: 7, dir: "backups".into() }
+    }
+}
+
+impl BackupConfig {
+    /// Problems with the values (in Russian, for the operator).
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=720).contains(&self.interval_hours) {
+            return Err("интервал резервного копирования — от 1 до 720 часов".into());
+        }
+        if !(1..=365).contains(&self.keep) {
+            return Err("хранить можно от 1 до 365 автоматических копий".into());
+        }
+        if self.dir.trim().is_empty() {
+            return Err("не указана папка для резервных копий".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
@@ -146,6 +182,9 @@ pub struct AppConfig {
     pub log: LogConfig,
     #[serde(default)]
     pub notify: NotifyConfig,
+    /// Automatic configuration backups.
+    #[serde(default)]
+    pub backup: BackupConfig,
     /// Channel ids to load; empty = all directories in `channels/`.
     #[serde(default)]
     pub channels: Vec<String>,

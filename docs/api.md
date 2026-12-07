@@ -33,6 +33,17 @@
 | GET | `/tools/ffmpeg` | есть ли FFmpeg: `available`, `version`, `path`, `can_install` (для этой платформы есть сборка), `installed_by_us` |
 | POST | `/tools/ffmpeg/install` | (Admin) скачать FFmpeg в `tools/ffmpeg` проекта — фоновая задача `install_ffmpeg`; ответ `{"job": id}` |
 
+## Обслуживание сервера
+
+Только для admin.
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/server/settings` | настройки, меняющиеся на ходу: `{"backup": {"enabled", "interval_hours", "keep", "dir"}, "backup_dir"}`. В `backup_dir` — абсолютный путь папки копий |
+| PUT | `/server/settings` | изменить: передаются только меняемые части (`{"backup": {...}}`). Значения проверяются: неверные дают 400, и тогда ничего не записывается. Изменения записываются в `liverix.toml` |
+| POST | `/server/backup` | сделать копию конфигурации сейчас; в ответе файл: `name`, `path`, `size`, `created`, `auto` |
+| GET | `/server/backups` | копии в папке, сначала новые: `{"dir", "items": [...]}` |
+
 ## Канал `/channels/{id}`
 
 | Метод | Путь | Описание |

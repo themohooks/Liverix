@@ -599,3 +599,52 @@ async fn standby_is_a_command_of_a_running_channel() {
     assert_ne!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert!(body.contains("not broadcasting"), "{body}");
 }
+
+#[tokio::test]
+async fn backups_are_configured_made_and_listed() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "GET", "/api/v1/server/settings", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["backup"]["enabled"], false);
+    assert_eq!(v["backup"]["keep"], 7);
+
+    let bad = r#"{"backup":{"enabled":true,"interval_hours":0,"keep":3,"dir":"backups"}}"#;
+    assert_eq!(call(&app, "PUT", "/api/v1/server/settings", None, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let good = r#"{"backup":{"enabled":false,"interval_hours":12,"keep":3,"dir":"arch"}}"#;
+    let (st, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some(good)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"interval_hours\":12"), "{body}");
+    // written to liverix.toml, other settings kept
+    let app_cfg = Project::load(dir.path()).unwrap().app;
+    assert_eq!(app_cfg.backup.keep, 3);
+    assert_eq!(app_cfg.backup.dir, "arch");
+    // an empty update changes nothing
+    let (_, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some("{}")).await;
+    assert!(body.contains("\"keep\":3"), "{body}");
+
+    let (st, body) = call(&app, "POST", "/api/v1/server/backup", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(made["auto"], false);
+    assert!(dir.path().join("arch").join(made["name"].as_str().unwrap()).exists());
+    let (st, body) = call(&app, "GET", "/api/v1/server/backups", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let list: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert!(list["items"][0]["size"].as_u64().unwrap() > 0);
+}
+
+#[tokio::test]
+async fn server_maintenance_is_for_admins() {
+    let dir = project(vec![ApiToken { name: "op".into(), token: "o-token".into(), role: Role::Operator }]);
+    let app = app(&dir).await;
+    for (m, uri) in [
+        ("GET", "/api/v1/server/settings"),
+        ("POST", "/api/v1/server/backup"),
+        ("GET", "/api/v1/server/backups"),
+    ] {
+        assert_eq!(call(&app, m, uri, Some("o-token"), None).await.0, StatusCode::FORBIDDEN, "{uri}");
+    }
+}

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use lvx_core::config::ChannelConfig;
 use lvx_core::project::{APP_FILE, CHANNELS_DIR, ChannelData, Project, files};
@@ -21,6 +21,8 @@ pub struct Engine {
     channels: RwLock<BTreeMap<String, ChannelHandle>>,
     /// Long operations (copying media, export / import) with progress.
     pub jobs: crate::jobs::Jobs,
+    /// Automatic backup settings (changed through the admin API).
+    pub backup: crate::backup::Shared,
 }
 
 impl Engine {
@@ -39,7 +41,9 @@ impl Engine {
             let id = ch.id().to_string();
             channels.insert(id, ChannelHandle::spawn(project.app.clone(), project.root.clone(), ch));
         }
-        Ok(Engine { project_root: project.root, app: project.app, channels: RwLock::new(channels), jobs: Default::default() })
+        let backup: crate::backup::Shared = Arc::new(RwLock::new(project.app.backup.clone()));
+        crate::backup::spawn(project.root.clone(), backup.clone());
+        Ok(Engine { project_root: project.root, app: project.app, channels: RwLock::new(channels), jobs: Default::default(), backup })
     }
 
     fn map(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, ChannelHandle>> {
@@ -152,6 +156,23 @@ impl Engine {
         }
         f(&mut app.channels);
         files::write_toml(&path, &app)?;
+        Ok(())
+    }
+
+    /// Current automatic backup settings.
+    pub fn backup_config(&self) -> lvx_core::config::BackupConfig {
+        self.backup.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Change the automatic backup settings: checked, written to
+    /// `liverix.toml` and in effect at once.
+    pub fn set_backup_config(&self, cfg: lvx_core::config::BackupConfig) -> Result<()> {
+        cfg.check().map_err(EngineError::InvalidConfig)?;
+        let path = self.project_root.join(APP_FILE);
+        let mut app: lvx_core::config::AppConfig = files::read_toml(&path)?;
+        app.backup = cfg.clone();
+        files::write_toml(&path, &app)?;
+        *self.backup.write().unwrap_or_else(|e| e.into_inner()) = cfg;
         Ok(())
     }
 

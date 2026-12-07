@@ -15,6 +15,7 @@
 //! | as-run, statistics, logs | [`reports`] |
 //! | background jobs | [`jobs`] |
 //! | channel export / import | [`transfer`] |
+//! | server settings, backups | [`server`] |
 
 pub mod avatar;
 pub mod backgrounds;
@@ -29,6 +30,7 @@ pub mod library;
 pub mod playlists;
 pub mod render;
 pub mod reports;
+pub mod server;
 pub mod status;
 pub mod thumbs;
 pub mod transfer;
@@ -103,6 +105,9 @@ pub fn router(state: AppState) -> Router {
         .route("/fonts/google", get(fonts::google_search))
         .route("/version", get(status::version))
         .route("/system", get(status::system))
+        .route("/server/settings", get(server::get_settings).put(server::put_settings))
+        .route("/server/backup", post(server::backup_now))
+        .route("/server/backups", get(server::backups))
         .route("/archives/inspect", post(transfer::inspect))
         .route("/archives/import", post(transfer::import))
         .route("/jobs", get(jobs::list))
