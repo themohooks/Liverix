@@ -50,6 +50,16 @@ pub fn spawn_reader<R>(
                 parser.feed(&line);
                 continue;
             }
+            // FFmpeg writes a log line's `[filter @ 0x…] [info] ` prefix
+            // and its text separately, so stats lines land in between: the
+            // stats are fed, the prefix dropped, the text comes next
+            if stats.is_some()
+                && let Some(at) = ["LVX_PACKET ", "LVX_FRAME "].iter().filter_map(|t| line.find(t)).min()
+            {
+                parser.feed(&line[at..]);
+                tracing::trace!(target: "ffmpeg", process = %label, "{}", &line[..at]);
+                continue;
+            }
             if stats.is_some() && ProgressParser::is_progress_line(&line) {
                 // Rates are published by the clock above, even if progress
                 // stops. A terminal block is still delivered before EOF.
@@ -73,6 +83,10 @@ pub fn spawn_reader<R>(
                 if !parser.feed_signal(l) {
                     tracing::debug!(target: "ffmpeg", process = %label, "{}", crate::redact::urls(l));
                 }
+                continue;
+            }
+            // analysis text whose prefix (and level) was split off, see above
+            if level.is_none() && stats.is_some() && parser.feed_signal(l) {
                 continue;
             }
             if is_benign(l) {
@@ -188,6 +202,26 @@ mod tests {
         assert!(!super::is_trailer("[tee @ 0000] Slave '[f=flv]rtmps://h/s/k': error opening: I/O error"));
         assert!(super::is_output_problem("[fifo @ 0000] Error opening rtmps://h/s/k: I/O error"));
         assert!(!super::is_output_problem("[in#0/mpegts @ 0000] Packet corrupt"));
+    }
+
+    #[tokio::test]
+    async fn stats_inside_a_split_log_line() {
+        use super::*;
+        use tokio::io::AsyncWriteExt;
+        let (mut input, output) = tokio::io::duplex(4096);
+        let (tx, mut rx) = watch::channel(EncoderStats::default());
+        spawn_reader(output, "test".into(), Some(tx), Arc::new(Mutex::new(None)), None);
+        input
+            .write_all(
+                b"[Parsed_ebur128_16 @ 0000] [info]LVX_PACKET 1 440\nt: 196.39 TARGET:-23 LUFS    M: -21.8 S: -21.9     I: -21.6 LUFS       LRA:   0.4 LU\n",
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), rx.changed()).await.unwrap().unwrap();
+        let s = rx.borrow().clone();
+        assert!(s.packet_telemetry);
+        assert_eq!(s.signal.momentary_lufs, Some(-21.8));
+        assert_eq!(s.signal.short_lufs, Some(-21.9));
     }
 
     #[test]
