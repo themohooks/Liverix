@@ -756,7 +756,6 @@ mod tests {
                 channel: None,
                 embedded_engine: false,
                 project: None,
-                ffmpeg_retry: None,
                 remote: false,
             },
             UiPrefs { persist: false, ..Default::default() },
