@@ -24,6 +24,19 @@ export global Settings {
     in-out property <bool> close-to-tray: true;
     // no notification area on this system: closing quits
     in property <bool> has-tray;
+    // start and exit (src/bridge/startup.rs)
+    in-out property <bool> autostart;
+    in-out property <bool> start-minimized: true;
+    in-out property <bool> confirm-exit: true;
+    // the engine runs inside this program (quitting stops the air)
+    in property <bool> embedded-engine;
+    // ChannelConfig.autostart of the current channel
+    in-out property <bool> channel-autostart;
+    in property <string> channel-label;
+    callback autostart-changed(bool);
+    callback start-minimized-changed(bool);
+    callback confirm-exit-changed(bool);
+    callback channel-autostart-changed(bool);
 
     in property <string> api-url;
     in property <bool> online;
@@ -39,10 +52,21 @@ export global Settings {
     callback nav-changed(bool);
     callback close-to-tray-changed(bool);
     // system notifications: 0 on, 1 errors, 2 skipped, 3 outputs, 4 disk,
-    // 5 air, 6 programmes, 7 only while hidden
-    in property <[bool]> notify: [true, true, true, true, true, true, false, false];
+    // 5 air, 6 programmes, 7 only while hidden, 8 quiet hours, 9 critical
+    // during quiet hours, 10 sound, 11 sound only for critical
+    in property <[bool]> notify: [true, true, true, true, true, true, false, false, false, true, true, true];
     callback notify-changed(int, bool);
     callback notify-test();
+    // thresholds and quiet hours (applied by notify-values-save)
+    in-out property <string> notify-disk-gb: "5";
+    in-out property <string> notify-repeat: "60";
+    in-out property <string> quiet-from: "23:00";
+    in-out property <string> quiet-to: "07:00";
+    callback notify-values-save();
+    // chime volume, 0 … 100 %
+    in-out property <int> sound-volume: 60;
+    callback sound-volume-changed(int);
+    callback sound-test();
     callback reset-layout();
     callback reset-all();
     // working with a remote server (signed in as `user`)

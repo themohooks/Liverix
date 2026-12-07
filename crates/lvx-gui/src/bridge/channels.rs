@@ -178,7 +178,7 @@ fn save_form(c: &mut Ctx) {
     });
 }
 
-fn set_autostart(c: &mut Ctx, id: String, on: bool) {
+pub fn set_autostart(c: &mut Ctx, id: String, on: bool) {
     if let Some(e) = c.model.channel_info.iter_mut().find(|e| e.id == id) {
         e.autostart = on;
     }

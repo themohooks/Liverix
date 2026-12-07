@@ -1,8 +1,9 @@
 //! Notifications from channel events and status: encoder down /
 //! restored, items skipped, broadcast points unreachable, low disk space,
 //! air started / stopped, new programmes, lost connection. Which ones are
-//! shown is set in the preferences ([`NotifyPrefs`]); the same notice is
-//! not repeated within a minute.
+//! shown is set in the preferences ([`NotifyPrefs`]), as are the disk
+//! threshold, how soon the same notice may repeat, quiet hours and the
+//! chime.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -13,10 +14,6 @@ use slint::ComponentHandle;
 use super::Ctx;
 use crate::notify::{Notice, Urgency, show};
 use crate::prefs::NotifyPrefs;
-
-const REPEAT_AFTER: Duration = Duration::from_secs(60);
-/// Warn when the recording disk has less free space than this.
-const LOW_DISK: u64 = 5 * 1024 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct NotifyState {
@@ -50,12 +47,27 @@ fn wanted(p: &NotifyPrefs, t: Topic) -> bool {
         }
 }
 
-/// Send unless filtered out, repeated too soon, or the window is in use
-/// while only hidden-window notices are wanted.
+/// Quiet hours hold back this notice right now.
+fn silenced(p: &NotifyPrefs, urgency: Urgency, now: chrono::NaiveTime) -> bool {
+    p.quiet.active_at(now) && !(urgency == Urgency::Critical && p.quiet.allow_critical)
+}
+
+/// The chime plays with this notice.
+fn audible(p: &NotifyPrefs, urgency: Urgency) -> bool {
+    p.sound.enabled && (!p.sound.critical_only || urgency == Urgency::Critical)
+}
+
+/// Free space below the threshold of the preferences.
+fn disk_low(p: &NotifyPrefs, free: Option<u64>) -> bool {
+    free.is_some_and(|f| f < u64::from(p.low_disk_gb) * 1024 * 1024 * 1024)
+}
+
+/// Send unless filtered out, repeated too soon, inside quiet hours, or the
+/// window is in use while only hidden-window notices are wanted.
 /// `channel`: the channel the notice is about (its avatar is shown).
 fn send(c: &mut Ctx, channel: Option<&str>, topic: Topic, key: &str, title: &str, body: &str, urgency: Urgency) {
     let p = &c.prefs.notify;
-    if !wanted(p, topic) {
+    if !wanted(p, topic) || silenced(p, urgency, chrono::Local::now().time()) {
         return;
     }
     if p.only_hidden
@@ -65,8 +77,12 @@ fn send(c: &mut Ctx, channel: Option<&str>, topic: Topic, key: &str, title: &str
     {
         return;
     }
-    if c.notify.sent.get(key).is_some_and(|t| t.elapsed() < REPEAT_AFTER) {
+    let repeat = Duration::from_secs(u64::from(p.repeat_secs));
+    if c.notify.sent.get(key).is_some_and(|t| t.elapsed() < repeat) {
         return;
+    }
+    if audible(p, urgency) {
+        crate::audio::chime(p.sound.volume);
     }
     c.notify.sent.insert(key.to_string(), Instant::now());
     popup(c, channel, title, body, urgency);
@@ -188,7 +204,7 @@ pub fn status(c: &mut Ctx) {
         );
     }
     let free = c.model.status.output.recording.as_ref().and_then(|r| r.free_bytes);
-    let low = free.is_some_and(|f| f < LOW_DISK);
+    let low = disk_low(&c.prefs.notify, free);
     if low && !c.notify.disk_low {
         let body = format!(
             "Свободно {} — запись скоро остановится. Освободите место или ограничьте хранение записей.",
@@ -224,4 +240,54 @@ pub fn test(c: &mut Ctx) {
     let ch = c.model.channel.clone();
     let name = ch.as_deref().map(|id| channel_name(c, id)).unwrap_or_else(|| "Liverix".into());
     popup(c, ch.as_deref(), &format!("{name}: проверка уведомлений"), "Так будут выглядеть уведомления об эфире.", Urgency::Info);
+    if c.prefs.notify.sound.enabled {
+        crate::audio::chime(c.prefs.notify.sound.volume);
+    }
+}
+
+/// The chime alone at the current volume (settings screen).
+pub fn test_sound(c: &mut Ctx) {
+    crate::audio::chime(c.prefs.notify.sound.volume);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prefs::QuietHours;
+
+    fn at(h: u32) -> chrono::NaiveTime {
+        chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn quiet_hours_hold_back_all_but_allowed_critical() {
+        let mut p = NotifyPrefs { quiet: QuietHours { enabled: true, ..Default::default() }, ..Default::default() };
+        assert!(silenced(&p, Urgency::Warning, at(2)));
+        assert!(!silenced(&p, Urgency::Critical, at(2)));
+        assert!(!silenced(&p, Urgency::Warning, at(12)));
+        p.quiet.allow_critical = false;
+        assert!(silenced(&p, Urgency::Critical, at(2)));
+    }
+
+    #[test]
+    fn chime_by_urgency() {
+        let mut p = NotifyPrefs::default();
+        assert!(audible(&p, Urgency::Critical));
+        assert!(!audible(&p, Urgency::Warning));
+        p.sound.critical_only = false;
+        assert!(audible(&p, Urgency::Info));
+        p.sound.enabled = false;
+        assert!(!audible(&p, Urgency::Critical));
+    }
+
+    #[test]
+    fn disk_threshold_from_preferences() {
+        let gb = 1024 * 1024 * 1024;
+        let mut p = NotifyPrefs::default();
+        assert!(disk_low(&p, Some(4 * gb)));
+        assert!(!disk_low(&p, Some(6 * gb)));
+        assert!(!disk_low(&p, None));
+        p.low_disk_gb = 20;
+        assert!(disk_low(&p, Some(6 * gb)));
+    }
 }

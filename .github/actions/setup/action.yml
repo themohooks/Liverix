@@ -67,7 +67,7 @@ runs:
         apt-get "${apt_options[@]}" update
         packages=(build-essential pkg-config libssl-dev)
         if [[ "$DESKTOP" == true ]]; then
-          packages+=(libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev)
+          packages+=(libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev libasound2-dev)
         fi
         apt-get "${apt_options[@]}" install --no-install-recommends -y "${packages[@]}"
         APT
@@ -79,7 +79,7 @@ runs:
         sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o Acquire::Retries=2 update
         sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o Acquire::Retries=2 install --no-install-recommends -y \
           gcc-multilib g++-multilib libfontconfig-dev:i386 libxkbcommon-dev:i386 \
-          libxkbcommon-x11-dev:i386 libwayland-dev:i386 libgl1-mesa-dev:i386 libssl-dev:i386 libgtk-3-dev:i386 libwebkit2gtk-4.1-dev:i386
+          libxkbcommon-x11-dev:i386 libwayland-dev:i386 libgl1-mesa-dev:i386 libssl-dev:i386 libgtk-3-dev:i386 libwebkit2gtk-4.1-dev:i386 libasound2-dev:i386
         echo 'PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig' >> "$GITHUB_ENV"
     - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       with:

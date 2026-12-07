@@ -31,15 +31,27 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     let embedded = opts.embedded_engine;
     let has_tray = tray::start(Rc::new(move |a| on_tray(a, embedded)));
     bridge::set_tray(has_tray);
-    window.window().on_close_requested(|| {
-        if !bridge::close_to_tray() {
+    window.window().on_close_requested(|| match bridge::close_action() {
+        bridge::CloseAction::Hide => CloseRequestResponse::HideWindow,
+        bridge::CloseAction::Quit => {
             let _ = slint::quit_event_loop();
+            CloseRequestResponse::HideWindow
         }
-        CloseRequestResponse::HideWindow
+        // the air would stop: the window stays until the answer
+        bridge::CloseAction::Ask => {
+            bridge::with(bridge::startup::ask_quit);
+            CloseRequestResponse::KeepWindowShown
+        }
     });
 
-    window.show().map_err(|e| e.to_string())?;
-    crate::chrome::decorate(window.window());
+    // started with the system: stay in the tray (minimized without one)
+    if !(opts.minimized && has_tray) {
+        window.show().map_err(|e| e.to_string())?;
+        crate::chrome::decorate(window.window());
+        if opts.minimized {
+            window.window().set_minimized(true);
+        }
+    }
     // hidden windows do not end the loop: only an explicit quit does
     let result = slint::run_event_loop_until_quit().map_err(|e| e.to_string());
     let _ = window.hide();
@@ -104,21 +116,12 @@ fn on_tray(a: TrayAction, embedded_engine: bool) {
             });
         }
         TrayAction::ToggleCloseToTray => bridge::toggle_close_to_tray(),
-        TrayAction::Quit if embedded_engine && state.on_air => {
-            show_window();
-            bridge::with(|c| {
-                c.ask(
-                    "Выйти и остановить эфир?",
-                    "Вещание идёт из этой программы: после выхода трансляция прервётся. Чтобы эфир продолжался, закройте окно — программа останется в трее.",
-                    "Выйти",
-                    |_| {
-                        let _ = slint::quit_event_loop();
-                    },
-                )
-            });
-        }
         TrayAction::Quit => {
-            let _ = slint::quit_event_loop();
+            // a question may follow: it needs the window
+            if embedded_engine && state.on_air {
+                show_window();
+            }
+            bridge::with(bridge::startup::quit_requested);
         }
     }
 }
@@ -130,6 +133,8 @@ fn show_window() {
     bridge::with(|c| {
         if let Some(w) = c.window() {
             let _ = w.show();
+            // a window first shown from the tray (start minimized) needs its frame
+            crate::chrome::decorate(w.window());
             w.window().set_minimized(false);
             raise(w.window());
         }

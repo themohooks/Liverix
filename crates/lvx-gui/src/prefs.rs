@@ -44,6 +44,12 @@ pub struct NotifyPrefs {
     pub programs: bool,
     /// Only while the window is hidden or minimised.
     pub only_hidden: bool,
+    /// Warn when the recording disk has less free space (GB).
+    pub low_disk_gb: u32,
+    /// The same notice is not repeated sooner (seconds).
+    pub repeat_secs: u32,
+    pub quiet: QuietHours,
+    pub sound: SoundPrefs,
 }
 
 impl Default for NotifyPrefs {
@@ -57,7 +63,67 @@ impl Default for NotifyPrefs {
             air: true,
             programs: false,
             only_hidden: false,
+            low_disk_gb: 5,
+            repeat_secs: 60,
+            quiet: QuietHours::default(),
+            sound: SoundPrefs::default(),
         }
+    }
+}
+
+/// Hours without notification cards (e.g. at night).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuietHours {
+    pub enabled: bool,
+    /// Local time "HH:MM"; `to` before `from` spans midnight.
+    pub from: String,
+    pub to: String,
+    /// Critical events (encoder stopped…) still come through.
+    pub allow_critical: bool,
+}
+
+impl Default for QuietHours {
+    fn default() -> Self {
+        QuietHours { enabled: false, from: "23:00".into(), to: "07:00".into(), allow_critical: true }
+    }
+}
+
+impl QuietHours {
+    /// Whether `now` falls into the quiet period (`from` inclusive, `to`
+    /// exclusive). Unreadable times or `from == to` mean never.
+    pub fn active_at(&self, now: chrono::NaiveTime) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let (Some(from), Some(to)) = (parse_hhmm(&self.from), parse_hhmm(&self.to)) else { return false };
+        if from == to {
+            return false;
+        }
+        if from < to { now >= from && now < to } else { now >= from || now < to }
+    }
+}
+
+/// "7:05", "07:05" → time of day.
+pub fn parse_hhmm(s: &str) -> Option<chrono::NaiveTime> {
+    let (h, m) = s.trim().split_once(':')?;
+    chrono::NaiveTime::from_hms_opt(h.trim().parse().ok()?, m.trim().parse().ok()?, 0)
+}
+
+/// A short chime with notifications.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundPrefs {
+    pub enabled: bool,
+    /// Only for critical events (encoder stopped, critical messages).
+    pub critical_only: bool,
+    /// 0.0 … 1.0
+    pub volume: f32,
+}
+
+impl Default for SoundPrefs {
+    fn default() -> Self {
+        SoundPrefs { enabled: true, critical_only: true, volume: 0.6 }
     }
 }
 
@@ -99,6 +165,11 @@ pub struct UiPrefs {
     /// The close button hides the window into the notification area
     /// (playout keeps running); quit from the tray menu.
     pub close_to_tray: bool,
+    /// The start-with-the-system entry opens the program hidden in the tray.
+    pub start_minimized: bool,
+    /// Ask before stopping the air and before quitting while this program
+    /// broadcasts.
+    pub confirm_exit: bool,
     /// System notifications (Windows / Linux / macOS).
     pub notify: NotifyPrefs,
     /// Plate designs saved by the user ("my styles").
@@ -125,6 +196,8 @@ impl Default for UiPrefs {
             panels: HashMap::new(),
             library_grid: false,
             close_to_tray: true,
+            start_minimized: true,
+            confirm_exit: true,
             notify: NotifyPrefs::default(),
             plate_styles: Vec::new(),
             confirm_graphic_delete: true,
@@ -176,6 +249,10 @@ impl UiPrefs {
         if !matches!(self.preview_monitor_divisor, 0 | 1 | 2 | 4) {
             self.preview_monitor_divisor = 0;
         }
+        let n = &mut self.notify;
+        n.low_disk_gb = n.low_disk_gb.clamp(1, 10_000);
+        n.repeat_secs = n.repeat_secs.clamp(5, 86_400);
+        n.sound.volume = if n.sound.volume.is_finite() { n.sound.volume.clamp(0.0, 1.0) } else { 0.6 };
         self
     }
 
@@ -208,9 +285,47 @@ mod tests {
         assert!(p.nav_expanded);
         assert_eq!(p.section, "home");
         assert!(p.close_to_tray);
+        assert!(p.start_minimized && p.confirm_exit);
         assert!(p.updates.auto);
         assert_eq!(p.preview_fps, 15.0);
         assert_eq!(p.preview_monitor_divisor, 0);
+        assert_eq!(p.notify.low_disk_gb, 5);
+        assert_eq!(p.notify.repeat_secs, 60);
+        assert!(!p.notify.quiet.enabled);
+        assert!(p.notify.sound.enabled && p.notify.sound.critical_only);
+    }
+
+    #[test]
+    fn notify_thresholds_are_clamped() {
+        let p: UiPrefs = serde_json::from_str(r#"{"notify":{"low_disk_gb":0,"repeat_secs":1,"sound":{"volume":3}}}"#).unwrap();
+        let p = p.sanitized();
+        assert_eq!(p.notify.low_disk_gb, 1);
+        assert_eq!(p.notify.repeat_secs, 5);
+        assert_eq!(p.notify.sound.volume, 1.0);
+        assert!(p.notify.errors, "untouched fields keep their defaults");
+    }
+
+    #[test]
+    fn quiet_hours_span_midnight() {
+        let t = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let mut q = QuietHours { enabled: true, ..Default::default() };
+        assert!(q.active_at(t(23, 0)));
+        assert!(q.active_at(t(3, 30)));
+        assert!(!q.active_at(t(7, 0)));
+        assert!(!q.active_at(t(12, 0)));
+        q.from = "9:00".into();
+        q.to = "18:00".into();
+        assert!(q.active_at(t(9, 0)) && q.active_at(t(17, 59)));
+        assert!(!q.active_at(t(18, 0)) && !q.active_at(t(8, 59)));
+        q.to = "9:00".into();
+        assert!(!q.active_at(t(9, 0)), "empty period");
+        q.to = "25:00".into();
+        assert!(!q.active_at(t(9, 30)), "unreadable time");
+        q.enabled = false;
+        q.to = "18:00".into();
+        assert!(!q.active_at(t(10, 0)));
+        assert_eq!(parse_hhmm(" 7:05 "), chrono::NaiveTime::from_hms_opt(7, 5, 0));
+        assert_eq!(parse_hhmm("7"), None);
     }
 
     #[test]

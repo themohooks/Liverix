@@ -136,6 +136,10 @@ pub fn connect(ui: &AppWindow) {
                 5 => n.air = v,
                 6 => n.programs = v,
                 7 => n.only_hidden = v,
+                8 => n.quiet.enabled = v,
+                9 => n.quiet.allow_critical = v,
+                10 => n.sound.enabled = v,
+                11 => n.sound.critical_only = v,
                 _ => return,
             }
             c.prefs.save();
@@ -143,6 +147,14 @@ pub fn connect(ui: &AppWindow) {
         })
     });
     g.on_notify_test(|| with(super::notifications::test));
+    g.on_notify_values_save(|| with(notify_values_save));
+    g.on_sound_volume_changed(|v| {
+        with(move |c| {
+            c.prefs.notify.sound.volume = (v as f32 / 100.0).clamp(0.0, 1.0);
+            c.prefs.save();
+        })
+    });
+    g.on_sound_test(|| with(super::notifications::test_sound));
     g.on_reset_layout(|| {
         with(|c| {
             reset_layout(c);
@@ -170,6 +182,35 @@ pub fn connect(ui: &AppWindow) {
             )
         })
     });
+}
+
+/// Disk threshold, repeat interval and quiet hours from the text fields.
+fn notify_values_save(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Settings>();
+    let disk = g.get_notify_disk_gb().trim().parse::<u32>().ok().filter(|v| (1..=10_000).contains(v));
+    let Some(disk) = disk else {
+        c.toast("Порог места на диске: от 1 до 10000 ГБ", true);
+        return;
+    };
+    let repeat = g.get_notify_repeat().trim().parse::<u32>().ok().filter(|v| (5..=86_400).contains(v));
+    let Some(repeat) = repeat else {
+        c.toast("Интервал повтора: от 5 до 86400 секунд", true);
+        return;
+    };
+    let (from, to) = (g.get_quiet_from(), g.get_quiet_to());
+    let (Some(f), Some(t)) = (crate::prefs::parse_hhmm(&from), crate::prefs::parse_hhmm(&to)) else {
+        c.toast("Тихие часы: время в виде ЧЧ:ММ, например 23:00", true);
+        return;
+    };
+    let n = &mut c.prefs.notify;
+    n.low_disk_gb = disk;
+    n.repeat_secs = repeat;
+    n.quiet.from = f.format("%H:%M").to_string();
+    n.quiet.to = t.format("%H:%M").to_string();
+    c.prefs.save();
+    show(c);
+    c.toast("Настройки уведомлений сохранены", false);
 }
 
 /// Panel sizes, navigation and library view back to their defaults.
@@ -243,6 +284,7 @@ pub fn opened(c: &mut Ctx) {
 /// Preferences and connection facts into the screen.
 pub fn show(c: &mut Ctx) {
     preview::show(c);
+    super::startup::show(c);
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Settings>();
     g.set_theme(match c.prefs.theme {
@@ -272,7 +314,25 @@ pub fn show(c: &mut Ctx) {
     g.set_nav_expanded(c.prefs.nav_expanded);
     g.set_close_to_tray(c.prefs.close_to_tray);
     let n = &c.prefs.notify;
-    g.set_notify(super::vec_model(vec![n.enabled, n.errors, n.skipped, n.outputs, n.disk, n.air, n.programs, n.only_hidden]));
+    g.set_notify(super::vec_model(vec![
+        n.enabled,
+        n.errors,
+        n.skipped,
+        n.outputs,
+        n.disk,
+        n.air,
+        n.programs,
+        n.only_hidden,
+        n.quiet.enabled,
+        n.quiet.allow_critical,
+        n.sound.enabled,
+        n.sound.critical_only,
+    ]));
+    g.set_notify_disk_gb(n.low_disk_gb.to_string().into());
+    g.set_notify_repeat(n.repeat_secs.to_string().into());
+    g.set_quiet_from(n.quiet.from.clone().into());
+    g.set_quiet_to(n.quiet.to.clone().into());
+    g.set_sound_volume((n.sound.volume * 100.0).round() as i32);
     g.set_has_tray(c.has_tray);
     g.set_api_url(ui.global::<App>().get_api_url());
     g.set_online(c.model.online);
