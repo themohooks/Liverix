@@ -1,5 +1,6 @@
 // Top app bar of the main window: project, channel switcher, on-air
-// state, manual mode, encoder health, plan warnings, clock, refresh.
+// state, manual mode, encoder health, plan warnings, clock, refresh and
+// the window buttons: it is the window's title bar.
 
 import { Theme } from "../theme/tokens.slint";
 import { Icons } from "../theme/icons.slint";
@@ -15,6 +16,7 @@ import { Jobs } from "../state/jobs-state.slint";
 import { Upd } from "../state/update-state.slint";
 import { JobsIndicator } from "jobs-dialog.slint";
 import { Avatar } from "../components/avatar.slint";
+import { CaptionButtons } from "../components/window-chrome.slint";
 
 export global StateTone {
     public pure function of(state: string) -> StatusTone {
@@ -30,6 +32,7 @@ export component AppBar inherits TopAppBar {
     in property <bool> narrow: false;
     title: App.project;
     subtitle: App.channel-name;
+    logo: @image-url("../../assets/app/liverix.svg");
 
     if !App.no-channels: VerticalLayout {
         alignment: center;
@@ -145,4 +148,5 @@ export component AppBar inherits TopAppBar {
             }
         }
     }
+    CaptionButtons { }
 }

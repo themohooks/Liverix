@@ -24,6 +24,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     let prefs = UiPrefs::load();
     let window = AppWindow::new().map_err(|e| e.to_string())?;
     crate::keys::install(window.window());
+    crate::chrome::wire(&window);
     bridge::start(&window, &opts, prefs);
     let port = single::listen(opts.base_url.clone(), show_window);
 
@@ -38,6 +39,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     });
 
     window.show().map_err(|e| e.to_string())?;
+    crate::chrome::decorate(window.window());
     // hidden windows do not end the loop: only an explicit quit does
     let result = slint::run_event_loop_until_quit().map_err(|e| e.to_string());
     let _ = window.hide();

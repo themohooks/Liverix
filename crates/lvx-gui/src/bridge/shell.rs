@@ -84,6 +84,7 @@ pub fn connect(ui: &AppWindow) {
             let on = !ui.global::<App>().get_monitor_fullscreen();
             ui.global::<App>().set_monitor_fullscreen(on);
             ui.window().set_fullscreen(on);
+            ui.global::<crate::shell::WindowChrome>().set_fullscreen(on);
         })
     });
     g.on_panel_resized(|id, size| {

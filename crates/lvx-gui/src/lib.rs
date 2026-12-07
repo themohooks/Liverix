@@ -13,6 +13,7 @@
 //! * [`prefs`] / [`sysprefs`] — persisted UI preferences, OS accessibility hints
 
 mod bridge;
+mod chrome;
 mod connect;
 #[cfg(feature = "snapshot")]
 pub mod devtools;

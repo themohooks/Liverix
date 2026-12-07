@@ -31,7 +31,7 @@ keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "li
 ureq = "3.4.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 # notification-area icon: Win32 / AppKit here, D-Bus StatusNotifierItem on
 # Linux (no GTK needed)

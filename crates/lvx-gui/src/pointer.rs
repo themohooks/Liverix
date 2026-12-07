@@ -23,6 +23,11 @@ pub fn track(e: &WindowEvent) {
     }
 }
 
+/// Where the mouse is, in physical pixels of the window.
+pub fn cursor() -> Option<(f32, f32)> {
+    CURSOR.get()
+}
+
 /// The last click, in physical pixels of the window.
 pub fn last_click() -> Option<(f32, f32)> {
     CLICK.get()

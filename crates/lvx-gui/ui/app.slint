@@ -10,6 +10,7 @@ import { Snackbar } from "components/snackbar.slint";
 import { ConfirmDialog } from "components/dialog.slint";
 import { TooltipLayer } from "components/tooltip.slint";
 import { MenuBounds } from "components/menu.slint";
+import { WindowChrome, ResizeEdges } from "components/window-chrome.slint";
 import { App } from "state/app-state.slint";
 import { Pl } from "state/playlists-state.slint";
 import { Grid } from "state/schedule-state.slint";
@@ -77,6 +78,7 @@ export { Scenes, SceneItemRow, MusicRow, TrackRow, SceneGfxRow } from "state/sce
 export { NotifyWindow, Popups, NoticeRow } from "shell/notify-window.slint";
 export { CrashWindow } from "shell/crash-window.slint";
 export { ConnectWindow, SavedServer } from "shell/connect-window.slint";
+export { WindowChrome } from "components/window-chrome.slint";
 
 export component AppWindow inherits Window {
     // eases the interface density between comfortable and compact
@@ -104,13 +106,17 @@ export component AppWindow inherits Window {
         self.narrow = self.width < 1200px;
         App.narrow = self.narrow;
         MenuBounds.width = self.width;
+        WindowChrome.resized();
     }
     changed height => {
         MenuBounds.height = self.height;
+        WindowChrome.resized();
     }
 
     title: "Liverix — управление эфиром";
     icon: @image-url("../assets/app/liverix.svg");
+    // the top bar is the title bar (window-chrome.slint)
+    no-frame: WindowChrome.custom;
     preferred-width: 1400px;
     preferred-height: 860px;
     min-width: 640px / App.ui-scale;
@@ -348,6 +354,12 @@ export component AppWindow inherits Window {
             }
         }
         TouchArea { }
+    }
+
+    // over everything: the window has no system frame to resize by
+    ResizeEdges {
+        width: 100%;
+        height: 100%;
     }
 
     init => {

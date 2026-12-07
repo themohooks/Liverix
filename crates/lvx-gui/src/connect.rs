@@ -167,6 +167,7 @@ pub fn resume(url: Option<&str>) -> Option<Choice> {
 pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Result<Choice, String> {
     let servers = Servers::load();
     let w = ConnectWindow::new().map_err(|e| e.to_string())?;
+    crate::chrome::wire(&w);
     let rows = |s: &Servers| -> Vec<SavedServer> {
         s.list.iter().map(|x| SavedServer { url: x.url.clone().into(), user: x.user.clone().into() }).collect()
     };
@@ -251,6 +252,8 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
             });
         }
     });
+    w.show().map_err(|e| e.to_string())?;
+    crate::chrome::decorate(w.window());
     w.run().map_err(|e| e.to_string())?;
     let r = result.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(r)

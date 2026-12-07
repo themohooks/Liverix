@@ -9,6 +9,7 @@ import { Button, ButtonVariant } from "../components/button.slint";
 import { Label } from "../components/label.slint";
 import { Interactive } from "../components/interactive.slint";
 import { LinearProgress } from "../components/feedback.slint";
+import { WindowChrome, DragArea, CaptionButtons, ResizeEdges } from "../components/window-chrome.slint";
 
 export struct SavedServer {
     url: string,
@@ -35,6 +36,8 @@ export component ConnectWindow inherits Window {
         && !lower.starts-with("http://127.") && !lower.starts-with("localhost") && !lower.starts-with("127.");
 
     title: "Liverix — подключение к серверу";
+    icon: @image-url("../../assets/app/liverix.svg");
+    no-frame: WindowChrome.custom;
     preferred-width: 520px;
     preferred-height: 640px;
     min-width: 420px;
@@ -125,6 +128,42 @@ export component ConnectWindow inherits Window {
                 }
             }
         }
+    }
+
+    changed width => { WindowChrome.resized(); }
+    changed height => { WindowChrome.resized(); }
+
+    // the window's own title bar
+    if WindowChrome.custom: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 44px;
+        DragArea { }
+        HorizontalLayout {
+            padding-left: Theme.sp4;
+            padding-right: Theme.sp2;
+            spacing: Theme.sp2;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("../../assets/app/liverix.svg");
+                    width: 20px;
+                    height: 20px;
+                }
+            }
+            Label {
+                text: "Liverix";
+                type-style: Theme.title-small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            CaptionButtons { can-maximize: false; }
+        }
+    }
+    ResizeEdges {
+        width: 100%;
+        height: 100%;
     }
 
     init => {

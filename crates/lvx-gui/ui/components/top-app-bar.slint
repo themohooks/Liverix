@@ -1,19 +1,37 @@
 // M3 small top app bar: title on the left, caller content in the middle
 // (channel, status chips), actions on the right are part of the children.
+// Its empty parts move the window: the bar is also the title bar
+// (window-chrome.slint).
 
 import { Theme } from "../theme/tokens.slint";
 import { Label } from "label.slint";
+import { DragArea } from "window-chrome.slint";
 
 export component TopAppBar inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
+    // the program's mark before the title (none: no mark)
+    in property <image> logo;
     height: Theme.dense(52px, 60px);
     background: Theme.color.surface-container-low;
+
+    DragArea { }
 
     HorizontalLayout {
         padding-left: Theme.sp4;
         padding-right: Theme.sp3;
         spacing: Theme.sp4;
+        if root.logo.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.logo;
+                width: 28px;
+                height: 28px;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: "Liverix";
+            }
+        }
         VerticalLayout {
             alignment: center;
             Label {
