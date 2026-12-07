@@ -123,12 +123,34 @@ fn on_tray(a: TrayAction, embedded_engine: bool) {
     }
 }
 
-/// Show the window (hidden in the tray or minimized) and raise it.
+/// Show the window (hidden in the tray or minimized), raise it and give it
+/// the focus: a question asked from the tray must not wait unseen behind
+/// other windows or in the taskbar.
 fn show_window() {
     bridge::with(|c| {
         if let Some(w) = c.window() {
             let _ = w.show();
             w.window().set_minimized(false);
+            raise(w.window());
         }
+    });
+    // once the tray menu has closed and the window is restored: Windows
+    // gives the foreground only to a window that is not minimized
+    slint::Timer::single_shot(std::time::Duration::from_millis(120), || {
+        bridge::with(|c| {
+            if let Some(w) = c.window() {
+                raise(w.window());
+            }
+        });
+    });
+}
+
+fn raise(window: &slint::Window) {
+    use slint::winit_030::WinitWindowAccessor;
+    window.with_winit_window(|w| {
+        if w.is_minimized() == Some(true) {
+            w.set_minimized(false);
+        }
+        w.focus_window();
     });
 }
