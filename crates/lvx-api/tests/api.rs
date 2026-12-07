@@ -644,7 +644,41 @@ async fn server_maintenance_is_for_admins() {
         ("GET", "/api/v1/server/settings"),
         ("POST", "/api/v1/server/backup"),
         ("GET", "/api/v1/server/backups"),
+        ("GET", "/api/v1/server/storage"),
+        ("POST", "/api/v1/server/cache/clear"),
     ] {
         assert_eq!(call(&app, m, uri, Some("o-token"), None).await.0, StatusCode::FORBIDDEN, "{uri}");
     }
+}
+
+#[tokio::test]
+async fn storage_is_counted_kept_and_cleared() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let thumbs = dir.path().join("cache").join("thumbs").join("main");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    std::fs::write(thumbs.join("a-1-160.jpg"), b"jpeg").unwrap();
+    let (st, body) = call(&app, "GET", "/api/v1/server/storage", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["cache"]["files"], 1);
+    assert_eq!(v["cache"]["bytes"], 4);
+
+    let (_, body) = call(&app, "GET", "/api/v1/server/settings", None, None).await;
+    assert!(body.contains("\"log_days\":90"), "{body}");
+    let bad = r#"{"retention":{"asrun_days":5000,"log_days":1,"cache_days":1}}"#;
+    assert_eq!(call(&app, "PUT", "/api/v1/server/settings", None, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let good = r#"{"retention":{"asrun_days":365,"log_days":14,"cache_days":7}}"#;
+    let (st, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some(good)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(Project::load(dir.path()).unwrap().app.retention.log_days, 14);
+    // new files are kept by the sweep
+    let (st, body) = call(&app, "POST", "/api/v1/server/storage/sweep", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(thumbs.join("a-1-160.jpg").exists());
+
+    let (st, body) = call(&app, "POST", "/api/v1/server/cache/clear", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"files\":1"), "{body}");
+    assert!(!thumbs.join("a-1-160.jpg").exists());
 }

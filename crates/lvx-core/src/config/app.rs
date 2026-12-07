@@ -170,6 +170,38 @@ impl BackupConfig {
     }
 }
 
+/// `[retention]`: how long service files are kept, see
+/// `lvx_engine::storage`. 0 = keep forever.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RetentionConfig {
+    /// Days of as-run log (`asrun/ГГГГ-ММ-ДД.jsonl` of every channel).
+    pub asrun_days: u32,
+    /// Days of program logs (`logs/`).
+    pub log_days: u32,
+    /// Days a cached thumbnail is kept (`cache/`; made again when needed).
+    pub cache_days: u32,
+}
+
+impl Default for RetentionConfig {
+    fn default() -> Self {
+        RetentionConfig { asrun_days: 0, log_days: 90, cache_days: 30 }
+    }
+}
+
+impl RetentionConfig {
+    /// Problems with the values (in Russian, for the operator).
+    pub fn check(&self) -> Result<(), String> {
+        for (v, what) in [(self.asrun_days, "журнала эфира"), (self.log_days, "журналов программы"), (self.cache_days, "кэша")]
+        {
+            if v > 3650 {
+                return Err(format!("срок хранения {what} — не больше 3650 дней (0 — всегда)"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
@@ -185,6 +217,9 @@ pub struct AppConfig {
     /// Automatic configuration backups.
     #[serde(default)]
     pub backup: BackupConfig,
+    /// How long as-run logs, program logs and cached thumbnails are kept.
+    #[serde(default)]
+    pub retention: RetentionConfig,
     /// Channel ids to load; empty = all directories in `channels/`.
     #[serde(default)]
     pub channels: Vec<String>,

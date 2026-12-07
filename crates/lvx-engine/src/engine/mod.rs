@@ -18,11 +18,13 @@ pub struct Engine {
     pub project_root: std::path::PathBuf,
     pub app: lvx_core::config::AppConfig,
     /// Channels can be added while running (see [`Engine::create_channel`]).
-    channels: RwLock<BTreeMap<String, ChannelHandle>>,
+    channels: Arc<RwLock<BTreeMap<String, ChannelHandle>>>,
     /// Long operations (copying media, export / import) with progress.
     pub jobs: crate::jobs::Jobs,
     /// Automatic backup settings (changed through the admin API).
     pub backup: crate::backup::Shared,
+    /// How long service files are kept (changed through the admin API).
+    pub retention: crate::storage::Shared,
 }
 
 impl Engine {
@@ -43,7 +45,16 @@ impl Engine {
         }
         let backup: crate::backup::Shared = Arc::new(RwLock::new(project.app.backup.clone()));
         crate::backup::spawn(project.root.clone(), backup.clone());
-        Ok(Engine { project_root: project.root, app: project.app, channels: RwLock::new(channels), jobs: Default::default(), backup })
+        let channels = Arc::new(RwLock::new(channels));
+        let retention: crate::storage::Shared = Arc::new(RwLock::new(project.app.retention.clone()));
+        {
+            let (root, app, backup, channels) = (project.root.clone(), project.app.clone(), backup.clone(), channels.clone());
+            crate::storage::spawn(retention.clone(), move || {
+                let list: Vec<ChannelHandle> = channels.read().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+                places(&root, &app, &backup.read().unwrap_or_else(|e| e.into_inner()), &list)
+            });
+        }
+        Ok(Engine { project_root: project.root, app: project.app, channels, jobs: Default::default(), backup, retention })
     }
 
     fn map(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, ChannelHandle>> {
@@ -176,6 +187,33 @@ impl Engine {
         Ok(())
     }
 
+    /// Current retention of service files.
+    pub fn retention_config(&self) -> lvx_core::config::RetentionConfig {
+        self.retention.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Change the retention: checked, written to `liverix.toml` and in
+    /// effect from the next hourly clean-up.
+    pub fn set_retention_config(&self, cfg: lvx_core::config::RetentionConfig) -> Result<()> {
+        cfg.check().map_err(EngineError::InvalidConfig)?;
+        let path = self.project_root.join(APP_FILE);
+        let mut app: lvx_core::config::AppConfig = files::read_toml(&path)?;
+        app.retention = cfg.clone();
+        files::write_toml(&path, &app)?;
+        *self.retention.write().unwrap_or_else(|e| e.into_inner()) = cfg;
+        Ok(())
+    }
+
+    /// Where the service files of the project are.
+    pub fn storage_places(&self) -> crate::storage::Places {
+        places(&self.project_root, &self.app, &self.backup_config(), &self.channels())
+    }
+
+    /// Clean up old service files now (as the hourly task does).
+    pub fn sweep_storage(&self) -> crate::storage::Removed {
+        crate::storage::sweep(&self.storage_places(), &self.retention_config(), std::time::SystemTime::now())
+    }
+
     /// Stop every channel gracefully.
     pub async fn shutdown(&self) {
         for ch in self.channels() {
@@ -184,5 +222,19 @@ impl Engine {
             }
         }
         let _ = tokio::task::spawn_blocking(lvx_gfx::web::shutdown_all).await;
+    }
+}
+
+fn places(
+    root: &Path,
+    app: &lvx_core::config::AppConfig,
+    backup: &lvx_core::config::BackupConfig,
+    channels: &[ChannelHandle],
+) -> crate::storage::Places {
+    crate::storage::Places {
+        asrun: channels.iter().map(|c| c.read(|d| d.asrun_dir())).collect(),
+        logs: lvx_core::project::paths::resolve(root, &app.log.dir),
+        cache: root.join(crate::storage::CACHE_DIR),
+        backups: crate::backup::dir(root, backup),
     }
 }

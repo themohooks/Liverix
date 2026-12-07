@@ -30,6 +30,7 @@ pub mod library;
 pub mod notify;
 pub mod persist;
 pub mod stats;
+pub mod storage;
 pub mod system;
 pub mod transfer;
 

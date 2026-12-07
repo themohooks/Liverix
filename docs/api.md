@@ -39,10 +39,13 @@
 
 | Метод | Путь | Описание |
 |---|---|---|
-| GET | `/server/settings` | настройки, меняющиеся на ходу: `{"backup": {"enabled", "interval_hours", "keep", "dir"}, "backup_dir"}`. В `backup_dir` — абсолютный путь папки копий |
-| PUT | `/server/settings` | изменить: передаются только меняемые части (`{"backup": {...}}`). Значения проверяются: неверные дают 400, и тогда ничего не записывается. Изменения записываются в `liverix.toml` |
+| GET | `/server/settings` | настройки, меняющиеся на ходу: `{"backup": {"enabled", "interval_hours", "keep", "dir"}, "backup_dir", "retention": {"asrun_days", "log_days", "cache_days"}}`. В `backup_dir` — абсолютный путь папки копий |
+| PUT | `/server/settings` | изменить: передаются только меняемые части (`{"backup": {...}}`, `{"retention": {...}}`). Значения проверяются: неверные дают 400, и тогда ничего не записывается. Изменения записываются в `liverix.toml` |
 | POST | `/server/backup` | сделать копию конфигурации сейчас; в ответе файл: `name`, `path`, `size`, `created`, `auto` |
 | GET | `/server/backups` | копии в папке, сначала новые: `{"dir", "items": [...]}` |
+| GET | `/server/storage` | место на диске: `asrun`, `logs`, `cache`, `backups`, у каждого `{"files", "bytes"}` |
+| POST | `/server/storage/sweep` | сразу удалить файлы старше сроков `[retention]` (сервер и так делает это раз в час); ответ `{"files", "bytes"}` |
+| POST | `/server/cache/clear` | очистить кэш миниатюр; ответ `{"files", "bytes"}` |
 
 ## Канал `/channels/{id}`
 

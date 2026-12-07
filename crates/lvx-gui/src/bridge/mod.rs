@@ -41,6 +41,7 @@ pub mod shell;
 pub mod sources;
 pub mod startup;
 pub mod stats;
+pub mod storage;
 pub mod system;
 pub mod thumbs;
 pub mod update;
@@ -229,6 +230,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     settings::connect(ui);
     startup::connect(ui);
     hotkeys::connect(ui);
+    storage::connect(ui);
     picker::connect(ui);
     update::connect(ui);
     with(|c| {

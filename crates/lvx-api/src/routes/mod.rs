@@ -15,7 +15,7 @@
 //! | as-run, statistics, logs | [`reports`] |
 //! | background jobs | [`jobs`] |
 //! | channel export / import | [`transfer`] |
-//! | server settings, backups | [`server`] |
+//! | server settings, backups, storage | [`server`] |
 
 pub mod avatar;
 pub mod backgrounds;
@@ -108,6 +108,9 @@ pub fn router(state: AppState) -> Router {
         .route("/server/settings", get(server::get_settings).put(server::put_settings))
         .route("/server/backup", post(server::backup_now))
         .route("/server/backups", get(server::backups))
+        .route("/server/storage", get(server::storage_usage))
+        .route("/server/storage/sweep", post(server::sweep))
+        .route("/server/cache/clear", post(server::clear_cache))
         .route("/archives/inspect", post(transfer::inspect))
         .route("/archives/import", post(transfer::import))
         .route("/jobs", get(jobs::list))

@@ -1,5 +1,11 @@
 // Data contract of the settings screen (src/bridge/settings.rs).
 
+// a line of the storage card: what and how much
+export struct InfoLine {
+    label: string,
+    value: string,
+}
+
 // One action on the keyboard shortcuts list; `group` is set on the first
 // action of a group (its heading).
 export struct KeyBind {
@@ -87,6 +93,25 @@ export global Settings {
     callback key-reset(string);
     callback keys-reset-all();
     callback global-keys-changed(bool);
+    // storage: backups, retention, cache (src/bridge/storage.rs; admin API)
+    in property <bool> st-loaded;
+    in property <string> st-error;
+    in-out property <bool> st-backup-on;
+    in-out property <string> st-backup-hours;
+    in-out property <string> st-backup-keep;
+    in-out property <string> st-backup-dir;
+    in property <string> st-backup-path;
+    in property <[InfoLine]> st-backups;
+    in-out property <string> st-asrun-days;
+    in-out property <string> st-log-days;
+    in-out property <string> st-cache-days;
+    in property <[InfoLine]> st-usage;
+    in property <bool> st-busy;
+    callback storage-open();
+    callback storage-save();
+    callback backup-now();
+    callback storage-sweep();
+    callback cache-clear();
     callback reset-layout();
     callback reset-all();
     // working with a remote server (signed in as `user`)

@@ -172,6 +172,12 @@ export component SettingsScreen inherits Page {
     property <int> category: 0;
     // action whose new key is being captured (keyboard shortcuts)
     property <string> capturing;
+    // the storage card asks the server when opened
+    changed category => {
+        if self.category == 5 {
+            Settings.storage-open();
+        }
+    }
     VerticalLayout {
         padding: Theme.sp4;
         spacing: Theme.sp2;
@@ -740,6 +746,139 @@ export component SettingsScreen inherits Page {
                         type-style: Theme.body-small;
                         color: Theme.color.on-surface-variant;
                         wrap: word-wrap;
+                    }
+                }
+                if root.category == 5 && Settings.st-error != "": Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Хранение";
+                        subtitle: "Резервные копии и сроки хранения служебных файлов";
+                    }
+                    Label {
+                        text: Settings.st-error;
+                        type-style: Theme.body-medium;
+                        color: Theme.color.error;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Повторить";
+                            variant: ButtonVariant.tonal;
+                            clicked => { Settings.storage-open(); }
+                        }
+                    }
+                }
+                if root.category == 5 && Settings.st-loaded: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Резервные копии";
+                        subtitle: "Настройки, сетки, правила, графика и плейлисты в ZIP; медиа и записи не входят";
+                    }
+                    Setting {
+                        title: "Автоматически";
+                        hint: "Старые автоматические копии удаляются, сделанные вручную — остаются";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            Switch {
+                                text: "Делать копии по расписанию";
+                                checked <=> Settings.st-backup-on;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.sp2;
+                                TextField {
+                                    label: "Каждые, ч";
+                                    text <=> Settings.st-backup-hours;
+                                    input-type: InputType.number;
+                                }
+                                TextField {
+                                    label: "Хранить копий";
+                                    text <=> Settings.st-backup-keep;
+                                    input-type: InputType.number;
+                                }
+                            }
+                            TextField {
+                                label: "Папка (от корня проекта или полный путь)";
+                                text <=> Settings.st-backup-dir;
+                            }
+                        }
+                    }
+                    Row { label: "Папка копий"; value: Settings.st-backup-path; mono: true; }
+                    for b in Settings.st-backups: Row { label: b.label; value: b.value; }
+                    if Settings.st-backups.length == 0: Label {
+                        text: "Копий пока нет";
+                        type-style: Theme.body-small;
+                        color: Theme.color.on-surface-variant;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.sp2;
+                        alignment: start;
+                        Button {
+                            text: "Применить";
+                            variant: ButtonVariant.tonal;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-save(); }
+                        }
+                        Button {
+                            text: "Сделать копию сейчас";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.backup-now(); }
+                        }
+                    }
+                }
+                if root.category == 5 && Settings.st-loaded: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Сроки хранения";
+                        subtitle: "Сервер раз в час удаляет файлы старше срока; 0 — хранить всегда";
+                    }
+                    Setting {
+                        title: "Хранить, дней";
+                        hint: "Журнал эфира нужен для отчётов и правил повторов";
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            TextField {
+                                label: "Журнал эфира";
+                                text <=> Settings.st-asrun-days;
+                                input-type: InputType.number;
+                            }
+                            TextField {
+                                label: "Журналы программы";
+                                text <=> Settings.st-log-days;
+                                input-type: InputType.number;
+                            }
+                            TextField {
+                                label: "Кэш миниатюр";
+                                text <=> Settings.st-cache-days;
+                                input-type: InputType.number;
+                            }
+                        }
+                    }
+                    for u in Settings.st-usage: Row { label: u.label; value: u.value; }
+                    HorizontalLayout {
+                        spacing: Theme.sp2;
+                        alignment: start;
+                        Button {
+                            text: "Применить";
+                            variant: ButtonVariant.tonal;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-save(); }
+                        }
+                        Button {
+                            text: "Удалить старое сейчас";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-sweep(); }
+                        }
+                        Button {
+                            text: "Очистить кэш";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.cache-clear(); }
+                        }
                     }
                 }
                 if root.category == 4: Card {
