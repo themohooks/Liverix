@@ -77,6 +77,9 @@ where
         if items_done == 0 {
             self.open_block(inst, &mut t);
         }
+        if items_done > 0 {
+            self.owed_after_rules(inst, &src, &mut t, items_done, block_start);
+        }
         let mut pr = Progress { src, count: items_done, last_main: None, block_start, alt_tries: 8 };
         loop {
             if !self.can_continue(&bounds, &pr, t) {
@@ -301,6 +304,24 @@ where
         )
     }
 
+    /// A replan continuing the block of the item on air: the rules that
+    /// fire after that item were decided by the previous plan, which is
+    /// gone — decide them again, except those that already fired for it.
+    fn owed_after_rules(&mut self, inst: &Inst<'a>, src: &Src<'a>, t: &mut WallTime, count: usize, block_start: WallTime) {
+        let Some(last) = self.st.last_main.take() else { return };
+        if last.block_key != inst.key {
+            return;
+        }
+        let Some(m) = self.media(&last.media) else { return };
+        let pass_end = match (src, &last.cursor_after) {
+            (Src::Playlist { pl, .. }, Some((id, cursor))) if &pl.id == id => {
+                (cursor.pos >= pl.order(self.inp.seed, cursor.cycle).len()).then(|| pl.id.clone())
+            }
+            _ => None,
+        };
+        self.after_main_since(inst, m, t, count, block_start, pass_end.as_deref(), Some(last.start));
+    }
+
     /// Rules evaluated after each main item (`pass_end`: the playlist
     /// whose last entry it was).
     fn after_main(
@@ -311,6 +332,22 @@ where
         count: usize,
         block_start: WallTime,
         pass_end: Option<&str>,
+    ) {
+        self.after_main_since(inst, m, t, count, block_start, pass_end, None);
+    }
+
+    /// [`Self::after_main`]; `fired_since`: skip rules that fired at or
+    /// after this time (they already did for this item).
+    #[allow(clippy::too_many_arguments)]
+    fn after_main_since(
+        &mut self,
+        inst: &Inst<'a>,
+        m: &'a MediaItem,
+        t: &mut WallTime,
+        count: usize,
+        block_start: WallTime,
+        pass_end: Option<&str>,
+        fired_since: Option<WallTime>,
     ) {
         let b = inst.block;
         if !b.rules {
@@ -323,28 +360,33 @@ where
         // rule never suppresses others of its group
         let last_fired = &self.st.rule_last_fired;
         let rules = self.firing_rules(
-            |r| match &r.trigger {
-                Trigger::EveryNItems { n } => *n > 0 && count.is_multiple_of(*n),
-                Trigger::AfterCategory { category } => cat.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(category)),
-                Trigger::EveryMinutes { minutes } => {
-                    let since = last_fired.get(&r.id).copied().filter(|x| *x >= block_start).unwrap_or(block_start);
-                    diff_ms(now, since) as f64 >= minutes * 60_000.0
+            |r| {
+                if fired_since.is_some_and(|s| last_fired.get(&r.id).is_some_and(|f| *f >= s)) {
+                    return false;
                 }
-                Trigger::AfterMedia { items } => items.iter().any(|i| i == &m.id),
-                Trigger::AfterPlaylist { playlist } => pass_end.is_some_and(|p| p.eq_ignore_ascii_case(playlist)),
-                Trigger::AtTimes { .. } | Trigger::Hourly { .. } => {
-                    if r.time_conflict == crate::rules::TimeConflict::Truncate {
-                        return false;
+                match &r.trigger {
+                    Trigger::EveryNItems { n } => *n > 0 && count.is_multiple_of(*n),
+                    Trigger::AfterCategory { category } => cat.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(category)),
+                    Trigger::EveryMinutes { minutes } => {
+                        let since = last_fired.get(&r.id).copied().filter(|x| *x >= block_start).unwrap_or(block_start);
+                        diff_ms(now, since) as f64 >= minutes * 60_000.0
                     }
-                    // a time right at the block start counts for this block
-                    let since = last_fired
-                        .get(&r.id)
-                        .copied()
-                        .filter(|x| *x >= block_start)
-                        .unwrap_or(block_start - chrono::Duration::milliseconds(1));
-                    r.trigger.occurrence(crate::add_ms(since, 1), now).is_some()
+                    Trigger::AfterMedia { items } => items.iter().any(|i| i == &m.id),
+                    Trigger::AfterPlaylist { playlist } => pass_end.is_some_and(|p| p.eq_ignore_ascii_case(playlist)),
+                    Trigger::AtTimes { .. } | Trigger::Hourly { .. } => {
+                        if r.time_conflict == crate::rules::TimeConflict::Truncate {
+                            return false;
+                        }
+                        // a time right at the block start counts for this block
+                        let since = last_fired
+                            .get(&r.id)
+                            .copied()
+                            .filter(|x| *x >= block_start)
+                            .unwrap_or(block_start - chrono::Duration::milliseconds(1));
+                        r.trigger.occurrence(crate::add_ms(since, 1), now).is_some()
+                    }
+                    _ => false,
                 }
-                _ => false,
             },
             &ctx,
         );

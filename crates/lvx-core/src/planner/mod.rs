@@ -42,7 +42,7 @@ use crate::media::Library;
 use crate::playlist::{Cursor, Playlist};
 use crate::rng::Rng;
 use crate::rules::RuleSet;
-use crate::rundown::{Rundown, RundownItem};
+use crate::rundown::{Origin, Rundown, RundownItem};
 use crate::schedule::{Block, BlockSource, ScheduleSet};
 use crate::{Ms, WallTime};
 
@@ -90,6 +90,21 @@ pub struct PlanState {
     /// Last time each rule fired.
     #[serde(default)]
     pub rule_last_fired: HashMap<String, WallTime>,
+    /// The last main item that started, while only its own insertions
+    /// followed it: a replan continuing its block still owes it the rules
+    /// that fire after it (after a playlist pass, every N items…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_main: Option<LastMain>,
+}
+
+/// See [`PlanState::last_main`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LastMain {
+    pub media: String,
+    pub block_key: String,
+    pub start: WallTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_after: Option<(String, Cursor)>,
 }
 
 impl PlanState {
@@ -97,6 +112,19 @@ impl PlanState {
     pub fn commit(&mut self, item: &RundownItem) {
         if let Some((pl, c)) = &item.cursor_after {
             self.cursors.insert(pl.clone(), *c);
+        }
+        match (item.origin, &item.block_key) {
+            (Origin::Main, Some(key)) => {
+                self.last_main = Some(LastMain {
+                    media: item.media.clone(),
+                    block_key: key.clone(),
+                    start: item.start,
+                    cursor_after: item.cursor_after.clone(),
+                })
+            }
+            // insertions of the same block after it keep it owed
+            (Origin::Rule, Some(key)) if self.last_main.as_ref().is_some_and(|l| &l.block_key == key) => {}
+            _ => self.last_main = None,
         }
         if let Some(r) = &item.rule {
             if !item.media.is_empty() {

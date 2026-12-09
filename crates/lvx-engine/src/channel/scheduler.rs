@@ -312,7 +312,65 @@ mod tests {
         assert!((news.1 - at(7, 0)).num_seconds().abs() <= 6, "news at {}", news.1);
     }
 
+    /// A one-block day of playlist "day" and a scene rule after its passes.
+    fn scene_day() -> ChannelData {
+        use lvx_core::rules::{Conditions, InsertAction, InsertionRule, SelectMode, Trigger};
+        let mut d = data();
+        d.library.upsert(MediaItem::scene("sc", MediaKind::Program, Dur::secs(60), lvx_core::media::Scene::default()));
+        d.rules.rules.push(InsertionRule {
+            time_conflict: Default::default(),
+            id: "r".into(),
+            name: "r".into(),
+            enabled: true,
+            trigger: Trigger::AfterPlaylist { playlist: "day".into() },
+            action: InsertAction::Scene { items: vec!["sc".into()], duration: None },
+            conditions: Conditions::default(),
+            select: SelectMode::Sequential,
+            probability: 1.0,
+            no_repeat: true,
+            priority: 0,
+            group: None,
+            optional: true,
+            skip_on_manual: true,
+        });
+        let blocks = &mut d.schedules.schedules[0].templates[0].blocks;
+        blocks.truncate(1);
+        blocks[0].start = chrono::NaiveTime::from_hms_opt(0, 0, 0);
+        d
+    }
+
     #[test]
+    fn scene_after_playlist_airs_after_every_pass() {
+        let d = scene_day();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        let aired = run(&mut s, &d, at(6, 0), 60, 0);
+        let seq: Vec<&str> = aired.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(seq.windows(3).filter(|w| w == &["a", "b", "sc"]).count(), 20, "{seq:?}");
+    }
+
+    #[test]
+    fn scene_after_playlist_survives_a_replan_during_the_last_entry() {
+        let d = scene_day();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        let a = s.take_next(&d, at(6, 0)).unwrap();
+        s.on_start(&a);
+        s.replan_soft(&d, &a, at(6, 25));
+        let b = s.take_next(&d, at(6, 25)).unwrap();
+        assert_eq!(b.media, "b");
+        s.on_start(&b);
+        // rules or playlists saved while the last entry airs
+        s.replan_hard(&d, at(6, 50));
+        let next: Vec<&str> = s.rundown.items.iter().take(3).map(|i| i.media.as_str()).collect();
+        assert_eq!(next, ["sc", "a", "b"]);
+        // …but not again once the scene aired
+        let sc = s.take_next(&d, at(6, 50)).unwrap();
+        s.on_start(&sc);
+        s.replan_hard(&d, at(6, 51));
+        assert_eq!(s.rundown.items[0].media, "a");
+    }
+
     fn stopped_rundown_goes_stale_and_replans_to_a_future_programme() {
         let d = data();
         let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
