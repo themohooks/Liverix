@@ -223,6 +223,25 @@ impl Scheduler {
         let key = current.and_then(|c| c.block_key.clone());
         self.rundown.items.iter().find(|i| i.origin == Origin::Main && (key.is_none() || i.block_key != key))
     }
+
+    /// Next programme while nothing is on air (channel stopped): the item at
+    /// the front of the rundown counts as the current one once its start
+    /// has passed, as it would air on Start.
+    pub fn next_program_idle(&self, now: WallTime) -> Option<&RundownItem> {
+        match self.rundown.items.first() {
+            Some(f) if f.start <= now => {
+                let key = f.block_key.clone();
+                self.rundown.items[1..].iter().find(|i| i.origin == Origin::Main && (key.is_none() || i.block_key != key))
+            }
+            _ => self.next_program(None),
+        }
+    }
+
+    /// The rundown fell behind `now`: nothing advances it while the channel
+    /// is stopped, so its front item or next programme lie in the past.
+    pub fn is_stale(&self, now: WallTime) -> bool {
+        self.rundown.items.first().is_some_and(|f| f.end() <= now) || self.next_program_idle(now).is_some_and(|p| p.start < now)
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +310,23 @@ mod tests {
         let news = aired.iter().find(|(m, _)| m == "news").expect("news aired");
         // two 25-min items (+5 s each), the 10-min gap absorbs the delay
         assert!((news.1 - at(7, 0)).num_seconds().abs() <= 6, "news at {}", news.1);
+    }
+
+    #[test]
+    fn stopped_rundown_goes_stale_and_replans_to_a_future_programme() {
+        let d = data();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        // just planned: the front item is "current", the next programme is ahead
+        assert!(!s.is_stale(at(6, 1)));
+        assert!(s.next_program_idle(at(6, 1)).is_some_and(|p| p.start > at(6, 1)));
+        // stopped for an hour: nothing advanced the rundown
+        let later = at(7, 20);
+        assert!(s.is_stale(later));
+        s.replan_hard(&d, later);
+        assert!(!s.is_stale(later));
+        let next = s.next_program_idle(later).expect("next programme");
+        assert!(next.start >= later, "next programme at {} is in the past", next.start);
     }
 
     #[test]

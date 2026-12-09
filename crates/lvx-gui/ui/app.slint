@@ -218,9 +218,15 @@ export component AppWindow inherits Window {
                 }
                 pages := ScrollView {
                     horizontal-stretch: 1;
-                Rectangle {
-                    width: max(pages.visible-width, 560px);
-                    height: max(pages.visible-height, 480px);
+                    viewport-width: page-area.width;
+                    viewport-height: page-area.height;
+                // never narrower than the open screen needs: a fixed floor let
+                // wider screens overflow past both edges with nothing to scroll
+                page-area := Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: max(pages.visible-width, 560px, self.min-width);
+                    height: max(pages.visible-height, 480px, self.min-height);
                     background: Theme.color.surface;
                     if App.section == "gallery": Gallery {
                         page: root.gallery-page;

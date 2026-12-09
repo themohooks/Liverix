@@ -63,8 +63,16 @@ component HealthCard inherits Card {
 
 export component HomeScreen inherits Page {
     sv := ScrollView {
-        VerticalLayout {
-            width: sv.visible-width;
+        viewport-width: content.width;
+        viewport-height: content.height;
+        // pinned to the corner and sized by what the cards need: a sized
+        // element without x/y is centred, so content wider than the window
+        // was cut on both sides with nothing to scroll to
+        content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: max(sv.visible-width, self.min-width);
+            height: max(sv.visible-height, self.preferred-height);
             padding: App.narrow ? Theme.sp4 : Theme.sp6;
             spacing: Theme.sp4;
             alignment: start;

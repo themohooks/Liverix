@@ -49,6 +49,21 @@ fn yes() -> bool {
     true
 }
 
+/// A playlist id is also its file name (`playlists/<id>.json`): latin
+/// letters, digits, `-` and `_` only, so it can never leave that folder.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// [`valid_id`] as an error naming the id.
+pub fn check_id(id: &str) -> crate::Result<()> {
+    if valid_id(id) {
+        Ok(())
+    } else {
+        Err(crate::CoreError::Invalid(format!("playlist id '{id}': use latin letters, digits, '-' and '_'")))
+    }
+}
+
 impl Playlist {
     pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
@@ -146,6 +161,16 @@ impl Cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_are_plain_file_names() {
+        assert!(valid_id("main"));
+        assert!(valid_id("news-2_b"));
+        for bad in ["", "..", "../x", "..\\..\\test", "a/b", "a b", "c:x", "новости"] {
+            assert!(!valid_id(bad), "{bad}");
+            assert!(check_id(bad).is_err());
+        }
+    }
 
     #[test]
     fn sequential_and_loop() {

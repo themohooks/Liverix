@@ -152,6 +152,27 @@ async fn playlist_crud_and_plan_preview() {
 }
 
 #[tokio::test]
+async fn playlist_ids_cannot_leave_the_playlists_folder() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, _) =
+        call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"..\\..\\..\\..\\test","entries":[]}"#)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"../../escape","entries":[]}"#)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // `..%5C..%5Cescape` = `..\..\escape` in the path
+    let (st, _) = call(&app, "PUT", "/api/v1/channels/main/playlists/..%5C..%5Cescape", None, Some(r#"{"id":"x","entries":[]}"#)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, "POST", "/api/v1/channels/main/playlists/..%5Cescape/m3u", None, Some("#EXTM3U\n")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(!dir.path().join("escape.json").exists());
+    assert!(!dir.path().join("channels/escape.json").exists());
+    assert!(!dir.path().join("channels/main/escape.json").exists());
+    let (_, body) = call(&app, "GET", "/api/v1/channels/main/playlists", None, None).await;
+    assert!(!body.contains("escape"), "{body}");
+}
+
+#[tokio::test]
 async fn programme_guide() {
     let dir = project(vec![]);
     let app = app(&dir).await;

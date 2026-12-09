@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use lvx_core::config::{RecordConfig, RecordFormat};
 
 /// How often the directory is looked at for the status.
-const SCAN_EVERY: Duration = Duration::from_secs(5);
+const SCAN_EVERY: Duration = Duration::from_secs(2);
 /// How often old recordings are deleted.
 const CLEAN_EVERY: Duration = Duration::from_secs(600);
 
@@ -58,7 +58,9 @@ pub fn list(dir: &Path, prefix: &str) -> Vec<RecFile> {
         .flatten()
         .filter(|e| is_recording(&e.file_name().to_string_lossy(), prefix))
         .filter_map(|e| {
-            let m = e.metadata().ok()?;
+            // not DirEntry::metadata: on Windows it is the directory's cached
+            // size, which stays 0 for a file still being written
+            let m = std::fs::metadata(e.path()).ok()?;
             m.is_file().then(|| RecFile { path: e.path(), bytes: m.len(), modified: m.modified().unwrap_or(SystemTime::UNIX_EPOCH) })
         })
         .collect();

@@ -81,6 +81,8 @@ pub struct Runtime {
     program: program::ProgramLog,
     /// Next automatic programme guide export (`None` = now).
     epg_due: Option<Instant>,
+    /// Last replan of a stopped channel (see `idle_replan`).
+    idle_replan_at: Option<Instant>,
 }
 
 impl Runtime {
@@ -133,6 +135,7 @@ impl Runtime {
             encoder_config: None,
             program: Default::default(),
             epg_due: None,
+            idle_replan_at: None,
         }
     }
 

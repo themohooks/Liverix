@@ -81,6 +81,9 @@ pub fn run(ctx: &Ctx, cmd: PlaylistCmd) -> Result<()> {
             return Ok(());
         }
         PlaylistCmd::Create { id, name, no_loop, shuffle } => {
+            if !lvx_core::playlist::valid_id(&id) {
+                return Err(bail(Code::Invalid, format!("playlist id '{id}': use latin letters, digits, '-' and '_'")));
+            }
             if ch.playlist(&id).is_some() {
                 return Err(bail(Code::Invalid, format!("playlist '{id}' already exists")));
             }
@@ -134,6 +137,9 @@ pub fn run(ctx: &Ctx, cmd: PlaylistCmd) -> Result<()> {
             println!("cleared '{id}'");
         }
         PlaylistCmd::Import { id, file } => {
+            if ch.playlist(&id).is_none() && !lvx_core::playlist::valid_id(&id) {
+                return Err(bail(Code::Invalid, format!("playlist id '{id}': use latin letters, digits, '-' and '_'")));
+            }
             let text = std::fs::read_to_string(&file)?;
             let (pl, missing) = m3u::to_playlist(&id, &m3u::parse(&text), &ch.library);
             let n = pl.entries.len();

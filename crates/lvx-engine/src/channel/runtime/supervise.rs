@@ -12,6 +12,8 @@ use super::{Runtime, now};
 const WATCHDOG_GRACE_MS: i64 = 30_000;
 const SAVE_EVERY: Duration = Duration::from_secs(10);
 const HEALTHY_AFTER: Duration = Duration::from_secs(60);
+/// A stopped channel replans at most this often.
+const IDLE_REPLAN_EVERY: Duration = Duration::from_secs(5);
 
 impl Runtime {
     pub(super) async fn on_tick(&mut self) {
@@ -28,10 +30,28 @@ impl Runtime {
             if self.last_save.elapsed() >= SAVE_EVERY {
                 self.save_state();
             }
+        } else {
+            self.idle_replan();
         }
         self.update_graphics_state();
         self.publish_status();
         self.epg_tick();
+    }
+
+    /// Stopped channel: only start, commands and transitions replan, so the
+    /// rundown would stay where the broadcast stopped and the next programme
+    /// drift into the past. Plan again from now once it fell behind.
+    fn idle_replan(&mut self) {
+        if self.sched.manual || self.closing.is_some() || self.idle_replan_at.is_some_and(|t| t.elapsed() < IDLE_REPLAN_EVERY) {
+            return;
+        }
+        let t = now();
+        if !self.sched.is_stale(t) {
+            return;
+        }
+        let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+        self.sched.replan_hard(&data, t);
+        self.idle_replan_at = Some(Instant::now());
     }
 
     /// Rewrite the programme guide file when it is due (off the actor).

@@ -38,7 +38,12 @@ impl Runtime {
                 deviation_ms: if o.offset_ms == 0 { diff_ms(o.started, o.item.start) } else { 0 },
             }
         });
-        let next_program = self.sched.next_program(self.on_air.as_ref().map(|o| &o.item)).cloned();
+        let next_program = match &self.on_air {
+            Some(o) => self.sched.next_program(Some(&o.item)),
+            None if !self.running => self.sched.next_program_idle(t),
+            None => self.sched.next_program(None),
+        }
+        .cloned();
         let state = match (self.running, self.output.running(), &self.on_air) {
             (false, _, _) => RunState::Stopped,
             (true, false, _) => RunState::Reconnecting,

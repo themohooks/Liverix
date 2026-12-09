@@ -71,6 +71,7 @@ pub async fn create(State(s): State<AppState>, c: Caller, Path(id): Path<String>
     let out = p.clone();
     channel(&s, &id)?
         .modify(move |d| {
+            lvx_core::playlist::check_id(&p.id)?;
             if d.playlist(&p.id).is_some() {
                 return Err(CoreError::Invalid(format!("playlist '{}' exists", p.id)).into());
             }
@@ -93,6 +94,9 @@ pub async fn replace(
     let out = p.clone();
     channel(&s, &id)?
         .modify(move |d| {
+            if d.playlist(&pl).is_none() {
+                lvx_core::playlist::check_id(&pl)?;
+            }
             check_media(d, &p)?;
             match d.playlist_mut(&pl) {
                 Some(x) => *x = p,
@@ -214,6 +218,9 @@ pub async fn import_m3u(
     let entries = m3u::parse(&body);
     let (missing, count) = channel(&s, &id)?
         .modify(move |d| {
+            if d.playlist(&pl).is_none() {
+                lvx_core::playlist::check_id(&pl)?;
+            }
             let (p, missing) = m3u::to_playlist(&pl, &entries, &d.library);
             let n = p.entries.len();
             match d.playlist_mut(&pl) {

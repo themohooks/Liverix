@@ -49,8 +49,11 @@ pub fn encoder_args(j: &EncodeJob) -> Vec<String> {
     }
     // input 0: intermediate stream (already paced by the decoders)
     // items are normalised identically: never rebuild the filter graph on a
-    // stream change (that would reset the synchronisation filters)
-    args.extend(sv(&["-fflags", "+genpts+discardcorrupt", "-reinit_filter", "0", "-f", "mpegts", "-i", "pipe:0"]));
+    // stream change (that would reset the synchronisation filters).
+    // The format is known in advance, so probe a fraction of a second: the
+    // default 5 MB probe swallows ~10 s of a live stream before the first
+    // output (frozen picture at start, as-run inflated, recording late).
+    args.extend(sv(&["-fflags", "+genpts+discardcorrupt", "-reinit_filter", "0", "-probesize", "200000", "-analyzeduration", "200000", "-f", "mpegts", "-i", "pipe:0"]));
     // input 1: graphics
     if let Some(g) = &j.gfx {
         args.extend(sv(&[
@@ -384,7 +387,7 @@ mod tests {
         let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat::default());
         let outs = vec![OutputTarget { name: "yt".into(), url: "rtmp://x/live/key".into(), enabled: true, format: None }];
         let s = encoder_args(&job(&e, &v, &a, &outs)).join(" ");
-        assert!(s.contains("-fflags +genpts+discardcorrupt -reinit_filter 0 -f mpegts -i pipe:0"));
+        assert!(s.contains("-fflags +genpts+discardcorrupt -reinit_filter 0 -probesize 200000 -analyzeduration 200000 -f mpegts -i pipe:0"));
         assert!(!s.contains("-re "));
         assert!(s.contains("-i tcp://127.0.0.1:40000"));
         assert!(s.contains("overlay=x=0:y=0"));

@@ -133,6 +133,12 @@ impl ChannelData {
         let pl_dir = self.dir.join("playlists");
         fs::create_dir_all(&pl_dir).map_err(|e| CoreError::io(&pl_dir, e))?;
         for p in &self.playlists {
+            // The id is the file name: never write outside `playlists/`.
+            // (Older ids outside [`crate::playlist::valid_id`] still save as
+            // long as they are a plain file name.)
+            if !plain_file_stem(&p.id) {
+                return Err(CoreError::Invalid(format!("playlist id '{}' is not a valid file name", p.id)));
+            }
             files::write_json(&pl_dir.join(format!("{}.json", p.id)), p)?;
         }
         if let Ok(rd) = fs::read_dir(&pl_dir) {
@@ -146,6 +152,17 @@ impl ChannelData {
         }
         Ok(())
     }
+}
+
+/// `s` names one file inside a folder on every platform: no separators,
+/// drive letters, `.`/`..` or characters Windows forbids.
+fn plain_file_stem(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && !s.ends_with('.')
+        && !s.ends_with(' ')
+        && !s.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
 }
 
 #[derive(Debug, Clone)]

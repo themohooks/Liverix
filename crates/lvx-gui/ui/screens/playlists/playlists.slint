@@ -13,7 +13,11 @@ export component PlaylistsScreen inherits Page {
     // The sheet sits on top at the right edge instead of sharing a layout:
     // content that cannot shrink any further goes under the sheet rather
     // than pushing it out of the window.
-    HorizontalLayout {
+    // The panels are placed by hand, so pass their minimum up for the page
+    // to scroll instead of cutting them off.
+    min-width: panels.min-width;
+    min-height: panels.min-height;
+    panels := HorizontalLayout {
         x: 0;
         y: 0;
         width: root.width - sheet.width;
