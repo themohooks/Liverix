@@ -140,10 +140,13 @@ export component Select inherits VerticalLayout {
                 }
                 opacity: appeared ? 1 : 0;
                 y: appeared ? 0 : -6px;
-                // an explicit y drops the implicit size: give it back
+                // an explicit y drops the implicit size: give it back; it unfolds
+                // downwards from 70 %
                 width: parent.width;
-                height: parent.height;
+                height: appeared ? parent.height : parent.height * 0.7;
+                clip: true;
                 animate opacity, y { duration: Theme.motion-medium; easing: ease-out; }
+                animate height { duration: Theme.motion-medium; easing: ease-out-quart; }
                 background: Theme.color.surface-container;
                 border-radius: Theme.radius-xs;
                 drop-shadow-blur: 8px;

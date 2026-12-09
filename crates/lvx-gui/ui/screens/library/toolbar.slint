@@ -178,26 +178,15 @@ export component LibraryToolbar inherits VerticalLayout {
                                 { id: "select-shown", text: "Выбрать все показанные", icon: Icons.select-all, has-icon: true, enabled: true },
                                 { id: "invert", text: "Инвертировать выбор", icon: Icons.deselect, has-icon: true, enabled: true },
                                 { id: "open-playlist", text: "В открытый плейлист", icon: Icons.playlist-add, has-icon: true, enabled: true, divider: true },
-                                { id: "kind", text: "Сменить тип…", icon: Icons.tune, has-icon: true, enabled: true },
-                                { id: "category", text: "Сменить категорию…", icon: Icons.filter-list, has-icon: true, enabled: true },
+                                { id: "kind", text: "Сменить тип", icon: Icons.tune, has-icon: true, enabled: true, submenu: 1 },
+                                { id: "category", text: "Сменить категорию", icon: Icons.filter-list, has-icon: true, enabled: true, submenu: 2 },
                                 { id: "enable", text: "Включить", icon: Icons.visibility, has-icon: true, enabled: true, divider: true },
                                 { id: "disable", text: "Выключить", icon: Icons.visibility-off, has-icon: true, enabled: true },
                                 { id: "reset-trim", text: "Сбросить обрезку", icon: Icons.replay, has-icon: true, enabled: true, divider: true },
                                 { id: "reset-volume", text: "Сбросить громкость (0 дБ)", icon: Icons.music-note, has-icon: true, enabled: true },
                             ];
-                            activated(id) => {
-                                if id == "kind" {
-                                    kind-menu.open-at(more.width - kind-menu.menu-width, more.height);
-                                } else if id == "category" {
-                                    cat-menu.open-at(more.width - cat-menu.menu-width, more.height);
-                                } else {
-                                    Lib.bulk(id, 0);
-                                }
-                            }
-                        }
-                        kind-menu := Menu {
-                            menu-width: 220px;
-                            entries: [
+                            submenus: [
+                                { key: "kind", title: "Тип", entries: [
                                 { id: "0", text: "Передача", enabled: true },
                                 { id: "1", text: "Заставка", enabled: true },
                                 { id: "2", text: "Реклама", enabled: true },
@@ -205,16 +194,18 @@ export component LibraryToolbar inherits VerticalLayout {
                                 { id: "4", text: "Заполнение", enabled: true },
                                 { id: "5", text: "Изображение", enabled: true },
                                 { id: "6", text: "Поток", enabled: true },
+                            ] },
+                                { key: "category", title: "Категория", entries: Lib.bulk-categories },
                             ];
                             activated(id) => {
-                                Lib.bulk("kind", id.to-float());
+                                Lib.bulk(id, 0);
                             }
-                        }
-                        cat-menu := Menu {
-                            menu-width: 240px;
-                            entries: Lib.bulk-categories;
-                            activated(id) => {
-                                Lib.bulk-category(id);
+                            sub-activated(page, id) => {
+                                if page == "kind" {
+                                    Lib.bulk("kind", id.to-float());
+                                } else {
+                                    Lib.bulk-category(id);
+                                }
                             }
                         }
                     }
