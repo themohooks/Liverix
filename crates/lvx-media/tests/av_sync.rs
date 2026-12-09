@@ -73,7 +73,7 @@ fn encode(input: Vec<u8>, channels: u32) -> Vec<u8> {
     let video = VideoFormat { width: 160, height: 90, ..Default::default() };
     let audio = AudioFormat { channels, ..Default::default() };
     let encoder = EncoderConfig::default();
-    let outputs = [OutputTarget { name: "test".into(), url: "pipe:1".into(), enabled: true, format: Some("matroska".into()) }];
+    let outputs = [OutputTarget { format: Some("matroska".into()), ..OutputTarget::new("test", "pipe:1") }];
     let args = encoder_args(&EncodeJob {
         channel: "test",
         video: &video,
@@ -84,8 +84,9 @@ fn encode(input: Vec<u8>, channels: u32) -> Vec<u8> {
         record_feed: None,
         gfx: None,
         preview: None,
-        monitor: None,
+        listen: None,
         loglevel: "error",
+        monitor: None,
     });
     if let Some(dir) = std::env::var_os("LVX_AV_SYNC_ARTIFACTS") {
         let dir = std::path::PathBuf::from(dir);

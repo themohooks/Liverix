@@ -26,6 +26,7 @@ pub mod recordings;
 pub mod runtime;
 pub mod scheduler;
 pub mod status;
+pub mod subtitles;
 pub mod vars;
 
 use std::path::PathBuf;

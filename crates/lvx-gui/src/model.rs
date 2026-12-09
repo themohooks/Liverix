@@ -43,6 +43,19 @@ pub struct EncoderStatsView {
     pub lag_ms: u64,
     #[serde(default)]
     pub packet_telemetry: bool,
+    #[serde(default)]
+    pub signal: SignalView,
+}
+
+/// Analysis of the broadcast picture and sound.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct SignalView {
+    #[serde(default)]
+    pub monitored: bool,
+    #[serde(default)]
+    pub momentary_lufs: Option<f64>,
+    #[serde(default)]
+    pub short_lufs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -62,6 +75,9 @@ pub struct OutputView {
     /// Network outputs failing right now (the encoder keeps running).
     #[serde(default)]
     pub problems: Vec<String>,
+    /// Problems of the broadcast signal: `silence`, `black`, `freeze`.
+    #[serde(default)]
+    pub alarms: Vec<String>,
     /// Recording to files (while on and the encoder runs).
     #[serde(default)]
     pub recording: Option<RecordingView>,
@@ -142,6 +158,8 @@ impl LogLine {
                 v["folder"].as_str().unwrap_or(""),
                 v["media"].as_array().map_or(0, Vec::len)
             ),
+            "signal_problem" => format!("signal problem: {}", v["problem"].as_str().unwrap_or("")),
+            "signal_restored" => format!("signal restored: {} after {} s", v["problem"].as_str().unwrap_or(""), v["secs"]),
             other => other.replace('_', " "),
         };
         LogLine {

@@ -53,6 +53,28 @@ export component SourceEditDialog inherits Dialog {
         current-index <=> Src.e-format;
         container-color: Theme.color.surface-container-high;
     }
+    if root.output: HorizontalLayout {
+        spacing: Theme.sp3;
+        Select {
+            label: "Качество";
+            options: Src.e-heights;
+            current-index <=> Src.e-height;
+            container-color: Theme.color.surface-container-high;
+        }
+        TextField {
+            label: "Битрейт видео";
+            placeholder: "как у кодировщика";
+            mono: true;
+            text <=> Src.e-vbitrate;
+            container-color: Theme.color.surface-container-high;
+        }
+    }
+    if root.output && (Src.e-height > 0 || Src.e-vbitrate != ""): Label {
+        text: "Эта точка кодируется отдельно (своё разрешение и битрейт) — больше нагрузка на процессор или видеокарту.";
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+        wrap: word-wrap;
+    }
     if !root.output: TextField {
         label: "Длительность в эфире";
         placeholder: "01:00:00";

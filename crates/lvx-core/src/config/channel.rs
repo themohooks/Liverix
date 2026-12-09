@@ -77,6 +77,10 @@ pub struct AudioFormat {
     /// EBU R128 loudness normalisation per item (`loudnorm`).
     #[serde(default)]
     pub normalize: bool,
+    /// Audio language picked from files with several audio streams
+    /// (`ru`, `rus`) when the item does not name a stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_lang: Option<String>,
 }
 
 impl AudioFormat {
@@ -90,7 +94,7 @@ impl AudioFormat {
 
 impl Default for AudioFormat {
     fn default() -> Self {
-        AudioFormat { sample_rate: Self::sr(), channels: Self::ch(), volume_db: 0.0, normalize: false }
+        AudioFormat { sample_rate: Self::sr(), channels: Self::ch(), volume_db: 0.0, normalize: false, preferred_lang: None }
     }
 }
 
@@ -225,6 +229,75 @@ pub struct OutputTarget {
     /// Container format override (`flv`, `mpegts`, `hls`); guessed from url.
     #[serde(default)]
     pub format: Option<String>,
+    /// Own picture size / bitrate (encoded separately); `None` = the
+    /// channel's shared encoder settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<OutputProfile>,
+    /// HLS segment length and playlist size (format `hls` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hls: Option<HlsOptions>,
+}
+
+impl OutputTarget {
+    pub fn new(name: impl Into<String>, url: impl Into<String>) -> Self {
+        OutputTarget { name: name.into(), url: url.into(), enabled: true, format: None, profile: None, hls: None }
+    }
+}
+
+/// Quality of an output encoded apart from the shared encoder settings
+/// (codec, preset and rate control stay the channel's).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct OutputProfile {
+    /// Picture height; the width follows the channel's aspect. 0 = the
+    /// channel's size.
+    pub height: u32,
+    /// Video bitrate (`2500k`); empty = the encoder's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub video_bitrate: String,
+    /// Audio bitrate (`128k`); empty = the encoder's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audio_bitrate: String,
+}
+
+impl OutputProfile {
+    /// Picture size for a channel of `w`×`h` (even numbers).
+    pub fn size(&self, w: u32, h: u32) -> (u32, u32) {
+        if self.height == 0 || self.height >= h || h == 0 {
+            return (w, h);
+        }
+        let ph = self.height & !1;
+        let pw = ((w as u64 * ph as u64 / h as u64) as u32 + 1) & !1;
+        (pw.max(2), ph.max(2))
+    }
+
+    /// `720p · 2500k`.
+    pub fn label(&self) -> String {
+        let mut p = Vec::new();
+        if self.height > 0 {
+            p.push(format!("{}p", self.height));
+        }
+        if !self.video_bitrate.trim().is_empty() {
+            p.push(self.video_bitrate.trim().to_string());
+        }
+        p.join(" · ")
+    }
+}
+
+/// HLS segment length and playlist size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HlsOptions {
+    /// Segment length, seconds.
+    pub segment_secs: u32,
+    /// Segments kept in the playlist.
+    pub list_size: u32,
+}
+
+impl Default for HlsOptions {
+    fn default() -> Self {
+        HlsOptions { segment_secs: 4, list_size: 8 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -262,17 +335,30 @@ impl Default for PreviewConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FallbackConfig {
     /// Standby image used for slates and when nothing can play.
-    #[serde(default)]
     pub image: Option<String>,
     /// Backup media/stream played when the rundown is empty or failing.
-    #[serde(default)]
     pub media: Option<String>,
     /// Text drawn on the generated slate.
-    #[serde(default)]
     pub text: Option<String>,
+    /// Playlist (by id or name) aired when a stream and all its backup
+    /// addresses fail, before falling back to the slate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<String>,
+    /// A stream that sends nothing for this long is treated as failed.
+    pub stall_secs: u32,
+    /// How often to check whether the main address of a failed stream
+    /// is back, in seconds.
+    pub retry_primary_secs: u32,
+}
+
+impl Default for FallbackConfig {
+    fn default() -> Self {
+        Self { image: None, media: None, text: None, playlist: None, stall_secs: 10, retry_primary_secs: 60 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -335,13 +421,92 @@ pub struct LocalHlsConfig {
     pub enabled: bool,
     #[serde(default = "hls_port")]
     pub port: u16,
+    /// Extra qualities besides the full one: players pick by bandwidth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<OutputProfile>,
+    #[serde(default = "hls_segment")]
+    pub segment_secs: u32,
+    #[serde(default = "hls_list")]
+    pub list_size: u32,
 }
 fn hls_port() -> u16 {
     8788
 }
+fn hls_segment() -> u32 {
+    4
+}
+fn hls_list() -> u32 {
+    8
+}
 impl Default for LocalHlsConfig {
     fn default() -> Self {
-        Self { enabled: false, port: hls_port() }
+        Self { enabled: false, port: hls_port(), variants: vec![], segment_secs: hls_segment(), list_size: hls_list() }
+    }
+}
+
+/// Subtitles on air: burned into the picture and / or offered as a
+/// WebVTT track of the local HLS output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubtitleConfig {
+    /// Language picked automatically when an item has no choice of its
+    /// own (`ru`, `eng`); empty = subtitles only where chosen by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    /// Burn the subtitles into the picture of every output.
+    pub burn: bool,
+    /// Also offer them as a separate WebVTT track of the local HLS output.
+    pub webvtt: bool,
+    /// Font family for burned-in text (fonts of `fonts/` are used too).
+    pub font: String,
+    /// Font size in pixels of a 1080-line picture.
+    pub size: u32,
+    /// Text colour, `#RRGGBB`.
+    pub color: String,
+    /// Outline width in pixels.
+    pub outline: f32,
+    /// Dark box behind the text instead of an outline.
+    pub background: bool,
+    /// Distance from the bottom edge in pixels of a 1080-line picture.
+    pub margin_v: u32,
+}
+
+impl Default for SubtitleConfig {
+    fn default() -> Self {
+        SubtitleConfig {
+            lang: None,
+            burn: true,
+            webvtt: true,
+            font: "Arial".into(),
+            size: 48,
+            color: "#FFFFFF".into(),
+            outline: 2.0,
+            background: false,
+            margin_v: 60,
+        }
+    }
+}
+
+/// Watching the broadcast output: silence, black, frozen picture and
+/// loudness, measured on what the encoder sends out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorConfig {
+    pub enabled: bool,
+    /// Sound below this level (dBFS) counts as silence.
+    pub silence_db: f64,
+    /// Seconds of silence before the alarm.
+    pub silence_secs: f64,
+    /// Seconds of black picture before the alarm.
+    pub black_secs: f64,
+    /// Seconds of unchanging picture before the alarm (not for images and
+    /// the standby slate).
+    pub freeze_secs: f64,
+}
+
+impl Default for MonitorConfig {
+    fn default() -> Self {
+        MonitorConfig { enabled: true, silence_db: -50.0, silence_secs: 5.0, black_secs: 5.0, freeze_secs: 10.0 }
     }
 }
 
@@ -375,6 +540,10 @@ pub struct ChannelConfig {
     pub planning: PlanningConfig,
     #[serde(default)]
     pub graphics: GraphicsOutput,
+    #[serde(default)]
+    pub subtitles: SubtitleConfig,
+    #[serde(default)]
+    pub monitor: MonitorConfig,
     #[serde(default)]
     pub epg: EpgConfig,
     /// Folders whose new files are added to the library automatically.
@@ -510,6 +679,8 @@ impl ChannelConfig {
             graphics: GraphicsOutput::default(),
             epg: EpgConfig::default(),
             watch: vec![],
+            subtitles: SubtitleConfig::default(),
+            monitor: MonitorConfig::default(),
         }
     }
 }

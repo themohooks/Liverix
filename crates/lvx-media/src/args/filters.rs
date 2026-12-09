@@ -14,8 +14,25 @@ use super::{fps_str, secs};
 /// The result goes between `[in]` and `[out]` labels of a filter graph; the
 /// blurred-background mode splits the stream internally.
 pub fn video_chain(v: &VideoFormat, d: &MediaDisplay, fade_in_ms: i64, fade_out_ms: i64, dur_ms: i64) -> String {
+    video_chain_with(v, d, fade_in_ms, fade_out_ms, dur_ms, (None, None))
+}
+
+/// [`video_chain`] with extra filters: `extra.0` first of all, `extra.1`
+/// right after scaling to the channel size (burned-in subtitles).
+pub fn video_chain_with(
+    v: &VideoFormat,
+    d: &MediaDisplay,
+    fade_in_ms: i64,
+    fade_out_ms: i64,
+    dur_ms: i64,
+    extra: (Option<String>, Option<String>),
+) -> String {
     let (w, h) = (v.width, v.height);
-    let pre = source_filters(d).join(",");
+    let mut pre = source_filters(d);
+    if let Some(first) = extra.0 {
+        pre.insert(0, first);
+    }
+    let pre = pre.join(",");
     let pre = if pre.is_empty() { String::new() } else { format!("{pre},") };
     let mut f: Vec<String> = Vec::new();
     let scaled = match d.scale.unwrap_or(v.scale) {
@@ -44,6 +61,9 @@ pub fn video_chain(v: &VideoFormat, d: &MediaDisplay, fade_in_ms: i64, fade_out_
         )),
     };
     f.push("setsar=1".into());
+    if let Some(after) = extra.1 {
+        f.push(after);
+    }
     // identical colour metadata for every item (no filter reconfiguration
     // at item boundaries in the encoder)
     f.push("setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709".into());

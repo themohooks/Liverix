@@ -18,6 +18,8 @@ pub struct Source {
     pub height: u32,
     pub duration_ms: Ms,
     pub has_audio: bool,
+    /// Audio stream to keep (`0:a:N`).
+    pub audio_track: u32,
 }
 
 /// `[0:v:0]` → `[v]` graph. With `at = Some(t)` (a preview frame at source
@@ -110,7 +112,7 @@ pub fn render_args(input: &str, output: &str, e: &EditSpec, src: &Source) -> Vec
     a.extend(["-filter_complex".into(), video_graph(e, src, None), "-map".into(), "[v]".into()]);
     match audio_chain(e, src) {
         Some(af) => {
-            a.extend(sv(&["-map", "0:a:0"]));
+            a.extend(["-map".into(), format!("0:a:{}", src.audio_track)]);
             if !af.is_empty() {
                 a.extend(["-af".into(), af]);
             }
@@ -232,7 +234,7 @@ mod tests {
     use lvx_core::media::display::Crop;
 
     fn src() -> Source {
-        Source { width: 1920, height: 1080, duration_ms: 60_000, has_audio: true }
+        Source { width: 1920, height: 1080, duration_ms: 60_000, has_audio: true, audio_track: 0 }
     }
 
     fn region(mode: RegionMode) -> Region {

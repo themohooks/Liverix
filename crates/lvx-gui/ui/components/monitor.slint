@@ -21,6 +21,9 @@ export component Monitor inherits Rectangle {
     in property <float> progress: -1;
     in property <float> aspect: 16 / 9;
     in property <string> placeholder: "Нет сигнала";
+    // analysis of the broadcast output: problems and loudness
+    in property <string> alarm;
+    in property <string> loudness;
     callback fullscreen();
 
     property <color> tally: role == MonitorRole.program ? (live ? Theme.status.live : Theme.color.outline) : Theme.status.preview;
@@ -91,6 +94,27 @@ export component Monitor inherits Rectangle {
                 type-style: Theme.title-small;
                 mono: true;
                 color: #ffffff;
+            }
+        }
+        if root.alarm != "": StatusChip {
+            x: 10px;
+            y: parent.height - self.height - 16px;
+            width: self.preferred-width;
+            text: root.alarm;
+            tone: StatusTone.error;
+            strong: true;
+        }
+        if root.loudness != "": Rectangle {
+            x: parent.width - self.width - 10px;
+            y: parent.height - self.height - 16px;
+            width: lufs.preferred-width + 12px;
+            height: 22px;
+            border-radius: Theme.radius-s;
+            background: #000000a0;
+            lufs := Label {
+                text: root.loudness;
+                mono: true;
+                color: #ffffffd0;
             }
         }
         if root.progress >= 0: Rectangle {

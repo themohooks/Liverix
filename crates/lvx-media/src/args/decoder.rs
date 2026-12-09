@@ -2,7 +2,8 @@
 
 use lvx_core::config::{AudioFormat, VideoFormat};
 
-use super::filters::{audio_chain, silence_src, video_chain};
+use super::filters::{audio_chain, silence_src, video_chain_with};
+use super::subs::{BurnSubs, burn_filters};
 use super::{base_args, fps_str, frame_align_ms, intermediate_codec_args, secs, sv};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,11 +27,15 @@ pub struct DecodeJob {
     /// How long to play (planned duration minus already played part).
     pub duration_ms: i64,
     pub has_audio: bool,
+    /// Audio stream of the input (`0:a:N`).
+    pub audio_track: u32,
     pub volume_db: f32,
     pub fade_in_ms: i64,
     pub fade_out_ms: i64,
     /// Scaling override, crop and picture filters of the item.
     pub display: lvx_core::media::MediaDisplay,
+    /// Subtitles burned into the picture.
+    pub subtitles: Option<BurnSubs>,
 }
 
 /// Build decoder arguments (without the program name).
@@ -60,9 +65,16 @@ pub fn decoder_args(job: &DecodeJob, v: &VideoFormat, a: &AudioFormat, loglevel:
         args.extend(sv(&["-f", "lavfi", "-i", &silence_src(a)]));
     }
     let dur = if job.duration_ms > 0 { frame_align_ms(job.duration_ms, v.fps) } else { 0 };
-    let vf = video_chain(v, &job.display, job.fade_in_ms, job.fade_out_ms, dur);
+    let extra = match (&job.subtitles, job.kind) {
+        (Some(b), InputKind::File) => {
+            let (first, after) = burn_filters(b, job.seek_ms);
+            (first, Some(after))
+        }
+        _ => (None, None),
+    };
+    let vf = video_chain_with(v, &job.display, job.fade_in_ms, job.fade_out_ms, dur, extra);
     let af = audio_chain(a, job.volume_db, job.fade_in_ms, job.fade_out_ms, dur);
-    let a_in = if audio_from_input { "0:a:0" } else { "1:a:0" };
+    let a_in = if audio_from_input { format!("0:a:{}", job.audio_track) } else { "1:a:0".into() };
     let fc = format!("[0:v:0]{vf}[v];[{a_in}]{af}[a]");
     args.extend(sv(&["-filter_complex", &fc, "-map", "[v]", "-map", "[a]"]));
     if dur > 0 {
@@ -83,10 +95,12 @@ mod tests {
             seek_ms: 1500,
             duration_ms: 60_000,
             has_audio,
+            audio_track: 0,
             volume_db: 0.0,
             fade_in_ms: 0,
             fade_out_ms: 0,
             display: Default::default(),
+            subtitles: None,
         }
     }
 
@@ -103,6 +117,25 @@ mod tests {
         assert!(!s.contains("anullsrc"));
         assert!(s.contains("-t 60.000"));
         assert!(s.ends_with("-f mpegts -muxdelay 0 -muxpreload 0 pipe:1"));
+    }
+
+    #[test]
+    fn chosen_audio_stream() {
+        let mut j = job(InputKind::File, true);
+        j.audio_track = 2;
+        let s = joined(&j);
+        assert!(s.contains("[0:a:2]aresample=48000"), "{s}");
+    }
+
+    #[test]
+    fn burned_subtitles_follow_media_time() {
+        let mut j = job(InputKind::File, true);
+        j.subtitles = Some(BurnSubs { file: "media/a.srt".into(), stream: None, style: None, fonts_dir: None });
+        let s = joined(&j);
+        assert!(s.contains("[0:v:0]setpts=PTS+1.500/TB,scale="), "{s}");
+        assert!(s.contains("setsar=1,subtitles=filename=media/a.srt,setpts=PTS-STARTPTS,setparams="), "{s}");
+        j.kind = InputKind::Stream;
+        assert!(!joined(&j).contains("subtitles"));
     }
 
     #[test]

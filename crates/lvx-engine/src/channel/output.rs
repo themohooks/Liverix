@@ -97,7 +97,7 @@ impl Output {
         data: &ChannelData,
         root: &Path,
         gfx: Option<(u16, Arc<AtomicU64>, u16)>,
-        monitor: Option<u16>,
+        listen: Option<u16>,
     ) -> Result<(), String> {
         let gfx_port = gfx.as_ref().map(|g| g.0);
         let cfg = &data.config;
@@ -138,17 +138,33 @@ impl Output {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
                 let path = entry.path();
-                if entry.file_type().is_ok_and(|t| t.is_file()) && path.extension().is_some_and(|e| e == "ts" || e == "m3u8" || e == "tmp")
+                if entry.file_type().is_ok_and(|t| t.is_file())
+                    && path.extension().is_some_and(|e| e == "ts" || e == "m3u8" || e == "tmp" || e == "vtt")
                 {
                     let _ = std::fs::remove_file(path);
                 }
             }
-            outputs.push(lvx_core::config::OutputTarget {
-                name: "Локальная сеть (HLS)".into(),
-                url: dir.join("index.m3u8").to_string_lossy().into_owned(),
-                enabled: true,
-                format: Some("hls".into()),
-            });
+            // players open the master playlist; FFmpeg writes the media one
+            let subs = super::subtitles::master_subs(data);
+            super::subtitles::write_master(&dir, &super::subtitles::local_variants(data), subs.as_ref().map(|(l, d)| (l.as_str(), *d)))
+                .map_err(|e| e.to_string())?;
+            let hls = lvx_core::config::HlsOptions { segment_secs: cfg.local_hls.segment_secs, list_size: cfg.local_hls.list_size };
+            for (i, v) in super::subtitles::local_variants(data).into_iter().enumerate() {
+                outputs.push(lvx_core::config::OutputTarget {
+                    format: Some("hls".into()),
+                    hls: Some(hls.clone()),
+                    // the first quality is the shared encoder's
+                    profile: if i == 0 { None } else { cfg.local_hls.variants.get(i - 1).cloned() },
+                    ..lvx_core::config::OutputTarget::new(
+                        if i == 0 {
+                            "Локальная сеть (HLS)".to_string()
+                        } else {
+                            format!("Локальная сеть (HLS {}p)", v.height)
+                        },
+                        dir.join(&v.playlist).to_string_lossy().into_owned(),
+                    )
+                });
+            }
         }
         self.targets = outputs.iter().filter(|o| o.enabled).map(|o| o.name.clone()).collect();
         self.network =
@@ -161,11 +177,12 @@ impl Output {
             video_codec: &codec,
             outputs: &outputs,
             record_feed,
-            monitor,
+            listen,
             // overlay at the video rate: anything slower makes motion stutter
             gfx: gfx_port.map(|port| GfxInput { port, fps: cfg.video.fps, audio_port: gfx.as_ref().unwrap().2 }),
             preview: cfg.preview.enabled.then_some(PreviewOut { width: cfg.preview.width, fps: cfg.preview.effective_fps(cfg.video.fps) }),
             loglevel: &ff.loglevel,
+            monitor: cfg.monitor.enabled.then_some(&cfg.monitor),
         };
         let args = encoder_args(&job);
         tracing::info!(channel = %cfg.id, "starting encoder: {} {}", ff.ffmpeg, lvx_media::redact::urls(&args.join(" ")));
@@ -320,6 +337,7 @@ impl Output {
                 r.error = self.recorder.error();
                 r
             }),
+            alarms: vec![],
         }
     }
 

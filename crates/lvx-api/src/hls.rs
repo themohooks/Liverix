@@ -16,7 +16,8 @@ pub fn directory(h: &lvx_engine::ChannelHandle) -> std::path::PathBuf {
 
 async fn file(State(root): State<std::path::PathBuf>, Path(name): Path<String>) -> Result<Response, StatusCode> {
     // Only encoder-owned HLS files, never arbitrary channel media or config.
-    if name.contains(['/', '\\']) || name.starts_with('.') || !(name.ends_with(".m3u8") || name.ends_with(".ts")) {
+    if name.contains(['/', '\\']) || name.starts_with('.') || !(name.ends_with(".m3u8") || name.ends_with(".ts") || name.ends_with(".vtt"))
+    {
         return Err(StatusCode::NOT_FOUND);
     }
     let path = root.join(&name);
@@ -39,7 +40,16 @@ async fn file(State(root): State<std::path::PathBuf>, Path(name): Path<String>) 
         Ok(Some((data, file)))
     });
     Response::builder()
-        .header(header::CONTENT_TYPE, if name.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" })
+        .header(
+            header::CONTENT_TYPE,
+            if name.ends_with(".m3u8") {
+                "application/vnd.apple.mpegurl"
+            } else if name.ends_with(".vtt") {
+                "text/vtt; charset=utf-8"
+            } else {
+                "video/mp2t"
+            },
+        )
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(header::CONTENT_LENGTH, size)

@@ -1,7 +1,7 @@
 //! Encoder: reads the intermediate stream on stdin, overlays graphics,
 //! encodes and pushes to all outputs; writes an MJPEG preview to stdout.
 
-use lvx_core::config::{AudioFormat, EncoderConfig, OutputTarget, RateControl, VideoFormat};
+use lvx_core::config::{AudioFormat, EncoderConfig, MonitorConfig, OutputTarget, RateControl, VideoFormat};
 
 use super::filters::sync_resample;
 use super::outputs::{record_feed_slave, tee_slave};
@@ -36,15 +36,27 @@ pub struct EncodeJob<'a> {
     pub record_feed: Option<u16>,
     pub gfx: Option<GfxInput>,
     pub preview: Option<PreviewOut>,
-    /// Local port of the air monitor (`lvx_engine::channel::monitor`):
+    /// Local port of air listening (`lvx_engine::channel::monitor`):
     /// a copy of the final audio as raw PCM, s16le 48 kHz stereo.
-    pub monitor: Option<u16>,
+    pub listen: Option<u16>,
     pub loglevel: &'a str,
+    /// Analysis of the output (silence, black, frozen picture, loudness):
+    /// its filters report through the log, see [`monitor_loglevel`].
+    pub monitor: Option<&'a MonitorConfig>,
+}
+
+/// Log level with level tags, at least `info`: the analysis filters report
+/// at that level, and the tags keep their lines apart from real problems.
+pub fn monitor_loglevel(configured: &str) -> String {
+    let level = configured.rsplit('+').next().unwrap_or("warning").trim();
+    let level = if matches!(level, "verbose" | "debug" | "trace") { level } else { "info" };
+    format!("level+{level}")
 }
 
 pub fn encoder_args(j: &EncodeJob) -> Vec<String> {
     let v = j.video;
-    let mut args = base_args(j.loglevel);
+    let loglevel = if j.monitor.is_some() { monitor_loglevel(j.loglevel) } else { j.loglevel.to_string() };
+    let mut args = base_args(&loglevel);
     args.retain(|a| a != "-nostdin"); // stdin carries the stream
     args.extend(sv(&["-nostats", "-progress", "pipe:2", "-stats_period", "1"]));
     if j.video_codec.ends_with("_vaapi") {
@@ -104,23 +116,50 @@ pub fn encoder_args(j: &EncodeJob) -> Vec<String> {
     ]));
     args.extend(j.encoder.extra_args.iter().cloned());
     args.extend(sv(&["-flags", "+global_header", "-f", "tee", &tee_spec(j)]));
+    // outputs with a quality of their own: separate encodes of the same picture
+    for (k, o) in profiled(j).into_iter().enumerate() {
+        let p = o.profile.as_ref().expect("profiled output");
+        let mut e = j.encoder.clone();
+        if !p.video_bitrate.trim().is_empty() {
+            e.video_bitrate = p.video_bitrate.trim().to_string();
+            e.maxrate = None;
+            e.bufsize = None;
+        }
+        if !p.audio_bitrate.trim().is_empty() {
+            e.audio_bitrate = p.audio_bitrate.trim().to_string();
+        }
+        args.extend(sv(&["-map", &format!("[vo{k}]"), "-map", &format!("[ao{k}]")]));
+        args.extend(video_codec_args_for(j, &e));
+        args.extend(sv(&[
+            "-c:a",
+            &e.audio_codec,
+            "-b:a",
+            &e.audio_bitrate,
+            "-ar",
+            &j.audio.sample_rate.to_string(),
+            "-ac",
+            &j.audio.channels.to_string(),
+        ]));
+        args.extend(e.extra_args.iter().cloned());
+        args.extend(sv(&["-flags", "+global_header", "-f", "tee", &tee_slave(o)]));
+    }
     if let Some(p) = &j.preview {
         let _ = p;
         args.extend(sv(&["-map", "[pv]", "-an", "-c:v", "mjpeg", "-q:v", "6", "-f", "image2pipe", "pipe:1"]));
     }
-    if let Some(port) = j.monitor {
-        args.extend(monitor_args(port));
+    if let Some(port) = j.listen {
+        args.extend(listen_args(port));
     }
     args
 }
 
-/// The air monitor output: raw PCM to the engine on a local port, through
+/// The air listening output: raw PCM to the engine on a local port, through
 /// a queue of its own that drops data rather than wait and reconnects
 /// after a failure. Listening must never hold the broadcast up.
-fn monitor_args(port: u16) -> Vec<String> {
+fn listen_args(port: u16) -> Vec<String> {
     sv(&[
         "-map",
-        "[amon]",
+        "[alisten]",
         "-c:a",
         "pcm_s16le",
         "-f",
@@ -141,6 +180,11 @@ fn monitor_args(port: u16) -> Vec<String> {
     ])
 }
 
+/// Enabled outputs with a quality of their own.
+fn profiled<'a>(j: &EncodeJob<'a>) -> Vec<&'a OutputTarget> {
+    j.outputs.iter().filter(|o| o.enabled && o.profile.is_some()).collect()
+}
+
 fn filter_graph(j: &EncodeJob) -> String {
     let mut parts: Vec<String> = Vec::new();
     // Keep the shared timeline repaired by the MPEG-TS demuxer at item
@@ -156,36 +200,81 @@ fn filter_graph(j: &EncodeJob) -> String {
         "[vmix]"
     };
     let hw_tail = if j.video_codec.ends_with("_vaapi") { ",format=nv12,hwupload" } else { "" };
-    match &j.preview {
-        Some(p) => {
-            parts.push(format!("{vbase}split=2[venc][vprev]"));
-            parts.push(format!("[venc]null{hw_tail}[vout]"));
+    let own = profiled(j);
+    let branches = 1 + own.len() + usize::from(j.preview.is_some()) + usize::from(j.monitor.is_some());
+    if branches == 1 {
+        parts.push(format!("{vbase}null{hw_tail}[vout]"));
+    } else {
+        let mut labels = String::from("[venc]");
+        for k in 0..own.len() {
+            labels.push_str(&format!("[vp{k}]"));
+        }
+        if j.preview.is_some() {
+            labels.push_str("[vprev]");
+        }
+        if j.monitor.is_some() {
+            labels.push_str("[vmon]");
+        }
+        parts.push(format!("{vbase}split={branches}{labels}"));
+        parts.push(format!("[venc]null{hw_tail}[vout]"));
+        for (k, o) in own.iter().enumerate() {
+            let (w, h) = o.profile.as_ref().map_or((j.video.width, j.video.height), |p| p.size(j.video.width, j.video.height));
+            parts.push(format!("[vp{k}]scale={w}:{h},setsar=1{hw_tail}[vo{k}]"));
+        }
+        if let Some(p) = &j.preview {
             parts.push(format!("[vprev]fps={},scale={}:-2[pv]", fps_str(p.fps), p.width));
         }
-        None => parts.push(format!("{vbase}null{hw_tail}[vout]")),
+        if let Some(m) = j.monitor {
+            // two small frames a second are plenty to see black and freezes
+            parts.push(format!(
+                "[vmon]fps=2,scale=160:-2,blackframe=amount=98:threshold=32,freezedetect=n=-60dB:d={},nullsink",
+                secs_arg(m.freeze_secs)
+            ));
+        }
     }
     let gain = if j.audio.volume_db.abs() > 0.01 { format!("volume={:.2}dB,", j.audio.volume_db) } else { String::new() };
     // Resample against timestamps BEFORE any sample-count timestamp reset.
     // Fill/trim gaps and gently compensate clock drift on long broadcasts.
-    // with the air monitor the final audio is split: one copy is encoded,
-    // the other leaves as PCM
-    let aout = if j.monitor.is_some() { "[afinal]" } else { "[aout]" };
+    let mut alabels: String = (0..own.len()).map(|k| format!("[ao{k}]")).collect();
+    if j.monitor.is_some() {
+        alabels.push_str("[amon]");
+    }
+    // air listening gets a PCM copy of the final audio
+    if j.listen.is_some() {
+        alabels.push_str("[alis0]");
+    }
+    let atail =
+        if alabels.is_empty() { "anull[aout]".to_string() } else { format!("asplit={}[aout]{alabels}", alabels.matches('[').count() + 1) };
+    if let Some(m) = j.monitor {
+        parts.push(format!(
+            "[amon]ebur128=framelog=info,silencedetect=n={:.1}dB:d={},anullsink",
+            m.silence_db.clamp(-120.0, 0.0),
+            secs_arg(m.silence_secs)
+        ));
+    }
     if j.gfx.is_some() {
         parts.push(format!("[0:a]{}[amain]", sync_resample(j.audio.sample_rate)));
         parts.push(format!("[2:a]aresample={}[agfx]", j.audio.sample_rate));
-        parts.push(format!("[amain][agfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{gain}anull{aout}"));
+        parts.push(format!("[amain][agfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{gain}{atail}"));
     } else {
-        parts.push(format!("[0:a]{},{gain}anull{aout}", sync_resample(j.audio.sample_rate)));
+        parts.push(format!("[0:a]{},{gain}{atail}", sync_resample(j.audio.sample_rate)));
     }
-    if j.monitor.is_some() {
-        parts.push(format!("{aout}asplit=2[aout][amon0]"));
-        parts.push("[amon0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[amon]".into());
+    if j.listen.is_some() {
+        parts.push("[alis0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[alisten]".into());
     }
     parts.join(";")
 }
 
+/// Duration option of a detection filter, at least half a second.
+fn secs_arg(s: f64) -> String {
+    format!("{:.1}", if s.is_finite() { s.clamp(0.5, 3600.0) } else { 5.0 })
+}
+
 fn video_codec_args(j: &EncodeJob) -> Vec<String> {
-    let e = j.encoder;
+    video_codec_args_for(j, j.encoder)
+}
+
+fn video_codec_args_for(j: &EncodeJob, e: &EncoderConfig) -> Vec<String> {
     let codec = j.video_codec;
     let x26 = codec.starts_with("libx26");
     let (nvenc, amf, qsv, vaapi) = (codec.contains("nvenc"), codec.contains("amf"), codec.contains("qsv"), codec.ends_with("_vaapi"));
@@ -300,7 +389,7 @@ fn double_rate(r: &str) -> String {
 }
 
 fn tee_spec(j: &EncodeJob) -> String {
-    let mut slaves: Vec<String> = j.outputs.iter().filter(|o| o.enabled).map(tee_slave).collect();
+    let mut slaves: Vec<String> = j.outputs.iter().filter(|o| o.enabled && o.profile.is_none()).map(tee_slave).collect();
     if let Some(port) = j.record_feed {
         slaves.push(record_feed_slave(port));
     }
@@ -407,8 +496,9 @@ mod tests {
             record_feed: None,
             gfx: Some(GfxInput { port: 40000, fps: 10.0, audio_port: 12346 }),
             preview: Some(PreviewOut { width: 480, fps: 5.0 }),
-            monitor: None,
+            listen: None,
             loglevel: "warning",
+            monitor: None,
         }
     }
 
@@ -426,7 +516,7 @@ mod tests {
     #[test]
     fn full_pipeline() {
         let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat::default());
-        let outs = vec![OutputTarget { name: "yt".into(), url: "rtmp://x/live/key".into(), enabled: true, format: None }];
+        let outs = vec![OutputTarget::new("yt", "rtmp://x/live/key")];
         let s = encoder_args(&job(&e, &v, &a, &outs)).join(" ");
         assert!(s.contains("-fflags +genpts+discardcorrupt -reinit_filter 0 -probesize 200000 -analyzeduration 200000 -f mpegts -i pipe:0"));
         assert!(!s.contains("-re "));
@@ -446,14 +536,14 @@ mod tests {
     fn air_monitor_gets_a_pcm_copy_of_the_final_audio() {
         let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat { volume_db: -3.0, ..Default::default() });
         let mut j = job(&e, &v, &a, &[]);
-        j.monitor = Some(41000);
+        j.listen = Some(41000);
         let s = encoder_args(&j).join(" ");
         // after the mix and the volume, split before encoding
-        assert!(s.contains("volume=-3.00dB,anull[afinal];[afinal]asplit=2[aout][amon0];[amon0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[amon]"), "{s}");
+        assert!(s.contains("volume=-3.00dB,asplit=2[aout][alis0];[alis0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[alisten]"), "{s}");
         assert!(s.contains("-map [vout] -map [aout]"));
-        assert!(s.ends_with("-map [amon] -c:a pcm_s16le -f fifo -fifo_format s16le -attempt_recovery 1 -recover_any_error 1 -recovery_wait_time 1 -drop_pkts_on_overflow 1 -queue_size 200 tcp://127.0.0.1:41000"));
-        j.monitor = None;
-        assert!(!encoder_args(&j).join(" ").contains("amon"));
+        assert!(s.ends_with("-map [alisten] -c:a pcm_s16le -f fifo -fifo_format s16le -attempt_recovery 1 -recover_any_error 1 -recovery_wait_time 1 -drop_pkts_on_overflow 1 -queue_size 200 tcp://127.0.0.1:41000"));
+        j.listen = None;
+        assert!(!encoder_args(&j).join(" ").contains("alis"));
     }
 
     #[test]
@@ -470,6 +560,82 @@ mod tests {
         assert!(s.contains("[0:a]aresample=48000:async=1000:first_pts=0"));
         assert!(s.contains("-f tee [f=null]-"));
         assert_eq!(double_rate("2.5M"), "5M");
+    }
+
+    #[test]
+    fn output_with_own_quality() {
+        use lvx_core::config::OutputProfile;
+        let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat::default());
+        let low = OutputProfile { height: 720, video_bitrate: "1500k".into(), audio_bitrate: "96k".into() };
+        let outs = vec![
+            OutputTarget::new("yt", "rtmp://x/live/key"),
+            OutputTarget { profile: Some(low), ..OutputTarget::new("vk", "rtmp://y/live/key") },
+        ];
+        let s = encoder_args(&job(&e, &v, &a, &outs)).join(" ");
+        assert!(s.contains("[vmix]split=3[venc][vp0][vprev]"), "{s}");
+        assert!(s.contains("[vp0]scale=1280:720,setsar=1[vo0]"), "{s}");
+        assert!(s.contains("anull,asplit=2[aout][ao0]") || s.contains("asplit=2[aout][ao0]"), "{s}");
+        // the shared encode goes to the other outputs only
+        let main = s.split("-map [vo0]").next().unwrap();
+        assert!(main.contains("]rtmp://x/live/key") && !main.contains("rtmp://y"));
+        let own = s.split("-map [vo0]").nth(1).unwrap();
+        assert!(own.starts_with(" -map [ao0] -c:v libx264"), "{own}");
+        assert!(own.contains("-b:v 1500k -maxrate 1500k -bufsize 3000k"), "{own}");
+        assert!(own.contains("-c:a aac -b:a 96k"), "{own}");
+        assert!(own.contains("-f tee [f=flv:onfail=ignore:use_fifo=1:") && own.contains("]rtmp://y/live/key"));
+        assert!(s.ends_with("-f image2pipe pipe:1"));
+    }
+
+    #[test]
+    fn output_analysis() {
+        let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat::default());
+        let m = MonitorConfig::default();
+        let mut j = job(&e, &v, &a, &[]);
+        j.monitor = Some(&m);
+        let args = encoder_args(&j);
+        assert_eq!(args[..4], ["-hide_banner", "-loglevel", "level+info", "-nostats"].map(String::from)[..], "{args:?}");
+        let s = args.join(" ");
+        assert!(s.contains("split=3[venc][vprev][vmon]"), "{s}");
+        assert!(s.contains("[vmon]fps=2,scale=160:-2,blackframe=amount=98:threshold=32,freezedetect=n=-60dB:d=10.0,nullsink"), "{s}");
+        assert!(s.contains("asplit=2[aout][amon]"), "{s}");
+        assert!(s.contains("[amon]ebur128=framelog=info,silencedetect=n=-50.0dB:d=5.0,anullsink"), "{s}");
+        assert_eq!(monitor_loglevel("repeat+debug"), "level+debug");
+        assert_eq!(monitor_loglevel("error"), "level+info");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires FFmpeg"]
+    async fn live_analysis_reports_silence_black_and_freeze() {
+        let e = EncoderConfig { video_codec: "mpeg2video".into(), audio_codec: "mp2".into(), ..Default::default() };
+        let v = VideoFormat { width: 160, height: 90, fps: 10.0, ..Default::default() };
+        let a = AudioFormat::default();
+        let m = MonitorConfig { silence_secs: 1.0, freeze_secs: 1.0, black_secs: 1.0, ..Default::default() };
+        let outs = [OutputTarget { format: Some("null".into()), ..OutputTarget::new("null", "-") }];
+        let mut j = job(&e, &v, &a, &outs);
+        j.video_codec = "mpeg2video";
+        j.gfx = None;
+        j.preview = None;
+        j.monitor = Some(&m);
+        let mut args = encoder_args(&j);
+        let first = args.iter().position(|s| s == "-fflags").unwrap();
+        let last = args.iter().position(|s| s == "pipe:0").unwrap() + 1;
+        args.splice(
+            first..last,
+            ["-t", "4", "-f", "lavfi", "-i", "color=black:size=160x90:rate=10[out0];anullsrc=r=48000:cl=stereo[out1]"].map(str::to_string),
+        );
+        let output = crate::process::command("ffmpeg").args(args).output().await.unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        let mut p = crate::progress::ProgressParser::default();
+        let signal_lines = log.lines().filter(|l| p.feed_signal(l)).count();
+        assert!(signal_lines > 10, "{log}");
+        let s = p.sample(std::time::Duration::from_secs(4), std::time::Duration::from_secs(1)).signal;
+        assert!(s.monitored, "{s:?}\n{log}");
+        assert!(s.short_lufs.is_some_and(|l| l < -70.0), "{s:?}");
+        // silence and the freeze end with the stream at EOF
+        for key in ["silence_start:", "freeze_start:", "pblack:"] {
+            assert!(log.contains(key), "{key}: {log}");
+        }
     }
 
     #[test]

@@ -783,6 +783,12 @@ mod tests {
 
     #[test]
     fn channel_switch_discards_old_frames_and_graphic_rows_update_live() {
+        // the whole window is built here: a debug build needs more than
+        // the 2 MB stack of a test thread
+        std::thread::Builder::new().stack_size(16 << 20).spawn(channel_switch).unwrap().join().unwrap();
+    }
+
+    fn channel_switch() {
         struct Headless;
         impl slint::platform::Platform for Headless {
             fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {

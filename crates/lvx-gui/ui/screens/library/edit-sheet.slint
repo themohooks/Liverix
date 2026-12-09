@@ -71,6 +71,44 @@ export component MediaEditSheet inherits SideSheet {
             }
         }
     }
+    if Lib.e-audio-options.length > 2: Select {
+        label: "Звуковая дорожка";
+        options: Lib.e-audio-options;
+        current-index <=> Lib.e-audio;
+        supporting: "«Автоматически» — по языку звука канала, иначе основная дорожка файла";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-subs-options.length > 2: Select {
+        label: "Субтитры";
+        options: Lib.e-subs-options;
+        current-index <=> Lib.e-subs;
+        supporting: "Файлы .srt / .vtt / .ass рядом с медиа и текстовые субтитры внутри файла";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-stream: TextField {
+        label: "Резервные адреса";
+        text <=> Lib.e-backups;
+        placeholder: "srt://… rtmp://…";
+        supporting: "Через пробел, по порядку. Если поток пропал, канал переходит на следующий адрес и возвращается к основному, когда тот снова доступен";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-audio-unknown: HorizontalLayout {
+        spacing: Theme.sp2;
+        alignment: start;
+        Label {
+            vertical-alignment: center;
+            text: "Дорожки файла ещё не определены";
+            color: Theme.color.on-surface-variant;
+        }
+        Button {
+            text: "Перепроверить";
+            variant: ButtonVariant.text;
+            enabled: !Lib.checking;
+            clicked => {
+                Lib.check-files();
+            }
+        }
+    }
     Select {
         label: "Папка";
         options: Lib.folder-options;

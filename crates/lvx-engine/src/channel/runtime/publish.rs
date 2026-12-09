@@ -65,7 +65,11 @@ impl Runtime {
             program: self.program_clock(),
             next_program,
             manual_queue: self.sched.queue.len(),
-            output: self.output.status(),
+            output: {
+                let mut o = self.output.status();
+                o.alarms = self.signal.active();
+                o
+            },
             graphics: self.gfx.lock().map(|g| super::super::gfx::evaluate(&g, t)).unwrap_or_default(),
             plan_warnings: self.sched.rundown.warnings.len(),
             last_error: self.last_error.clone(),

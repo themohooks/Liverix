@@ -129,6 +129,16 @@ fn open(c: &mut Ctx) {
     g.set_k_channels(CHANNELS.iter().position(|ch| *ch == a.channels).unwrap_or(1) as i32);
     g.set_k_volume(if a.volume_db == 0.0 { String::new() } else { num(a.volume_db as f64) }.into());
     g.set_k_normalize(a.normalize);
+    g.set_k_audio_lang(a.preferred_lang.clone().unwrap_or_default().into());
+    g.set_k_hls_variants(format_variants(&cfg.local_hls.variants).into());
+    let s = &cfg.subtitles;
+    g.set_k_subs_lang(s.lang.clone().unwrap_or_default().into());
+    g.set_k_subs_burn(s.burn);
+    g.set_k_subs_webvtt(s.webvtt);
+    g.set_k_subs_font(s.font.clone().into());
+    g.set_k_subs_size(s.size.to_string().into());
+    g.set_k_subs_color(s.color.clone().into());
+    g.set_k_subs_background(s.background);
     g.set_k_extra(e.extra_args.join(" ").into());
     g.set_k_error(SharedString::new());
     g.set_dialog("encoder".into());
@@ -218,6 +228,36 @@ fn apply(ui: &AppWindow, cfg: &mut ChannelConfig) -> Result<(), String> {
         return Err("Громкость: от −30 до +20 дБ".into());
     }
     a.normalize = g.get_k_normalize();
+    let lang = g.get_k_audio_lang().trim().to_string();
+    if !lang.is_empty() && (lang.len() > 8 || !lang.chars().all(|c| c.is_ascii_alphabetic())) {
+        return Err("Язык звука: код языка латиницей, например ru или rus".into());
+    }
+    a.preferred_lang = (!lang.is_empty()).then_some(lang);
+    cfg.local_hls.variants = parse_variants(&g.get_k_hls_variants())?;
+    let s = &mut cfg.subtitles;
+    let lang = g.get_k_subs_lang().trim().to_string();
+    if !lang.is_empty() && (lang.len() > 8 || !lang.chars().all(|c| c.is_ascii_alphabetic())) {
+        return Err("Язык субтитров: код языка латиницей, например ru или rus".into());
+    }
+    s.lang = (!lang.is_empty()).then_some(lang);
+    s.burn = g.get_k_subs_burn();
+    s.webvtt = g.get_k_subs_webvtt();
+    let font = g.get_k_subs_font().trim().to_string();
+    if font.contains([',', ':', '\'', '"']) {
+        return Err("Шрифт: только название семейства, без запятых и кавычек".into());
+    }
+    s.font = if font.is_empty() { "Arial".into() } else { font };
+    s.size = match g.get_k_subs_size().trim() {
+        "" => 48,
+        t => t.parse().ok().filter(|n| (12..=200).contains(n)).ok_or("Размер субтитров: от 12 до 200 пикселей")?,
+    };
+    let color = g.get_k_subs_color().trim().to_string();
+    let hex = color.trim_start_matches('#');
+    if !color.is_empty() && !(color.starts_with('#') && hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
+        return Err("Цвет субтитров: в виде #RRGGBB".into());
+    }
+    s.color = if color.is_empty() { "#FFFFFF".into() } else { color.to_ascii_uppercase() };
+    s.background = g.get_k_subs_background();
     Ok(())
 }
 
@@ -250,9 +290,61 @@ fn save(c: &mut Ctx) {
     }
 }
 
+/// `720p 2500k, 480p 1000k` ↔ HLS qualities.
+fn format_variants(v: &[lvx_core::config::OutputProfile]) -> String {
+    v.iter()
+        .map(|p| {
+            let mut s = format!("{}p", p.height);
+            if !p.video_bitrate.is_empty() {
+                s.push(' ');
+                s.push_str(&p.video_bitrate);
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn parse_variants(text: &str) -> Result<Vec<lvx_core::config::OutputProfile>, String> {
+    let err = || "Качества HLS: например «720p 2500k, 480p 1000k»".to_string();
+    let mut out = Vec::new();
+    for part in text.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+        let mut words = part.split_whitespace();
+        let h = words.next().ok_or_else(err)?;
+        let height: u32 = h.trim_end_matches(['p', 'P']).parse().map_err(|_| err())?;
+        if !(144..=2160).contains(&height) {
+            return Err("Качества HLS: высота кадра от 144 до 2160".into());
+        }
+        let video_bitrate = match words.next() {
+            Some(b) => rate(b).ok_or_else(err)?,
+            None => String::new(),
+        };
+        if words.next().is_some() {
+            return Err(err());
+        }
+        out.push(lvx_core::config::OutputProfile { height, video_bitrate, audio_bitrate: String::new() });
+    }
+    if out.len() > 4 {
+        return Err("Качества HLS: не больше четырёх дополнительных".into());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{num, rate};
+    use super::{format_variants, num, parse_variants, rate};
+
+    #[test]
+    fn hls_variants() {
+        let v = parse_variants(" 720p 2500k; 480 1m ,").unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].height, v[0].video_bitrate.as_str()), (720, "2500k"));
+        assert_eq!((v[1].height, v[1].video_bitrate.as_str()), (480, "1M"));
+        assert_eq!(format_variants(&v), "720p 2500k, 480p 1M");
+        assert!(parse_variants("").unwrap().is_empty());
+        assert!(parse_variants("720p fast").is_err());
+        assert!(parse_variants("50p").is_err());
+    }
 
     #[test]
     fn rates_and_numbers() {

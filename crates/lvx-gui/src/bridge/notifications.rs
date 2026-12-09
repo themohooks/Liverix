@@ -194,6 +194,15 @@ pub fn event(c: &mut Ctx, v: &Value) {
                 Urgency::Info,
             );
         }
+        "signal_problem" => {
+            let problem = v["problem"].as_str().unwrap_or_default();
+            let (title, body) = match problem {
+                "silence" => ("тишина в эфире", "Звука нет уже несколько секунд."),
+                "black" => ("чёрный кадр", "В эфире чёрный экран."),
+                _ => ("стоп-кадр", "Изображение в эфире не меняется."),
+            };
+            send(c, Some(&ch), Topic::Errors, &format!("signal-{ch}-{problem}"), &format!("{name}: {title}"), body, Urgency::Warning);
+        }
         "message" if v["level"].as_str() == Some("critical") => {
             let text = v["text"].as_str().unwrap_or_default();
             send(c, Some(&ch), Topic::Errors, &format!("msg-{ch}-{text}"), &name, &crate::ru::server(text), Urgency::Critical);

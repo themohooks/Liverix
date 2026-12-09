@@ -20,7 +20,32 @@ pub struct EncoderStats {
     pub lag_ms: u64,
     /// Bitrate is sampled from main encoded A/V packets (not container overhead).
     pub packet_telemetry: bool,
+    /// Picture and sound of the broadcast, from the encoder's analysis.
+    pub signal: SignalLevels,
 }
+
+/// What the viewer gets, measured on the encoder's output picture and
+/// sound (silence, black, frozen picture, loudness).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SignalLevels {
+    /// The encoder runs the analysis and has reported at least once.
+    pub monitored: bool,
+    /// Loudness, LUFS (EBU R128): momentary (400 ms), short-term (3 s) and
+    /// integrated since the encoder started.
+    pub momentary_lufs: Option<f64>,
+    pub short_lufs: Option<f64>,
+    pub integrated_lufs: Option<f64>,
+    /// Sound quieter than the channel threshold for the set time.
+    pub silence: bool,
+    /// Picture unchanged for the set time.
+    pub frozen: bool,
+    /// Seconds of continuous black picture (0 = not black).
+    pub black_secs: f64,
+}
+
+/// Black frames arrive twice a second; a longer gap ends the black.
+const BLACK_GAP: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Incremental parser: feed lines, get a snapshot at each `progress=` line.
 #[derive(Debug, Default)]
@@ -32,6 +57,10 @@ pub struct ProgressParser {
     sampled_video: u64,
     input_index: Option<u64>,
     media_origin: Option<(std::time::Duration, i64)>,
+    /// A black frame was reported since the last sample.
+    black_seen: bool,
+    /// Since when (encoder time) / last black frame.
+    black: Option<(std::time::Duration, std::time::Duration)>,
 }
 
 impl ProgressParser {
@@ -82,6 +111,38 @@ impl ProgressParser {
         None
     }
 
+    /// A log line of the encoder's analysis filters (`silencedetect`,
+    /// `freezedetect`, `blackframe`, `ebur128`); false for anything else.
+    pub fn feed_signal(&mut self, line: &str) -> bool {
+        let s = &mut self.cur.signal;
+        let msg = line.rsplit_once("] ").map_or(line, |(_, m)| m).trim();
+        if msg.starts_with("silence_start:") {
+            s.silence = true;
+        } else if msg.starts_with("silence_end:") {
+            s.silence = false;
+        } else if msg.contains("freeze_start:") {
+            s.frozen = true;
+        } else if msg.contains("freeze_end:") {
+            s.frozen = false;
+        } else if msg.starts_with("frame:") && msg.contains(" pblack:") {
+            self.black_seen = true;
+        } else if msg.starts_with("t:") && msg.contains("TARGET:") {
+            let value = |key: &str| {
+                let rest = msg.split_once(key)?.1.trim_start();
+                let v: f64 = rest.split_whitespace().next()?.parse().ok()?;
+                // FFmpeg reports digital silence as -70…-200
+                Some(v.max(-99.0))
+            };
+            s.momentary_lufs = value("M:");
+            s.short_lufs = value("S:");
+            s.integrated_lufs = value("I:");
+        } else {
+            return false;
+        }
+        s.monitored = true;
+        true
+    }
+
     /// One-second live rates, including zero during a stalled encoder. Lifetime
     /// averages from -progress and bytes from the preview must not leak in.
     pub fn sample(&mut self, elapsed: std::time::Duration, period: std::time::Duration) -> EncoderStats {
@@ -94,6 +155,13 @@ impl ProgressParser {
         }
         self.sampled_bytes = self.packet_bytes;
         self.sampled_video = self.video_packets;
+        if std::mem::take(&mut self.black_seen) {
+            let since = self.black.map_or(elapsed, |(since, _)| since);
+            self.black = Some((since, elapsed));
+        } else if self.black.is_some_and(|(_, last)| elapsed.saturating_sub(last) > BLACK_GAP) {
+            self.black = None;
+        }
+        stats.signal.black_secs = self.black.map_or(0.0, |(since, _)| elapsed.saturating_sub(since).as_secs_f64());
         if self.cur.out_time_ms > 0 {
             let (origin, media) = *self.media_origin.get_or_insert((elapsed, self.cur.out_time_ms));
             let wall_ms = elapsed.saturating_sub(origin).as_millis() as i64;
@@ -166,6 +234,32 @@ mod tests {
         assert_eq!(stats.sync_drop_frames, 5);
         assert_eq!(stats.sync_dup_frames, 1);
         assert_eq!(stats.drop_frames, 0);
+    }
+
+    #[test]
+    fn signal_analysis() {
+        use std::time::Duration;
+        let mut p = ProgressParser::default();
+        assert!(!p.feed_signal("[out#0/null @ 0] video:62KiB audio:1125KiB"));
+        assert!(
+            p.feed_signal("[Parsed_ebur128_7 @ 0000] t: 0.69   TARGET:-23 LUFS    M:-21.5 S:-120.7     I: -23.0 LUFS       LRA:   0.0 LU")
+        );
+        assert!(p.feed_signal("[Parsed_silencedetect_8 @ 0000] silence_start: 0"));
+        assert!(p.feed_signal("[Parsed_freezedetect_4 @ 0000] lavfi.freezedetect.freeze_start: 0"));
+        assert!(p.feed_signal("[Parsed_blackframe_3 @ 0000] frame:0 pblack:100 pts:0 t:0.000000 type:I last_keyframe:0"));
+        let s = p.sample(Duration::from_secs(10), Duration::from_secs(1)).signal;
+        assert!(s.monitored && s.silence && s.frozen);
+        assert_eq!((s.momentary_lufs, s.short_lufs, s.integrated_lufs), (Some(-21.5), Some(-99.0), Some(-23.0)));
+        assert_eq!(s.black_secs, 0.0);
+        p.feed_signal("[Parsed_blackframe_3 @ 0000] frame:1 pblack:100 pts:1 t:0.5 type:I last_keyframe:1");
+        assert_eq!(p.sample(Duration::from_secs(11), Duration::from_secs(1)).signal.black_secs, 1.0);
+        // one quiet second is not the end of the black yet
+        assert_eq!(p.sample(Duration::from_millis(12_200), Duration::from_secs(1)).signal.black_secs, 2.2);
+        assert_eq!(p.sample(Duration::from_secs(13), Duration::from_secs(1)).signal.black_secs, 0.0);
+        p.feed_signal("[Parsed_silencedetect_8 @ 0000] silence_end: 6 | silence_duration: 6");
+        p.feed_signal("[Parsed_freezedetect_4 @ 0000] lavfi.freezedetect.freeze_end: 6");
+        let s = p.sample(Duration::from_secs(14), Duration::from_secs(1)).signal;
+        assert!(!s.silence && !s.frozen);
     }
 
     #[test]

@@ -404,11 +404,36 @@ pub fn status_changed(c: &mut Ctx) {
         outputs: o.targets.join(", ").into(),
         manual_queue: s.manual_queue as i32,
         force_schedule: s.force_schedule.clone().unwrap_or_default().into(),
+        signal_alarm: if o.running { signal_alarm(&o.alarms) } else { String::new() }.into(),
+        loudness: if o.running { loudness(&o.stats.signal) } else { String::new() }.into(),
     };
     g.set_status(info);
     g.set_online(c.model.online);
     g.set_channel_name(channel_name.into());
     super::tray_refresh(c);
+}
+
+/// Problems of the broadcast signal for the monitor, `Тишина · Чёрный кадр`.
+fn signal_alarm(alarms: &[String]) -> String {
+    alarms
+        .iter()
+        .map(|a| match a.as_str() {
+            "silence" => "Тишина",
+            "black" => "Чёрный кадр",
+            "freeze" => "Стоп-кадр",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Short-term loudness for the monitor (`−23 LUFS`); empty without analysis.
+fn loudness(s: &crate::model::SignalView) -> String {
+    match s.short_lufs.or(s.momentary_lufs) {
+        Some(v) if s.monitored && v <= -70.0 => "−∞ LUFS".into(),
+        Some(v) if s.monitored => format!("{} LUFS", format!("{v:.0}").replace('-', "−")),
+        _ => String::new(),
+    }
 }
 
 pub fn preview_changed(c: &mut Ctx, f: Frame) {
@@ -455,4 +480,19 @@ pub fn sign_out(c: &mut Ctx) {
     let _ = api.post("/auth/logout", &serde_json::json!({}));
     crate::connect::forget_url(&api.base);
     sign_in_again(c, "switch");
+}
+
+#[cfg(test)]
+mod signal_tests {
+    use crate::model::SignalView;
+
+    #[test]
+    fn monitor_texts() {
+        assert_eq!(super::signal_alarm(&["silence".into(), "black".into()]), "Тишина · Чёрный кадр");
+        assert_eq!(super::signal_alarm(&[]), "");
+        let s = |v: Option<f64>| SignalView { monitored: true, momentary_lufs: None, short_lufs: v };
+        assert_eq!(super::loudness(&s(Some(-23.4))), "−23 LUFS");
+        assert_eq!(super::loudness(&s(Some(-99.0))), "−∞ LUFS");
+        assert_eq!(super::loudness(&SignalView::default()), "");
+    }
 }

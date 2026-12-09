@@ -148,10 +148,57 @@ pub async fn probe_item(item: &mut MediaItem, root: &Path, ffprobe: &str) -> Res
         Ok(p) => {
             item.duration = Dur(p.duration_ms);
             item.probe = p.info;
+            attach_subtitles(item, root);
             Ok(())
         }
         Err(_) if item.is_url() => Ok(()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Subtitle files next to `media`: `film.srt`, `film.rus.srt`, `film.en.ass`
+/// (path, language from the name).
+pub fn sibling_subtitles(media: &Path) -> Vec<(PathBuf, String)> {
+    use lvx_core::media::subtitles::{SUBTITLE_EXT, lang_from_name};
+    let (Some(dir), Some(stem)) = (media.parent(), media.file_stem().and_then(|s| s.to_str())) else {
+        return vec![];
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut found: Vec<(PathBuf, String)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && SUBTITLE_EXT.contains(&ext(p).as_str()))
+        .filter_map(|p| {
+            let fstem = p.file_stem()?.to_str()?.to_string();
+            let same = fstem == stem || fstem.strip_prefix(stem).is_some_and(|r| r.starts_with('.'));
+            same.then(|| {
+                let lang = lang_from_name(stem, &fstem);
+                (p, lang)
+            })
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Refresh `item.subtitles`: files found next to the media are added,
+/// listed files that are gone are dropped (and an aired choice of one).
+pub fn attach_subtitles(item: &mut MediaItem, root: &Path) {
+    use lvx_core::media::{SubtitleFile, SubtitleSource};
+    if item.is_url() || item.is_scene() {
+        return;
+    }
+    item.subtitles.retain(|f| paths::resolve(root, &f.path).is_file());
+    for (p, lang) in sibling_subtitles(&paths::resolve(root, &item.path)) {
+        let stored = paths::to_stored(root, &p);
+        if !item.subtitles.iter().any(|f| f.path == stored) {
+            item.subtitles.push(SubtitleFile { path: stored, lang });
+        }
+    }
+    if let Some(SubtitleSource::File(p)) = &item.subtitle
+        && !item.subtitles.iter().any(|f| &f.path == p)
+    {
+        item.subtitle = None;
     }
 }
 
@@ -174,6 +221,7 @@ pub async fn reprobe_all(data: &mut ChannelData, root: &Path, ffprobe: &str) -> 
                 Ok(p) => {
                     m.duration = Dur(p.duration_ms);
                     m.probe = p.info;
+                    attach_subtitles(m, root);
                 }
                 Err(e) => {
                     m.probe.error = Some(e.to_string());

@@ -73,6 +73,10 @@ export global Src {
     in-out property <string> e-key;
     // 0 auto, 1 flv, 2 mpegts, 3 hls
     in-out property <int> e-format;
+    // own quality of an output: 0 = the encoder's picture size, then heights
+    in property <[string]> e-heights;
+    in-out property <int> e-height;
+    in-out property <string> e-vbitrate;
     in-out property <string> e-duration;
     in property <string> e-error;
     callback dialog-save();
@@ -112,6 +116,18 @@ export global Src {
     in-out property <int> k-channels;
     in-out property <string> k-volume;
     in-out property <bool> k-normalize;
+    // preferred audio language for files with several audio streams ("" = the file's default)
+    in-out property <string> k-audio-lang;
+    // extra qualities of the local HLS output: "720p 2500k, 480p 1000k"
+    in-out property <string> k-hls-variants;
+    // subtitles of the channel (sizes for a 1080-line picture)
+    in-out property <string> k-subs-lang;
+    in-out property <bool> k-subs-burn;
+    in-out property <bool> k-subs-webvtt;
+    in-out property <string> k-subs-font;
+    in-out property <string> k-subs-size;
+    in-out property <string> k-subs-color;
+    in-out property <bool> k-subs-background;
     in-out property <string> k-extra;
     // x264 / x265: tune applies
     in property <bool> k-has-tune;

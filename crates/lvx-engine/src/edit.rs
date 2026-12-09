@@ -47,9 +47,17 @@ pub fn check(item: &MediaItem, channel: &str, req: &Request) -> Result<(), Strin
     req.spec.validate(item.duration.ms())
 }
 
-pub fn source(item: &MediaItem) -> Source {
+/// What the render needs to know about `item`; `lang` is the channel's
+/// preferred audio language.
+pub fn source(item: &MediaItem, lang: Option<&str>) -> Source {
     let v = item.probe.video.clone().unwrap_or_default();
-    Source { width: v.width, height: v.height, duration_ms: item.duration.ms(), has_audio: item.probe.has_audio }
+    Source {
+        width: v.width,
+        height: v.height,
+        duration_ms: item.duration.ms(),
+        has_audio: item.probe.has_audio,
+        audio_track: item.audio_index(lang),
+    }
 }
 
 /// Job body.
@@ -61,7 +69,8 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
     let dir = h.read(|d| d.dir.join(MEDIA_DIR));
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let out = dir.join(format!("{}.mp4", uuid::Uuid::new_v4().simple()));
-    let src = source(&item);
+    let lang = h.read(|d| d.config.audio.preferred_lang.clone());
+    let src = source(&item, lang.as_deref());
     let (start, end) = req.spec.range(src.duration_ms);
     let input = paths::resolve_str(&root, &item.path);
     let args = render_args(&input, &out.to_string_lossy(), &req.spec, &src);
@@ -75,6 +84,8 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
     edited.path = stored.clone();
     edited.in_point = None;
     edited.out_point = None;
+    // the render keeps one audio stream
+    edited.audio_track = None;
     ctl.progress(0.98, "проверка файла");
     if let Err(e) = probe_item(&mut edited, &root, &ffprobe).await {
         remove_own_file(&root, &channel, &stored);
@@ -90,6 +101,7 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
             m.path = edited.path;
             m.duration = edited.duration;
             m.probe = edited.probe;
+            m.audio_track = None;
             m.in_point = None;
             m.out_point = None;
             Ok(())

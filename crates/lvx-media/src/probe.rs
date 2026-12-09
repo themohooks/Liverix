@@ -2,7 +2,9 @@
 
 use serde::Deserialize;
 
-use lvx_core::media::{ProbeInfo, VideoInfo};
+use std::collections::HashMap;
+
+use lvx_core::media::{AudioStreamInfo, ProbeInfo, SubtitleStreamInfo, VideoInfo};
 
 use crate::error::{MediaError, Result};
 use crate::process::command;
@@ -30,6 +32,24 @@ struct Stream {
     avg_frame_rate: Option<String>,
     r_frame_rate: Option<String>,
     duration: Option<String>,
+    channels: Option<u32>,
+    #[serde(default)]
+    tags: HashMap<String, String>,
+    #[serde(default)]
+    disposition: HashMap<String, i64>,
+}
+
+impl Stream {
+    fn tag(&self, name: &str) -> String {
+        self.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()).unwrap_or_default()
+    }
+    fn flag(&self, name: &str) -> bool {
+        self.disposition.get(name).is_some_and(|v| *v != 0)
+    }
+    fn lang(&self) -> String {
+        let l = self.tag("language");
+        if l.eq_ignore_ascii_case("und") { String::new() } else { l }
+    }
 }
 
 #[derive(Deserialize)]
@@ -48,7 +68,32 @@ fn rate(s: &Option<String>) -> Option<f64> {
 /// Parse ffprobe `-of json -show_format -show_streams` output.
 pub fn parse_probe_json(json: &str) -> std::result::Result<ProbeResult, String> {
     let out: Out = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let video = out.streams.iter().find(|s| s.codec_type.as_deref() == Some("video"));
+    // cover art is a "video" stream too
+    let video = out.streams.iter().find(|s| s.codec_type.as_deref() == Some("video") && !s.flag("attached_pic"));
+    let video = video.or_else(|| out.streams.iter().find(|s| s.codec_type.as_deref() == Some("video")));
+    let of = |t: &'static str| out.streams.iter().filter(move |s| s.codec_type.as_deref() == Some(t));
+    let audio_streams: Vec<AudioStreamInfo> = of("audio")
+        .enumerate()
+        .map(|(i, s)| AudioStreamInfo {
+            index: i as u32,
+            lang: s.lang(),
+            title: s.tag("title"),
+            channels: s.channels.unwrap_or(0),
+            codec: s.codec_name.clone().unwrap_or_default(),
+            default: s.flag("default"),
+        })
+        .collect();
+    let subtitle_streams: Vec<SubtitleStreamInfo> = of("subtitle")
+        .enumerate()
+        .map(|(i, s)| SubtitleStreamInfo {
+            index: i as u32,
+            lang: s.lang(),
+            title: s.tag("title"),
+            codec: s.codec_name.clone().unwrap_or_default(),
+            default: s.flag("default"),
+            forced: s.flag("forced"),
+        })
+        .collect();
     let audio = out.streams.iter().find(|s| s.codec_type.as_deref() == Some("audio"));
     let secs = out
         .format
@@ -66,7 +111,9 @@ pub fn parse_probe_json(json: &str) -> std::result::Result<ProbeResult, String> 
         }),
         has_audio: audio.is_some(),
         audio_codec: audio.and_then(|a| a.codec_name.clone()).unwrap_or_default(),
-        format: out.format.and_then(|f| f.format_name).unwrap_or_default(),
+        format: out.format.as_ref().and_then(|f| f.format_name.clone()).unwrap_or_default(),
+        audio_streams,
+        subtitle_streams,
         error: None,
     };
     if info.video.is_none() && !info.has_audio {
@@ -105,6 +152,36 @@ mod tests {
         assert_eq!((v.width, v.height), (1920, 1080));
         assert!((v.fps - 29.97).abs() < 0.01);
         assert!(r.info.has_audio);
+    }
+
+    #[test]
+    fn lists_audio_and_subtitle_streams() {
+        let json = r#"{"streams":[
+            {"index":0,"codec_type":"video","codec_name":"h264","width":1280,"height":720,"avg_frame_rate":"25/1"},
+            {"index":1,"codec_type":"audio","codec_name":"aac","channels":2,"tags":{"language":"eng","title":"Original"},"disposition":{"default":1}},
+            {"index":2,"codec_type":"audio","codec_name":"ac3","channels":6,"tags":{"LANGUAGE":"rus"},"disposition":{"default":0}},
+            {"index":3,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"rus"},"disposition":{"default":0,"forced":1}},
+            {"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"und"}}],
+            "format":{"duration":"5","format_name":"matroska,webm"}}"#;
+        let r = parse_probe_json(json).unwrap();
+        let a = &r.info.audio_streams;
+        assert_eq!(a.len(), 2);
+        assert_eq!((a[0].index, a[0].lang.as_str(), a[0].title.as_str(), a[0].channels, a[0].default), (0, "eng", "Original", 2, true));
+        assert_eq!((a[1].index, a[1].lang.as_str(), a[1].codec.as_str(), a[1].channels, a[1].default), (1, "rus", "ac3", 6, false));
+        let s = &r.info.subtitle_streams;
+        assert_eq!(s.len(), 2);
+        assert!(s[0].forced && s[0].is_text());
+        assert_eq!(s[1].lang, "");
+        assert!(!s[1].is_text());
+    }
+
+    #[test]
+    fn single_audio_stream() {
+        let json = r#"{"streams":[{"codec_type":"audio","codec_name":"mp3","channels":2}],"format":{"duration":"3"}}"#;
+        let r = parse_probe_json(json).unwrap();
+        assert!(r.info.has_audio);
+        assert_eq!(r.info.audio_streams.len(), 1);
+        assert!(r.info.subtitle_streams.is_empty());
     }
 
     #[test]
