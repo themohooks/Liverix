@@ -425,7 +425,7 @@ pub fn add_results(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Pl>();
     let f = g.get_add_filter().to_lowercase();
-    let rows: Vec<MediaPick> = c
+    let mut rows: Vec<MediaPick> = c
         .model
         .library
         .iter()
@@ -442,8 +442,19 @@ pub fn add_results(c: &mut Ctx) {
             title: m.title.clone().into(),
             kind: kind_id(m.kind).into(),
             duration: hms(m.play_duration()).into(),
+            ..Default::default()
         })
         .collect();
+    super::thumbs::fill(
+        c,
+        &mut rows,
+        40,
+        |r| r.id.as_str(),
+        |r, img| {
+            r.thumb = img;
+            r.has_thumb = true;
+        },
+    );
     g.set_add_results(vec_model(rows));
 }
 

@@ -103,7 +103,7 @@ fn rows(c: &mut Ctx) {
         .filter(|m| !c.picker.scenes_only || m.is_scene())
         .filter(|m| kind.is_none_or(|k| m.kind == k))
         .filter(|m| q.is_empty() || m.title.to_lowercase().contains(&q) || m.id.to_lowercase().contains(&q));
-    let list: Vec<PickRow> = found
+    let mut list: Vec<PickRow> = found
         .by_ref()
         .take(LIMIT)
         .map(|m| PickRow {
@@ -113,9 +113,20 @@ fn rows(c: &mut Ctx) {
             duration: hms(m.play_duration()).into(),
             category: m.category.clone().unwrap_or_default().into(),
             checked: c.picker.chosen.contains(&m.id),
+            ..Default::default()
         })
         .collect();
     g.set_more(found.next().is_some());
+    super::thumbs::fill(
+        c,
+        &mut list,
+        40,
+        |r| r.id.as_str(),
+        |r, img| {
+            r.thumb = img;
+            r.has_thumb = true;
+        },
+    );
     g.set_rows(vec_model(list));
     g.set_chosen(c.picker.chosen.len() as i32);
 }

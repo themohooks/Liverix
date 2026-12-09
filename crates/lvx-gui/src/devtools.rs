@@ -510,9 +510,23 @@ fn demo_air(ui: &AppWindow) {
     a.set_schedule_index(0);
     a.set_ad_breaks(model(vec!["morning — Утренний".into()]));
     a.set_media_results(model(vec![
-        MediaPick { id: "news".into(), title: "Новости".into(), kind: "program".into(), duration: "00:28:30".into() },
-        MediaPick { id: "jingle-1".into(), title: "Заставка 1".into(), kind: "jingle".into(), duration: "00:00:05".into() },
-        MediaPick { id: "promo".into(), title: "Анонс: кино".into(), kind: "promo".into(), duration: "00:00:20".into() },
+        MediaPick {
+            id: "news".into(), title: "Новости".into(), kind: "program".into(), duration: "00:28:30".into(), ..Default::default()
+        },
+        MediaPick {
+            id: "jingle-1".into(),
+            title: "Заставка 1".into(),
+            kind: "jingle".into(),
+            duration: "00:00:05".into(),
+            ..Default::default()
+        },
+        MediaPick {
+            id: "promo".into(),
+            title: "Анонс: кино".into(),
+            kind: "promo".into(),
+            duration: "00:00:20".into(),
+            ..Default::default()
+        },
     ]));
     a.set_graphics(model(vec![
         GfxRow { id: "logo".into(), name: "Логотип".into(), kind: "изображение".into(), layer: "10".into(), on: true },

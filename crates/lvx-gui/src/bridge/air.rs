@@ -388,7 +388,7 @@ pub fn media_results(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let a = ui.global::<Air>();
     let f = a.get_media_filter().to_lowercase();
-    let rows: Vec<MediaPick> = c
+    let mut rows: Vec<MediaPick> = c
         .model
         .library
         .iter()
@@ -400,8 +400,19 @@ pub fn media_results(c: &mut Ctx) {
             title: m.title.clone().into(),
             kind: crate::fmt::kind_id(m.kind).into(),
             duration: hms(m.play_duration()).into(),
+            ..Default::default()
         })
         .collect();
+    super::thumbs::fill(
+        c,
+        &mut rows,
+        40,
+        |r| r.id.as_str(),
+        |r, img| {
+            r.thumb = img;
+            r.has_thumb = true;
+        },
+    );
     a.set_media_results(model(rows));
 }
 

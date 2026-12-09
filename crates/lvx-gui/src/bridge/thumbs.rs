@@ -66,3 +66,56 @@ pub fn arrived(c: &mut Ctx, id: String, frame: Option<Frame>) {
         .map(|f| Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.rgba, f.width, f.height)));
     c.thumbs.insert(id, img);
 }
+
+/// Rows of a media list: put in the cached thumbnails and ask for the
+/// missing ones of the first `fetch` rows.
+pub fn fill<T>(c: &mut Ctx, rows: &mut [T], fetch: usize, id: impl Fn(&T) -> &str, set: impl Fn(&mut T, Image)) {
+    let mut wanted = Vec::new();
+    for (i, r) in rows.iter_mut().enumerate() {
+        match c.thumbs.get(id(r)) {
+            Some(img) => set(r, img),
+            None if i < fetch => wanted.push(id(r).to_string()),
+            None => {}
+        }
+    }
+    for w in wanted {
+        request(c, &w);
+    }
+}
+
+/// A thumbnail arrived: patch the rows of `model` showing `media`.
+pub fn patch<T: Clone + 'static>(model: slint::ModelRc<T>, media: &str, img: &Image, id: impl Fn(&T) -> &str, set: impl Fn(&mut T, Image)) {
+    use slint::Model;
+    for i in 0..model.row_count() {
+        if let Some(mut r) = model.row_data(i)
+            && id(&r) == media
+        {
+            set(&mut r, img.clone());
+            model.set_row_data(i, r);
+        }
+    }
+}
+
+/// A thumbnail arrived: the library pickers (playlist "add", the air's
+/// search, the picker dialog) show it too.
+pub fn picks_arrived(c: &mut Ctx, media: &str) {
+    use crate::shell::{Air, Picker, Pl};
+    use slint::ComponentHandle;
+    let (Some(img), Some(ui)) = (c.thumbs.get(media), c.window()) else { return };
+    let set_pick = |r: &mut crate::shell::MediaPick, i: Image| {
+        r.thumb = i;
+        r.has_thumb = true;
+    };
+    patch(ui.global::<Pl>().get_add_results(), media, &img, |r| r.id.as_str(), set_pick);
+    patch(ui.global::<Air>().get_media_results(), media, &img, |r| r.id.as_str(), set_pick);
+    patch(
+        ui.global::<Picker>().get_rows(),
+        media,
+        &img,
+        |r| r.id.as_str(),
+        |r, i| {
+            r.thumb = i;
+            r.has_thumb = true;
+        },
+    );
+}

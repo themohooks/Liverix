@@ -56,6 +56,9 @@ export struct MediaPick {
     title: string,
     kind: string,
     duration: string,
+    // preview frame (filled when it arrives)
+    thumb: image,
+    has-thumb: bool,
 }
 
 export struct GfxRow {

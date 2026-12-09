@@ -1002,7 +1002,7 @@ fn media_picks(c: &Ctx, ids: &[String]) -> slint::ModelRc<MediaPick> {
         ids.iter()
             .map(|id| {
                 let (title, kind, duration) = picker::describe(c, id);
-                MediaPick { id: s(id.clone()), title: s(title), kind: s(kind), duration: s(duration) }
+                MediaPick { id: s(id.clone()), title: s(title), kind: s(kind), duration: s(duration), ..Default::default() }
             })
             .collect(),
     )

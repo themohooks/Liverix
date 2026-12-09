@@ -480,6 +480,7 @@ impl Ctx {
             }
             Msg::Thumb(id, f) => {
                 thumbs::arrived(self, id.clone(), f);
+                thumbs::picks_arrived(self, &id);
                 air::status_changed(self);
                 match self.section().as_str() {
                     "playlists" => playlists::rows_changed(self),

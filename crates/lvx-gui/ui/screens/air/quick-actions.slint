@@ -13,6 +13,7 @@ import { Button, ButtonVariant } from "../../components/button.slint";
 import { IconButton } from "../../components/icon-button.slint";
 import { ListRow } from "../../components/list-row.slint";
 import { KindTag, StatusChip, StatusTone } from "../../components/indicators.slint";
+import { Thumbnail } from "../../components/thumbnail.slint";
 import { App } from "../../state/app-state.slint";
 import { Air } from "../../state/air-state.slint";
 
@@ -33,14 +34,23 @@ component ClipTab inherits VerticalLayout {
             focusable: false;
             VerticalLayout {
                 alignment: center;
-                KindTag {
+                Thumbnail {
+                    height: 36px;
                     kind: m.kind;
-                    show-name: false;
+                    source: m.thumb;
+                    has-image: m.has-thumb;
                 }
             }
-            Label {
+            VerticalLayout {
                 horizontal-stretch: 1;
-                text: m.title;
+                alignment: center;
+                Label {
+                    text: m.title;
+                    overflow: elide;
+                }
+                KindTag {
+                    kind: m.kind;
+                }
             }
             Label {
                 text: m.duration;
