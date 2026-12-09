@@ -63,8 +63,8 @@ component HealthCard inherits Card {
 
 export component HomeScreen inherits Page {
     sv := ScrollView {
-        viewport-width: content.width;
-        viewport-height: content.height;
+        content-width: content.width;
+        content-height: content.height;
         // pinned to the corner and sized by what the cards need: a sized
         // element without x/y is centred, so content wider than the window
         // was cut on both sides with nothing to scroll to

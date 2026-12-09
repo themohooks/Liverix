@@ -218,8 +218,8 @@ export component AppWindow inherits Window {
                 }
                 pages := ScrollView {
                     horizontal-stretch: 1;
-                    viewport-width: page-area.width;
-                    viewport-height: page-area.height;
+                    content-width: page-area.width;
+                    content-height: page-area.height;
                 // never narrower than the open screen needs: a fixed floor let
                 // wider screens overflow past both edges with nothing to scroll
                 page-area := Rectangle {
