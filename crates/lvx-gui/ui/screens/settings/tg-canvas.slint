@@ -1,0 +1,164 @@
+// The Telegram picture as a canvas: the server's rendering with a frame
+// over every layer. Click a layer to select it, drag it to move, drag the
+// corner of the selected one to resize. While dragging only the frame
+// moves; the picture is drawn again on release.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Label } from "../../components/label.slint";
+import { Tg, TgLayerRow } from "../../state/telegram-state.slint";
+
+component LayerBox inherits Rectangle {
+    in property <TgLayerRow> layer;
+    in property <int> index;
+    in property <float> scale;
+    in property <bool> current;
+    in property <length> canvas-width;
+    in property <length> canvas-height;
+
+    // drag in progress (screen pixels)
+    property <length> dx;
+    property <length> dy;
+    property <length> dw;
+    property <length> dh;
+
+    x: root.layer.x * root.scale * 1px + root.dx;
+    y: root.layer.y * root.scale * 1px + root.dy;
+    width: max(6px, root.layer.w * root.scale * 1px + root.dw);
+    height: max(6px, root.layer.h * root.scale * 1px + root.dh);
+    border-width: root.current ? 1.5px : (drag.has-hover ? 1px : 0px);
+    border-color: root.current ? Theme.color.primary : #ffffffa0;
+    background: drag.pressed ? Theme.color.primary.with-alpha(0.08) : transparent;
+
+    drag := TouchArea {
+        mouse-cursor: root.current ? MouseCursor.move : MouseCursor.pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Tg.layer-select(root.index);
+            }
+            if e.kind == PointerEventKind.up && (root.dx != 0 || root.dy != 0) {
+                Tg.layer-drag(root.index, root.dx / 1px / root.scale, root.dy / 1px / root.scale);
+                root.dx = 0;
+                root.dy = 0;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.dx = self.mouse-x - self.pressed-x;
+                root.dy = self.mouse-y - self.pressed-y;
+            }
+        }
+    }
+
+    // a dashed look for the selected layer: corner marks
+    for c in root.current ? [0, 1, 2, 3] : []: Rectangle {
+        x: mod(c, 2) == 0 ? -3px : parent.width - 3px;
+        y: c < 2 ? -3px : parent.height - 3px;
+        width: 6px;
+        height: 6px;
+        background: Theme.color.surface;
+        border-width: 1px;
+        border-color: Theme.color.primary;
+    }
+
+    // resize handle
+    if root.current: Rectangle {
+        x: parent.width - 7px;
+        y: parent.height - 7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.color.primary;
+        border-width: 2px;
+        border-color: Theme.color.surface;
+        TouchArea {
+            mouse-cursor: nwse-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up && (root.dw != 0 || root.dh != 0) {
+                    Tg.layer-resize(root.index, root.dw / 1px / root.scale, root.dh / 1px / root.scale);
+                    root.dw = 0;
+                    root.dh = 0;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.dw = self.mouse-x - self.pressed-x;
+                    root.dh = self.mouse-y - self.pressed-y;
+                }
+            }
+        }
+    }
+
+    if (drag.pressed && (root.dx != 0 || root.dy != 0)) || root.dw != 0 || root.dh != 0: Rectangle {
+        x: 0;
+        y: -22px;
+        width: pos.preferred-width + 10px;
+        height: 18px;
+        border-radius: 4px;
+        background: #000000c0;
+        pos := Label {
+            text: root.dw != 0 || root.dh != 0
+                ? round(root.layer.w + root.dw / 1px / root.scale) + " × " + round(root.layer.h + root.dh / 1px / root.scale)
+                : round(root.layer.x + root.dx / 1px / root.scale) + ", " + round(root.layer.y + root.dy / 1px / root.scale);
+            mono: true;
+            type-style: Theme.label-small;
+            color: white;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component TgCanvas inherits Rectangle {
+    // card size in pixels
+    property <float> card-w: max(16, Tg.c-w.to-float());
+    property <float> card-h: max(16, Tg.c-h.to-float());
+    // screen pixels per card pixel
+    property <float> scale: self.width / 1px / root.card-w;
+
+    height: self.width * root.card-h / root.card-w;
+    border-radius: Theme.radius-xs;
+    background: Theme.color.surface-container-highest;
+    clip: true;
+
+    // clicking the empty canvas drops the selection
+    TouchArea {
+        clicked => {
+            Tg.layer-select(-1);
+        }
+    }
+    if Tg.has-preview: Image {
+        width: parent.width;
+        height: parent.height;
+        source: Tg.preview;
+        image-fit: fill;
+    }
+    if !Tg.has-preview: Label {
+        text: Tg.previewing ? "Рисуем…" : "Нет предпросмотра";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.color.on-surface-variant;
+    }
+    // the top layer last, so it takes the click
+    for l[i] in Tg.layers: LayerBox {
+        layer: Tg.layers[Tg.layers.length - 1 - i];
+        index: Tg.layers.length - 1 - i;
+        visible: !self.layer.hidden;
+        scale: root.scale;
+        current: self.index == Tg.layer;
+        canvas-width: root.width;
+        canvas-height: root.height;
+    }
+    if Tg.previewing && Tg.has-preview: Rectangle {
+        x: parent.width - 28px;
+        y: 8px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #000000a0;
+        Label {
+            text: "…";
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -48,19 +48,22 @@ pub fn render_card(
     let mut pm = Pixmap::new(w, h)?;
     pm.fill(parse_color(&card.background));
     let mut paint = Paint { anti_alias: true, ..Default::default() };
-    for l in &card.layers {
+    for l in card.layers.iter().filter(|l| !l.hidden && l.opacity > 0.0) {
+        let alpha = l.opacity.clamp(0.0, 1.0);
         let lw = if l.w > 0.0 { l.w } else { w as f32 - l.x };
         let lh = if l.h > 0.0 { l.h } else { h as f32 - l.y };
         match l.kind {
             CardLayerKind::Rect => {
-                paint.set_color(parse_color(&l.color));
+                let mut c = parse_color(&l.color);
+                c.apply_opacity(alpha);
+                paint.set_color(c);
                 if let Some(p) = rounded_rect(l.x, l.y, lw, lh, l.radius) {
                     pm.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
                 }
             }
             CardLayerKind::Frame => {
                 if let Some(src) = frame.and_then(Frame::pixmap) {
-                    draw_cover(&mut pm, &src, l.x, l.y, lw, lh);
+                    draw_cover(&mut pm, &src, l.x, l.y, lw, lh, alpha);
                 }
             }
             CardLayerKind::Image => {
@@ -74,7 +77,7 @@ pub fn render_card(
                         (sw * k, sh * k)
                     };
                     let t = Transform::from_row(dw / sw, 0.0, 0.0, dh / sh, l.x, l.y);
-                    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..Default::default() };
+                    let paint = PixmapPaint { quality: FilterQuality::Bicubic, opacity: alpha, ..Default::default() };
                     pm.draw_pixmap(0, 0, src.as_ref().as_ref(), &paint, t, None);
                 }
             }
@@ -101,12 +104,9 @@ pub fn render_card(
                         continue;
                     };
                     let tw = t.width() as f32;
-                    let x = match l.align {
-                        CardAlign::Left => l.x,
-                        CardAlign::Center => l.x - tw / 2.0,
-                        CardAlign::Right => l.x - tw,
-                    };
-                    pm.draw_pixmap(x.round() as i32, y.round() as i32, t.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                    let x = text_x(l.align, l.x, l.w, tw);
+                    let paint = PixmapPaint { opacity: alpha, ..Default::default() };
+                    pm.draw_pixmap(x.round() as i32, y.round() as i32, t.as_ref(), &paint, Transform::identity(), None);
                     y += t.height() as f32;
                 }
             }
@@ -116,7 +116,7 @@ pub fn render_card(
 }
 
 /// Fill the box with the picture, cropping what sticks out.
-fn draw_cover(dst: &mut Pixmap, src: &Pixmap, x: f32, y: f32, w: f32, h: f32) {
+fn draw_cover(dst: &mut Pixmap, src: &Pixmap, x: f32, y: f32, w: f32, h: f32, alpha: f32) {
     let (sw, sh) = (src.width() as f32, src.height() as f32);
     let k = (w / sw).max(h / sh);
     let (dw, dh) = (sw * k, sh * k);
@@ -124,8 +124,20 @@ fn draw_cover(dst: &mut Pixmap, src: &Pixmap, x: f32, y: f32, w: f32, h: f32) {
     let Some(clip) = tiny_skia::Rect::from_xywh(x, y, w, h) else { return };
     let mut mask = tiny_skia::Mask::new(dst.width(), dst.height()).expect("canvas size");
     mask.fill_path(&tiny_skia::PathBuilder::from_rect(clip), FillRule::Winding, false, Transform::identity());
-    let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() };
+    let paint = PixmapPaint { quality: FilterQuality::Bilinear, opacity: alpha, ..Default::default() };
     dst.draw_pixmap(0, 0, src.as_ref(), &paint, t, Some(&mask));
+}
+
+/// Left edge of a text line `tw` wide: inside the layer's box when it has
+/// a width, else around `x` (left, centre or right edge at `x`).
+pub fn text_x(align: CardAlign, x: f32, w: f32, tw: f32) -> f32 {
+    match (align, w > 0.0) {
+        (CardAlign::Left, _) => x,
+        (CardAlign::Center, true) => x + (w - tw) / 2.0,
+        (CardAlign::Right, true) => x + w - tw,
+        (CardAlign::Center, false) => x - tw / 2.0,
+        (CardAlign::Right, false) => x - tw,
+    }
 }
 
 /// PNG of the card for sending.

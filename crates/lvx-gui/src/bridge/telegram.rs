@@ -59,6 +59,67 @@ fn layer_title(l: &CardLayer) -> String {
     }
 }
 
+/// The box a layer covers on the card (x, y, w, h). Text without a width is
+/// measured roughly from its longest line and font size; the server draws
+/// the real thing.
+fn layer_box(l: &CardLayer, card: &TelegramCard) -> (f32, f32, f32, f32) {
+    let (cw, ch) = (card.width as f32, card.height as f32);
+    match l.kind {
+        CardLayerKind::Text => {
+            let lines = l.text.lines().count().max(1) as f32;
+            let longest = l.text.lines().map(|s| s.chars().count()).max().unwrap_or(0).max(4) as f32;
+            let w = if l.w > 0.0 { l.w } else { longest * l.size * if l.bold { 0.6 } else { 0.55 } };
+            let h = if l.h > 0.0 { l.h } else { lines * l.size * 1.25 };
+            let x = if l.w > 0.0 {
+                l.x
+            } else {
+                match l.align {
+                    CardAlign::Left => l.x,
+                    CardAlign::Center => l.x - w / 2.0,
+                    CardAlign::Right => l.x - w,
+                }
+            };
+            (x, l.y, w, h)
+        }
+        CardLayerKind::Image if l.w <= 0.0 && l.h <= 0.0 => (l.x, l.y, 160.0, 160.0),
+        _ => {
+            let w = if l.w > 0.0 { l.w } else { cw - l.x };
+            let h = if l.h > 0.0 { l.h } else { ch - l.y };
+            (l.x, l.y, w, h)
+        }
+    }
+}
+
+/// Rows of the layer list, the top layer first.
+fn layer_rows(card: &TelegramCard) -> slint::ModelRc<TgLayerRow> {
+    vec_model(
+        card.layers
+            .iter()
+            .rev()
+            .map(|l| {
+                let (x, y, w, h) = layer_box(l, card);
+                TgLayerRow {
+                    title: layer_title(l).into(),
+                    kind: KINDS.iter().position(|k| *k == l.kind).unwrap_or(0) as i32,
+                    hidden: l.hidden,
+                    x,
+                    y,
+                    w,
+                    h,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The layer of list row `row` (the list shows the top layer first).
+fn row_layer(d: &mut Draft, row: i32) -> Option<(usize, &mut CardLayer)> {
+    let card = d.rule.and_then(|r| d.cfg.rules.get_mut(r)).and_then(|r| r.card.as_mut())?;
+    let n = card.layers.len();
+    let i = usize::try_from(row).ok().filter(|r| *r < n).map(|r| n - 1 - r)?;
+    Some((i, &mut card.layers[i]))
+}
+
 fn num(v: &SharedString) -> Option<f32> {
     v.trim().replace(',', ".").parse::<f32>().ok().filter(|x| x.is_finite())
 }
@@ -240,6 +301,60 @@ pub fn connect(ui: &AppWindow) {
             preview(c);
         })
     });
+    g.on_layer_duplicate(|| {
+        with(|c| {
+            edit(c, |d| {
+                let Some(i) = d.layer else { return };
+                let Some(card) = d.rule.and_then(|r| d.cfg.rules.get_mut(r)).and_then(|r| r.card.as_mut()) else { return };
+                let Some(mut l) = card.layers.get(i).cloned() else { return };
+                l.x += 16.0;
+                l.y += 16.0;
+                card.layers.insert(i + 1, l);
+                d.layer = Some(i + 1);
+            });
+            preview(c);
+        })
+    });
+    g.on_layer_visible(|row| {
+        with(move |c| {
+            edit(c, |d| {
+                if let Some((_, l)) = row_layer(d, row) {
+                    l.hidden = !l.hidden;
+                }
+            });
+            preview(c);
+        })
+    });
+    g.on_layer_drag(|row, dx, dy| {
+        with(move |c| {
+            edit(c, |d| {
+                if let Some((i, l)) = row_layer(d, row) {
+                    l.x = (l.x + dx).round();
+                    l.y = (l.y + dy).round();
+                    d.layer = Some(i);
+                }
+            });
+            preview(c);
+        })
+    });
+    g.on_layer_resize(|row, dw, dh| {
+        with(move |c| {
+            edit(c, |d| {
+                let Some(card) = d.rule.and_then(|r| d.cfg.rules.get(r)).and_then(|r| r.card.clone()) else { return };
+                let Some((i, l)) = row_layer(d, row) else { return };
+                let (_, _, w, h) = layer_box(l, &card);
+                if l.kind == CardLayerKind::Text && l.w <= 0.0 {
+                    // text without a box grows with its letters
+                    l.size = (l.size * ((h + dh) / h.max(1.0))).clamp(4.0, 400.0).round();
+                } else {
+                    l.w = (w + dw).max(4.0).round();
+                    l.h = (h + dh).max(4.0).round();
+                }
+                d.layer = Some(i);
+            });
+            preview(c);
+        })
+    });
     g.on_layer_browse(|| {
         with(|c| {
             if c.remote {
@@ -357,9 +472,7 @@ fn show(c: &mut Ctx) {
         g.set_c_bg(card.background.clone().into());
         // the top layer first
         let n = card.layers.len();
-        g.set_layers(vec_model(
-            card.layers.iter().enumerate().rev().map(|(i, l)| TgLayerRow { title: layer_title(l).into(), kind: i as i32 }).collect(),
-        ));
+        g.set_layers(layer_rows(card));
         let layer = d.layer.filter(|l| *l < n);
         g.set_layer(layer.map_or(-1, |l| (n - 1 - l) as i32));
         let Some(l) = layer.map(|l| &card.layers[l]) else { return };
@@ -375,6 +488,7 @@ fn show(c: &mut Ctx) {
         g.set_l_bold(l.bold);
         g.set_l_align(ALIGNS.iter().position(|a| *a == l.align).unwrap_or(0) as i32);
         g.set_l_radius(fmt(l.radius));
+        g.set_l_opacity((l.opacity.clamp(0.0, 1.0) * 100.0).round());
     });
 }
 
@@ -421,6 +535,7 @@ fn read_fields(c: &mut Ctx) {
         l.bold = g.get_l_bold();
         l.align = ALIGNS.get(g.get_l_align().max(0) as usize).copied().unwrap_or_default();
         l.radius = num(&g.get_l_radius()).map_or(l.radius, |v| v.max(0.0));
+        l.opacity = (g.get_l_opacity() / 100.0).clamp(0.0, 1.0);
     });
     let (dirty, card_after) = draft(|d| (d.cfg != d.saved, d.rule.and_then(|r| d.cfg.rules.get(r)).and_then(|r| r.card.clone())));
     g.set_dirty(dirty);
@@ -443,9 +558,7 @@ fn read_fields(c: &mut Ctx) {
         if card_before.is_none() != card_after.is_none() {
             show(c);
         } else if let Some(card) = &card_after {
-            g.set_layers(vec_model(
-                card.layers.iter().enumerate().rev().map(|(i, l)| TgLayerRow { title: layer_title(l).into(), kind: i as i32 }).collect(),
-            ));
+            g.set_layers(layer_rows(card));
         }
         preview(c);
     }

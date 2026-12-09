@@ -15,6 +15,8 @@ import { FilterChip } from "../../components/chips.slint";
 import { Select } from "../../components/select.slint";
 import { TextField } from "../../components/text-field.slint";
 import { Tg } from "../../state/telegram-state.slint";
+import { TgCanvas } from "tg-canvas.slint";
+import { Slider } from "../../components/slider.slint";
 
 component Hint inherits Label {
     wrap: word-wrap;
@@ -387,23 +389,9 @@ export component TelegramSettings inherits VerticalLayout {
             VerticalLayout {
                 horizontal-stretch: 3;
                 spacing: Theme.sp2;
-                Rectangle {
-                    height: self.width * 9 / 16;
-                    border-radius: Theme.radius-xs;
-                    background: Theme.color.surface-container-highest;
-                    clip: true;
-                    if Tg.has-preview: Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: Tg.preview;
-                        image-fit: contain;
-                    }
-                    if !Tg.has-preview: Label {
-                        text: Tg.previewing ? "Рисуем…" : "Нет предпросмотра";
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        color: Theme.color.on-surface-variant;
-                    }
+                TgCanvas { }
+                Hint {
+                    text: "Щёлкните слой, чтобы выбрать его; тяните, чтобы сдвинуть; угол — размер.";
                 }
                 HorizontalLayout {
                     spacing: Theme.sp2;
@@ -437,15 +425,30 @@ export component TelegramSettings inherits VerticalLayout {
                         Tg.layer-select(i);
                     }
                     HorizontalLayout {
-                        padding-left: 12px;
+                        padding-left: 0px;
                         padding-right: 4px;
-                        spacing: Theme.sp2;
+                        spacing: Theme.sp1;
+                        IconButton {
+                            icon: l.hidden ? Icons.visibility-off : Icons.visibility;
+                            tooltip: l.hidden ? "Показать слой" : "Скрыть слой";
+                            clicked => {
+                                Tg.layer-visible(i);
+                            }
+                        }
                         Label {
                             horizontal-stretch: 1;
                             text: l.title;
                             type-style: Theme.body-medium;
+                            color: l.hidden ? Theme.color.on-surface-variant : Theme.color.on-surface;
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                        if i == Tg.layer: IconButton {
+                            icon: Icons.content-copy;
+                            tooltip: "Дублировать слой";
+                            clicked => {
+                                Tg.layer-duplicate();
+                            }
                         }
                         if i == Tg.layer: IconButton {
                             icon: Icons.arrow-upward;
@@ -506,6 +509,32 @@ export component TelegramSettings inherits VerticalLayout {
                 TgField { label: Tg.l-kind == 0 ? "Ширина (0 — авто)" : "Ширина"; text <=> Tg.l-w; mono: true; }
                 TgField { label: Tg.l-kind == 0 ? "Высота (0 — авто)" : "Высота"; text <=> Tg.l-h; mono: true; }
                 if Tg.l-kind != 1: TgField { label: "Скругление"; text <=> Tg.l-radius; mono: true; }
+            }
+            HorizontalLayout {
+                spacing: Theme.sp2;
+                Label {
+                    text: "Непрозрачность";
+                    vertical-alignment: center;
+                    color: Theme.color.on-surface-variant;
+                }
+                Slider {
+                    horizontal-stretch: 1;
+                    minimum: 0;
+                    maximum: 100;
+                    step: 1;
+                    value <=> Tg.l-opacity;
+                    value-text: round(self.value) + " %";
+                    changed => {
+                        Tg.changed();
+                    }
+                }
+                Label {
+                    min-width: 44px;
+                    text: round(Tg.l-opacity) + " %";
+                    mono: true;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                }
             }
             if Tg.l-kind == 0 || Tg.l-kind == 2: HorizontalLayout {
                 spacing: Theme.sp2;

@@ -295,6 +295,19 @@ pub struct CardLayer {
     pub radius: f32,
     #[serde(default)]
     pub font: Option<String>,
+    /// Not drawn (kept in the list).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// 0 … 1.
+    #[serde(default = "full", skip_serializing_if = "is_full")]
+    pub opacity: f32,
+}
+
+fn full() -> f32 {
+    1.0
+}
+fn is_full(v: &f32) -> bool {
+    *v >= 1.0
 }
 
 fn layer_size() -> f32 {
@@ -320,6 +333,8 @@ impl Default for CardLayer {
             align: CardAlign::Left,
             radius: 0.0,
             font: None,
+            hidden: false,
+            opacity: 1.0,
         }
     }
 }

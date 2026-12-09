@@ -13,9 +13,17 @@ export struct TgRuleRow {
     on: bool,
 }
 
+// A layer of the picture (the list shows the top layer first). x, y, w, h:
+// the box the layer covers, in pixels of the card.
 export struct TgLayerRow {
     title: string,
+    // 0 text, 1 image, 2 rectangle, 3 broadcast frame
     kind: int,
+    hidden: bool,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
 }
 
 export global Tg {
@@ -70,6 +78,8 @@ export global Tg {
     // 0 left, 1 centre, 2 right
     in-out property <int> l-align;
     in-out property <string> l-radius;
+    // 0 … 100 %
+    in-out property <float> l-opacity: 100;
     in property <image> preview;
     in property <bool> has-preview;
     in property <bool> previewing;
@@ -93,6 +103,13 @@ export global Tg {
     callback layer-select(int);
     callback layer-move(int);
     callback layer-remove();
+    callback layer-duplicate();
+    // show / hide the layer of row i
+    callback layer-visible(int);
+    // the layer of row i was dragged by dx, dy (pixels of the card)
+    callback layer-drag(int, float, float);
+    // its bottom right corner was dragged by dw, dh
+    callback layer-resize(int, float, float);
     callback layer-browse();
     callback refresh-preview();
     callback save();
