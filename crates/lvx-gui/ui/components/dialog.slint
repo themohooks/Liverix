@@ -87,7 +87,7 @@ export component Dialog inherits Rectangle {
                     tint: root.icon-tint;
                 }
             }
-            Label {
+            if root.title != "": Label {
                 text: root.title;
                 type-style: Theme.headline-small;
                 horizontal-alignment: root.has-icon ? center : left;

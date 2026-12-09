@@ -8,7 +8,7 @@ use lvx_core::rundown::{Origin, RundownItem};
 
 use super::{Ctx, cmd, thumbs, with};
 use crate::fmt::{hms, item_kind};
-use crate::shell::{Air, AppWindow, GfxRow, LogRow, MediaPick, NextInfo, NowInfo, QueueRow};
+use crate::shell::{Air, AppWindow, DetailField, DetailSection, GfxRow, ItemDetail, LogRow, MediaPick, NextInfo, NowInfo, QueueRow};
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
@@ -267,41 +267,197 @@ fn queue_action(c: &mut Ctx, uid: &str, action: &str) {
     }
 }
 
+fn field(key: &str, value: impl Into<String>) -> DetailField {
+    DetailField { key: key.into(), value: value.into().into(), mono: false }
+}
+
+fn mono(key: &str, value: impl Into<String>) -> DetailField {
+    DetailField { key: key.into(), value: value.into().into(), mono: true }
+}
+
+fn section(title: &str, fields: Vec<DetailField>) -> Option<DetailSection> {
+    (!fields.is_empty()).then(|| DetailSection { title: title.into(), fields: ModelRc::new(VecModel::from(fields)) })
+}
+
+/// "Через 12 мин", "Через 2 ч 05 мин".
+fn time_until(ms: i64) -> String {
+    let min = (ms + 59_999) / 60_000;
+    match min {
+        ..=0 => "Сейчас".into(),
+        1..=59 => format!("Через {min} мин"),
+        _ => format!("Через {} ч {:02} мин", min / 60, min % 60),
+    }
+}
+
+/// The "Подробности" window of a queue item: timing, place in the plan,
+/// the file and its streams, tags and the fields of the item.
 fn inspect_queue(c: &mut Ctx, uid: &str) {
-    let Some(it) = c.model.rundown.items.iter().find(|it| it.uid == uid) else { return };
+    let Some(it) = c.model.rundown.items.iter().find(|it| it.uid == uid).cloned() else { return };
     let Some(ui) = c.window() else { return };
-    let mut lines = vec![
-        format!("Начало: {} · Конец: {}", it.start.format("%d.%m %H:%M:%S"), it.end().format("%H:%M:%S")),
-        format!("Длительность в эфире: {}", hms(it.duration_ms)),
-        format!("Блок: {}", it.block_title.as_deref().or(it.block.as_deref()).unwrap_or("—")),
-        format!("Плейлист: {}", it.playlist.as_deref().unwrap_or("—")),
-        format!("Категория: {}", it.category.as_deref().unwrap_or("—")),
-    ];
-    if let Some(why) = why(&c.model, it) {
-        lines.push(format!("Причина вставки: {why}"));
+    let m = c.model.library.iter().find(|m| m.id == it.media).cloned();
+    let why = why(&c.model, &it);
+    let now = chrono::Local::now().naive_local();
+    let (state, state_text) = if c.air_marks.0.as_deref() == Some(uid) {
+        (1, "В эфире".to_string())
+    } else if c.air_marks.1.as_deref() == Some(uid) {
+        (2, format!("Следующий · {}", time_until((it.start - now).num_milliseconds())))
+    } else if it.end() <= now {
+        (0, "Уже прошёл".to_string())
+    } else {
+        (3, time_until((it.start - now).num_milliseconds()))
+    };
+
+    let mut plan = vec![field("Блок", it.block_title.clone().or(it.block.clone()).unwrap_or_else(|| "—".into()))];
+    if let Some(p) = &it.playlist {
+        plan.push(field("Плейлист", p.clone()));
     }
-    if let Some(m) = c.model.library.iter().find(|m| m.id == it.media) {
-        lines.push(format!("ID: {}", m.id));
-        if !m.path.is_empty() {
-            lines.push(format!("Файл: {}", m.path));
-        }
-        lines.push(format!("Полная длительность: {} · Начальная позиция: {}", hms(m.duration.ms()), hms(it.seek_ms)));
-        if !m.tags.is_empty() {
-            lines.push(format!("Теги: {}", m.tags.join(", ")));
-        }
-        let mut meta: Vec<_> = m.meta.iter().collect();
-        meta.sort_by_key(|(k, _)| *k);
-        for (key, value) in meta {
-            lines.push(format!("{key}: {value}"));
-        }
+    if let Some(cat) = it.category.as_ref().or(m.as_ref().and_then(|m| m.category.as_ref())) {
+        plan.push(field("Категория", cat.clone()));
     }
+    if let Some(f) = it.fixed_start {
+        let dev = it.fixed_deviation_ms().unwrap_or(0);
+        let tail = if dev == 0 { String::new() } else { format!(" (отклонение {:+} с)", dev / 1000) };
+        plan.push(field("Фиксированное время", format!("{}{tail}", f.format("%H:%M:%S"))));
+    }
+    if it.seek_ms > 0 {
+        plan.push(mono("Начало с позиции", hms(it.seek_ms)));
+    }
+    if it.fade_in_ms > 0 || it.fade_out_ms > 0 {
+        plan.push(field("Затемнение", format!("вход {:.1} с · выход {:.1} с", it.fade_in_ms as f64 / 1000.0, it.fade_out_ms as f64 / 1000.0)));
+    }
+    if it.optional {
+        plan.push(field("Необязательный", "может выпасть при нехватке времени"));
+    }
+    if it.skip_on_manual {
+        plan.push(field("Ручной режим", "пропускается"));
+    }
+
+    let mut file = Vec::new();
+    let mut stream = Vec::new();
+    let mut warnings = Vec::new();
     if it.truncated {
-        lines.push("Ролик будет обрезан по правилу планирования".into());
+        warnings.push("Ролик будет обрезан по правилу планирования".to_string());
     }
+    let mut tags = Vec::new();
+    let mut meta = Vec::new();
+    if let Some(m) = &m {
+        file.push(mono("ID", m.id.clone()));
+        if !m.path.is_empty() {
+            file.push(mono("Файл", m.path.clone()));
+        }
+        if let Some(n) = &m.original_name {
+            file.push(field("Исходное имя", n.clone()));
+        }
+        if !m.folder.is_empty() {
+            file.push(field("Папка", m.folder.clone()));
+        }
+        file.push(mono("Полная длительность", hms(m.duration.ms())));
+        if m.in_point.is_some() || m.out_point.is_some() {
+            let a = m.in_point.map_or("начало".into(), |d| hms(d.ms()));
+            let b = m.out_point.map_or("конец".into(), |d| hms(d.ms()));
+            file.push(mono("Обрезка", format!("{a} – {b}")));
+        }
+        if m.volume_db != 0.0 {
+            file.push(mono("Громкость", format!("{:+.1} дБ", m.volume_db)));
+        }
+        if let Some(a) = m.added_at {
+            file.push(field("Добавлен", a.format("%d.%m.%Y %H:%M").to_string()));
+        }
+        if let Some(w) = &m.web {
+            let site = if w.site.is_empty() { "Сайт".to_string() } else { w.site.clone() };
+            file.push(mono(&site, if w.url.is_empty() { w.id.clone() } else { w.url.clone() }));
+            if let Some(s) = &w.sponsor {
+                let left = s.segments.iter().filter(|x| !x.removed).count();
+                if !s.segments.is_empty() {
+                    file.push(field("SponsorBlock", format!("сегментов: {} (вырезано {})", s.segments.len(), s.segments.len() - left)));
+                }
+            }
+        }
+        let p = &m.probe;
+        if let Some(v) = &p.video {
+            stream.push(mono("Видео", format!("{}×{} · {:.2} к/с · {}", v.width, v.height, v.fps, v.codec)));
+        }
+        if p.audio_streams.len() > 1 {
+            for a in &p.audio_streams {
+                let lang = if a.lang.is_empty() { "?".to_string() } else { a.lang.clone() };
+                let mark = if m.audio_track == Some(a.index) { " · в эфире" } else if a.default { " · по умолчанию" } else { "" };
+                stream.push(mono(&format!("Звук {}", a.index + 1), format!("{lang} · {} · {} кан.{mark}", a.codec, a.channels)));
+            }
+        } else if p.has_audio {
+            stream.push(mono("Звук", p.audio_codec.clone()));
+        } else if p.video.is_some() {
+            stream.push(field("Звук", "нет"));
+        }
+        if !p.subtitle_streams.is_empty() || !m.subtitles.is_empty() {
+            let langs: Vec<_> = p.subtitle_streams.iter().map(|s| if s.lang.is_empty() { "?".to_string() } else { s.lang.clone() }).collect();
+            let mut v = langs.join(", ");
+            if !m.subtitles.is_empty() {
+                if !v.is_empty() {
+                    v.push_str(" · ");
+                }
+                v.push_str(&format!("файлов рядом: {}", m.subtitles.len()));
+            }
+            stream.push(field("Субтитры", v));
+        }
+        if !p.format.is_empty() {
+            stream.push(mono("Контейнер", p.format.clone()));
+        }
+        if let Some(e) = &p.error {
+            warnings.push(format!("Ошибка разбора файла: {e}"));
+        }
+        if !m.enabled {
+            warnings.push("Ролик выключен в медиатеке".into());
+        }
+        tags = m.tags.iter().map(SharedString::from).collect();
+        let mut kv: Vec<_> = m.meta.iter().collect();
+        kv.sort_by_key(|(k, _)| *k);
+        meta = kv.into_iter().map(|(k, v)| field(k, v.clone())).collect();
+    } else if !it.media.is_empty() {
+        warnings.push("Ролика нет в медиатеке".into());
+    }
+
+    let sections: Vec<DetailSection> = [section("В плане", plan), section("Файл", file), section("Дорожки", stream), section("Поля", meta)]
+        .into_iter()
+        .flatten()
+        .collect();
+    let kind = item_kind(&it);
+    let real = m.is_some();
+    thumbs::request(c, &it.media);
+    let thumb = c.thumbs.get(&it.media);
+    let d = ItemDetail {
+        uid: it.uid.clone().into(),
+        media: it.media.clone().into(),
+        title: it.title.clone().into(),
+        kind: kind.into(),
+        state,
+        state_text: state_text.into(),
+        start: it.start.format("%H:%M:%S").to_string().into(),
+        end: it.end().format("%H:%M:%S").to_string().into(),
+        duration: hms(it.duration_ms).into(),
+        reason: why.unwrap_or_default().into(),
+        warning: warnings.join("\n").into(),
+        sections: ModelRc::new(VecModel::from(sections)),
+        tags: ModelRc::new(VecModel::from(tags)),
+        has_thumb: thumb.is_some(),
+        thumb: thumb.unwrap_or_default(),
+        editable: real && !matches!(kind, "image" | "stream" | "gap"),
+        queueable: real,
+    };
     let air = ui.global::<Air>();
-    air.set_detail_title(it.title.clone().into());
-    air.set_detail_text(lines.join("\n").into());
+    air.set_detail(d);
     air.set_detail_open(true);
+}
+
+/// The picture of the open "Подробности" window arrived.
+pub fn detail_thumb(c: &mut Ctx, media: &str) {
+    let (Some(img), Some(ui)) = (c.thumbs.get(media), c.window()) else { return };
+    let air = ui.global::<Air>();
+    let mut d = air.get_detail();
+    if d.media.as_str() == media && !d.has_thumb {
+        d.thumb = img;
+        d.has_thumb = true;
+        air.set_detail(d);
+    }
 }
 
 pub fn queue_row(it: &RundownItem, why: Option<String>, block_start: bool, current: bool, next: bool) -> QueueRow {

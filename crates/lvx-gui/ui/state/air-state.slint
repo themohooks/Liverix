@@ -32,6 +32,43 @@ export struct NextInfo {
     program-in: string,
 }
 
+// Details of a queue item (the "Подробности" window).
+export struct DetailField {
+    key: string,
+    value: string,
+    mono: bool,
+}
+
+export struct DetailSection {
+    title: string,
+    fields: [DetailField],
+}
+
+export struct ItemDetail {
+    uid: string,
+    media: string,
+    title: string,
+    kind: string,
+    // 0 already aired, 1 on air, 2 next, 3 later
+    state: int,
+    // "В эфире", "Следующий", "Через 12 мин" …
+    state-text: string,
+    start: string,
+    end: string,
+    duration: string,
+    // why the planner put it here (rule, scene, filler)
+    reason: string,
+    // warnings: cut by a rule, missing file, probe error
+    warning: string,
+    sections: [DetailSection],
+    tags: [string],
+    thumb: image,
+    has-thumb: bool,
+    // can be edited / queued again (a real media item)
+    editable: bool,
+    queueable: bool,
+}
+
 // One row of the queue / rundown.
 export struct QueueRow {
     uid: string,
@@ -78,8 +115,7 @@ export struct LogRow {
 
 export global Air {
     in-out property <bool> detail-open;
-    in property <string> detail-title;
-    in property <string> detail-text;
+    in property <ItemDetail> detail;
     callback inspect-queue(string);
     // queue row context menu: uid, action (play-item, queue-again, skip, restart, video-edit, details)
     callback queue-action(string, string);

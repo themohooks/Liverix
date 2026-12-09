@@ -1,0 +1,306 @@
+// "Подробности" of a queue item (On-Air → queue → menu): a header with the
+// picture, the item's state and title; its times (with the progress when
+// it is on air); warnings; then sections of fields (place in the plan,
+// file, tracks, the item's own fields), tags and the actions of the row.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { Dialog, DialogActions } from "../../components/dialog.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { KindTag, StatusChip, StatusTone } from "../../components/indicators.slint";
+import { Thumbnail } from "../../components/thumbnail.slint";
+import { LinearProgress } from "../../components/feedback.slint";
+import { Air, DetailSection } from "../../state/air-state.slint";
+
+// one time of the strip: "Начало 12:00:00"
+component TimeTile inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <bool> strong;
+    border-radius: Theme.radius-xs;
+    background: Theme.color.surface-container-high;
+    VerticalLayout {
+        padding: Theme.sp3;
+        spacing: 2px;
+        Label {
+            text: root.caption;
+            type-style: Theme.label-small;
+            color: Theme.color.on-surface-variant;
+        }
+        Label {
+            text: root.value;
+            type-style: Theme.title-medium;
+            mono: true;
+            color: root.strong ? Theme.color.primary : Theme.color.on-surface;
+        }
+    }
+}
+
+component Section inherits VerticalLayout {
+    in property <DetailSection> section;
+    spacing: 0;
+    Label {
+        text: root.section.title;
+        type-style: Theme.title-small;
+        color: Theme.color.primary;
+    }
+    Rectangle {
+        height: Theme.sp2;
+    }
+    for f[i] in root.section.fields: Rectangle {
+        background: mod(i, 2) == 0 ? Theme.color.surface-container-low : transparent;
+        border-radius: Theme.radius-xs;
+        HorizontalLayout {
+            padding-left: Theme.sp3;
+            padding-right: Theme.sp3;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: Theme.sp3;
+            Label {
+                width: 168px;
+                text: f.key;
+                type-style: Theme.body-medium;
+                color: Theme.color.on-surface-variant;
+                overflow: elide;
+            }
+            Label {
+                horizontal-stretch: 1;
+                text: f.value;
+                type-style: Theme.body-medium;
+                mono: f.mono;
+                wrap: f.mono ? char-wrap : word-wrap;
+            }
+        }
+    }
+}
+
+export component ItemDetails inherits Dialog {
+    property <bool> live: Air.detail.state == 1;
+
+    open: Air.detail-open;
+    title: "";
+    dialog-width: 700px;
+    dismissed => {
+        Air.detail-open = false;
+    }
+
+    function act(id: string) {
+        Air.detail-open = false;
+        Air.queue-action(Air.detail.uid, id);
+    }
+
+    // header: picture, state, title, kind, why it is here
+    HorizontalLayout {
+        spacing: Theme.sp4;
+        Rectangle {
+            width: 208px;
+            height: 117px;
+            border-radius: Theme.radius-s;
+            clip: true;
+            Thumbnail {
+                width: parent.width;
+                height: parent.height;
+                kind: Air.detail.kind;
+                source: Air.detail.thumb;
+                has-image: Air.detail.has-thumb;
+                duration: Air.detail.duration;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.sp2;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.sp2;
+                StatusChip {
+                    text: Air.detail.state-text;
+                    tone: Air.detail.state == 1 ? StatusTone.live
+                        : Air.detail.state == 2 ? StatusTone.preview
+                        : Air.detail.state == 0 ? StatusTone.idle : StatusTone.info;
+                    strong: root.live;
+                }
+                KindTag {
+                    kind: Air.detail.kind;
+                }
+            }
+            Label {
+                text: Air.detail.title;
+                type-style: Theme.title-large;
+                wrap: word-wrap;
+                max-height: 56px;
+                overflow: elide;
+            }
+            if Air.detail.reason != "": HorizontalLayout {
+                spacing: Theme.sp1;
+                alignment: start;
+                Icon {
+                    source: Icons.schedule;
+                    width: 16px;
+                    height: 16px;
+                    tint: Theme.color.on-surface-variant;
+                    y: 2px;
+                }
+                Label {
+                    text: "Почему здесь: " + Air.detail.reason;
+                    type-style: Theme.body-small;
+                    color: Theme.color.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // times
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        TimeTile {
+            horizontal-stretch: 1;
+            caption: root.live ? "Начался" : "Начало";
+            value: Air.detail.start;
+        }
+        TimeTile {
+            horizontal-stretch: 1;
+            caption: root.live ? "Закончится" : "Конец";
+            value: Air.detail.end;
+        }
+        TimeTile {
+            horizontal-stretch: 1;
+            caption: root.live ? "Осталось" : "В эфире";
+            value: root.live ? Air.now.remaining : Air.detail.duration;
+            strong: root.live;
+        }
+    }
+    if root.live: VerticalLayout {
+        spacing: 4px;
+        LinearProgress {
+            progress: Air.now.progress;
+            fill: Theme.status.live;
+        }
+        HorizontalLayout {
+            Label {
+                text: Air.now.elapsed;
+                mono: true;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+            Label {
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                text: Air.detail.duration;
+                mono: true;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+    }
+
+    // warnings
+    if Air.detail.warning != "": Rectangle {
+        border-radius: Theme.radius-xs;
+        background: Theme.status.warning-container;
+        HorizontalLayout {
+            padding: Theme.sp3;
+            spacing: Theme.sp2;
+            Icon {
+                source: Icons.warning;
+                width: 20px;
+                height: 20px;
+                tint: Theme.status.on-warning-container;
+            }
+            Label {
+                horizontal-stretch: 1;
+                text: Air.detail.warning;
+                color: Theme.status.on-warning-container;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    for s in Air.detail.sections: Section {
+        section: s;
+    }
+
+    if Air.detail.tags.length > 0: VerticalLayout {
+        spacing: Theme.sp2;
+        Label {
+            text: "Теги";
+            type-style: Theme.title-small;
+            color: Theme.color.primary;
+        }
+        Rectangle {
+            clip: true;
+            height: 28px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.sp1;
+                for t in Air.detail.tags: Rectangle {
+                    height: 28px;
+                    border-radius: 14px;
+                    background: Theme.color.secondary-container;
+                    HorizontalLayout {
+                        padding-left: Theme.sp3;
+                        padding-right: Theme.sp3;
+                        Label {
+                            text: t;
+                            type-style: Theme.label-large;
+                            color: Theme.color.on-secondary-container;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DialogActions {
+        alignment: stretch;
+        if root.live: Button {
+            text: "Пропустить…";
+            variant: ButtonVariant.tonal;
+            icon: Icons.skip-next;
+            has-icon: true;
+            clicked => {
+                root.act("skip");
+            }
+        }
+        if Air.detail.state >= 2 && Air.detail.kind != "gap": Button {
+            text: "Запустить досрочно…";
+            variant: ButtonVariant.tonal;
+            icon: Icons.play-arrow;
+            has-icon: true;
+            clicked => {
+                root.act("play-item");
+            }
+        }
+        if Air.detail.queueable: Button {
+            text: "Повторить после текущего";
+            variant: ButtonVariant.text;
+            icon: Icons.queue-music;
+            has-icon: true;
+            clicked => {
+                root.act("queue-again");
+            }
+        }
+        if Air.detail.editable: Button {
+            text: "Монтаж…";
+            variant: ButtonVariant.text;
+            icon: Icons.movie;
+            has-icon: true;
+            clicked => {
+                root.act("video-edit");
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: "Закрыть";
+            clicked => {
+                Air.detail-open = false;
+            }
+        }
+    }
+}

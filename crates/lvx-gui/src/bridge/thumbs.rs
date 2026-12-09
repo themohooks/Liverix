@@ -101,6 +101,7 @@ pub fn patch<T: Clone + 'static>(model: slint::ModelRc<T>, media: &str, img: &Im
 pub fn picks_arrived(c: &mut Ctx, media: &str) {
     use crate::shell::{Air, Picker, Pl};
     use slint::ComponentHandle;
+    super::air::detail_thumb(c, media);
     let (Some(img), Some(ui)) = (c.thumbs.get(media), c.window()) else { return };
     let set_pick = |r: &mut crate::shell::MediaPick, i: Image| {
         r.thumb = i;
