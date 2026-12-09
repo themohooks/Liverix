@@ -152,6 +152,7 @@ pub async fn render(State(s): State<AppState>, c: Caller, Path(id): Path<String>
             item_remaining_ms: remaining,
             next_program_ms: next_ms,
             program: Some(&program),
+            stats: None,
         };
         if let Some(selected) = &b.edit_layer {
             if let Some(atlas) = comp.png_edit_layers(&ctx, selected, b.width.unwrap_or(w)) {
@@ -163,7 +164,7 @@ pub async fn render(State(s): State<AppState>, c: Caller, Path(id): Path<String>
     })
     .await
     .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e| ApiError::bad_request(e))?;
+    .map_err(ApiError::bad_request)?;
     let png = png.ok_or_else(|| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "render failed"))?;
     Ok((
         [

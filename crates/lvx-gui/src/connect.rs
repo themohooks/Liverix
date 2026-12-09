@@ -161,10 +161,43 @@ pub fn resume(url: Option<&str>) -> Option<Choice> {
     token_valid(&s.url, &token).then(|| Choice::Server { base: s.url.clone(), token })
 }
 
+type Done = Box<dyn FnOnce(Choice)>;
+
+thread_local! {
+    /// The connection screen while it is open (one at a time) and who
+    /// waits for its answer.
+    static OPEN: std::cell::RefCell<Option<(ConnectWindow, Option<Done>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Close the screen and report the choice (once).
+fn finish(w: &ConnectWindow, choice: Choice) {
+    let _ = w.hide();
+    let done = OPEN.with(|o| o.borrow_mut().as_mut().and_then(|(_, d)| d.take()));
+    if let Some(f) = done {
+        f(choice);
+    }
+    // not dropped inside its own callback
+    slint::Timer::single_shot(Duration::ZERO, || OPEN.with(|o| drop(o.borrow_mut().take())));
+}
+
 /// Show the connection screen (blocks until the user signs in or leaves).
 /// `url` fills in the address; `message` explains why it is shown (the
 /// session ended).
 pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Result<Choice, String> {
+    let result = Rc::new(std::cell::RefCell::new(Choice::Cancel));
+    let r = result.clone();
+    open(url, can_local, message, move |c| {
+        *r.borrow_mut() = c;
+        let _ = slint::quit_event_loop();
+    })?;
+    slint::run_event_loop_until_quit().map_err(|e| e.to_string())?;
+    let c = result.borrow().clone();
+    Ok(c)
+}
+
+/// Open the connection screen next to a running interface (switching
+/// servers inside the program); `done` gets the choice once it closes.
+pub fn open(url: Option<&str>, can_local: bool, message: Option<&str>, done: impl FnOnce(Choice) + 'static) -> Result<(), String> {
     let servers = Servers::load();
     let w = ConnectWindow::new().map_err(|e| e.to_string())?;
     crate::chrome::wire(&w);
@@ -184,8 +217,17 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
     if let Some(m) = message {
         w.set_error(m.into());
     }
-    let result = std::sync::Arc::new(std::sync::Mutex::new(Choice::Cancel));
+    let done: Done = Box::new(done);
 
+    w.window().on_close_requested({
+        let weak = w.as_weak();
+        move || {
+            if let Some(w) = weak.upgrade() {
+                finish(&w, Choice::Cancel);
+            }
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
     w.on_pick({
         let w = w.as_weak();
         move |i| {
@@ -212,16 +254,15 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
         }
     });
     w.on_use_local({
-        let (w, result) = (w.as_weak(), result.clone());
+        let weak = w.as_weak();
         move || {
-            *result.lock().unwrap_or_else(|e| e.into_inner()) = Choice::Local;
-            if let Some(w) = w.upgrade() {
-                let _ = w.hide();
+            if let Some(w) = weak.upgrade() {
+                finish(&w, Choice::Local);
             }
         }
     });
     w.on_connect({
-        let (weak, result) = (w.as_weak(), result.clone());
+        let weak = w.as_weak();
         move || {
             let Some(w) = weak.upgrade() else { return };
             let url = normalize_url(&w.get_url());
@@ -230,7 +271,7 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
             w.set_url(url.clone().into());
             w.set_busy(true);
             w.set_error("".into());
-            let (weak, result) = (weak.clone(), result.clone());
+            let weak = weak.clone();
             let _ = std::thread::Builder::new().name("lvx-login".into()).spawn(move || {
                 let r = login(&url, &user, &password);
                 if let Ok(token) = &r {
@@ -238,14 +279,11 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
                     let mut s = Servers::load();
                     s.used(Server { url: url.clone(), user: user.clone() });
                     s.save();
-                    *result.lock().unwrap_or_else(|e| e.into_inner()) = Choice::Server { base: url.clone(), token: token.clone() };
                 }
                 let _ = weak.upgrade_in_event_loop(move |w| {
                     w.set_busy(false);
                     match r {
-                        Ok(_) => {
-                            let _ = w.hide();
-                        }
+                        Ok(token) => finish(&w, Choice::Server { base: url, token }),
                         Err(e) => w.set_error(e.into()),
                     }
                 });
@@ -254,9 +292,8 @@ pub fn choose(url: Option<&str>, can_local: bool, message: Option<&str>) -> Resu
     });
     w.show().map_err(|e| e.to_string())?;
     crate::chrome::decorate(w.window());
-    w.run().map_err(|e| e.to_string())?;
-    let r = result.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    Ok(r)
+    OPEN.with(|o| *o.borrow_mut() = Some((w, Some(done))));
+    Ok(())
 }
 
 #[cfg(test)]

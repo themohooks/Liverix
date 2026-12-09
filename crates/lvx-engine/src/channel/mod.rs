@@ -81,6 +81,7 @@ impl ChannelHandle {
         let rt = runtime::Runtime::new(shared.clone(), rx, status_tx, rundown_tx, events.clone(), preview_tx);
         tokio::spawn(rt.run());
         tokio::spawn(crate::library::watch::run(Arc::downgrade(&shared), tx.downgrade(), events.clone()));
+        tokio::spawn(crate::telegram::run(Arc::downgrade(&shared), events.subscribe(), status.clone(), preview.clone()));
         ChannelHandle { shared, tx, status, rundown, events, preview }
     }
 

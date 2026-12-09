@@ -28,7 +28,18 @@ pub fn recorder_args(j: &RecordJob) -> Vec<String> {
     // the encoder starts the feed on a keyframe with SPS/PPS in-band
     // (dump_extra), so a second of probing is enough; the default 5 s held
     // the file back for that long after Start
-    a.extend(sv(&["-fflags", "+discardcorrupt", "-probesize", "2000000", "-analyzeduration", "1000000", "-f", "mpegts", "-i", &format!("tcp://127.0.0.1:{}?listen=1", j.port)]));
+    a.extend(sv(&[
+        "-fflags",
+        "+discardcorrupt",
+        "-probesize",
+        "2000000",
+        "-analyzeduration",
+        "1000000",
+        "-f",
+        "mpegts",
+        "-i",
+        &format!("tcp://127.0.0.1:{}?listen=1", j.port),
+    ]));
     if !rec.enabled {
         a.extend(sv(&["-map", "0", "-c", "copy", "-f", "null", "-"]));
         return a;

@@ -16,6 +16,7 @@
 
 pub mod anim;
 pub mod backdrops;
+pub mod card;
 pub mod color;
 pub mod compositor;
 pub mod elements;
@@ -25,6 +26,7 @@ pub mod layout;
 pub mod plate;
 pub mod preview;
 pub mod shape;
+pub mod stats;
 pub mod text;
 pub mod web;
 

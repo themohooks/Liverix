@@ -19,6 +19,7 @@ import { Page, PageHeader } from "../../shell/page.slint";
 import { Settings } from "../../state/settings-state.slint";
 import { Upd } from "../../state/update-state.slint";
 import { LinearProgress } from "../../components/feedback.slint";
+import { TelegramSettings } from "telegram.slint";
 
 component Setting inherits HorizontalLayout {
     in property <string> title;
@@ -121,6 +122,7 @@ component CategoryNav inherits VerticalLayout {
         { title: "Хранение", icon: Icons.folder-open },
         { title: "Обновления", icon: Icons.upgrade },
         { title: "Подключение", icon: Icons.cloud-done },
+        { title: "Telegram", icon: Icons.campaign },
         { title: "О программе", icon: Icons.info },
     ];
     width: 232px;
@@ -725,6 +727,7 @@ export component SettingsScreen inherits Page {
                         wrap: word-wrap;
                     }
                 }
+                if root.category == 8: TelegramSettings { }
                 if root.category == 7: Card {
                     card-style: CardStyle.low;
                     CardHeader {
@@ -1020,7 +1023,7 @@ export component SettingsScreen inherits Page {
                     KeyRow { keys: "Esc"; action: "Закрыть диалог, выйти из полноэкранного монитора (не меняется)"; }
                     KeyRow { keys: "Ctrl+колесо"; action: "Масштаб таймлайна сетки (не меняется)"; }
                 }
-                if root.category == 8: Card {
+                if root.category == 9: Card {
                     card-style: CardStyle.low;
                     CardHeader {
                         title: "О программе";

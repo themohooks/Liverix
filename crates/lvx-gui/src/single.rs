@@ -30,7 +30,16 @@ pub fn activate_running(base_url: &str) -> bool {
 
 /// Accept "show" requests for `base_url`; `show` runs on the UI thread.
 /// Returns the port to [`release`] on exit.
+/// The address this window works with now (it changes when the user
+/// switches servers inside the program).
+static URL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn set_url(url: &str) {
+    *URL.lock().unwrap_or_else(|e| e.into_inner()) = url.to_string();
+}
+
 pub fn listen(base_url: String, show: fn()) -> Option<u16> {
+    set_url(&base_url);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
     let port = listener.local_addr().ok()?.port();
     let file = port_file()?;
@@ -45,7 +54,7 @@ pub fn listen(base_url: String, show: fn()) -> Option<u16> {
             if BufReader::new(&conn).read_line(&mut line).is_err() {
                 continue;
             }
-            let mine = line.trim().strip_prefix("show ").is_some_and(|u| u == base_url);
+            let mine = line.trim().strip_prefix("show ").is_some_and(|u| *URL.lock().unwrap_or_else(|e| e.into_inner()) == u);
             if mine {
                 let _ = slint::invoke_from_event_loop(show);
             }

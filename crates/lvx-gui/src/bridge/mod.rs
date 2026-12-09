@@ -44,6 +44,7 @@ pub mod startup;
 pub mod stats;
 pub mod storage;
 pub mod system;
+mod telegram;
 pub mod thumbs;
 pub mod update;
 pub mod watch;
@@ -76,6 +77,7 @@ pub struct Ctx {
     pub model: Model,
     pub worker: Worker,
     pub poller: Poller,
+    _events: events::Events,
     pub prefs: UiPrefs,
     rx: Receiver<Msg>,
     pending_confirm: Option<Action>,
@@ -161,7 +163,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     });
     let (worker, rx) = Worker::new(api.clone(), wake.clone());
     let poller = Poller::start(api.clone(), worker.sender(), wake.clone());
-    events::start(&api, worker.sender(), wake);
+    let events = events::start(&api, worker.sender(), wake);
     if opts.remote {
         poller.target.lock().unwrap_or_else(|e| e.into_inner()).width = REMOTE_PREVIEW_WIDTH;
     }
@@ -170,6 +172,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         model: Model { channel: opts.channel.clone(), ..Default::default() },
         worker,
         poller,
+        _events: events,
         prefs,
         rx,
         pending_confirm: None,
@@ -231,6 +234,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     encoder::connect(ui);
     record::connect(ui);
     settings::connect(ui);
+    telegram::connect(ui);
     startup::connect(ui);
     hotkeys::connect(ui);
     storage::connect(ui);
@@ -809,6 +813,7 @@ mod tests {
                 project: None,
                 remote: false,
                 minimized: false,
+                hooks: Default::default(),
             },
             UiPrefs { persist: false, ..Default::default() },
         );

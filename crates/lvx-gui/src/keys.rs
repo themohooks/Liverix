@@ -15,11 +15,22 @@ use slint::winit_030::{EventResult, WinitWindowAccessor};
 /// Install on a window (winit backend; does nothing elsewhere).
 pub fn install(window: &slint::Window) {
     let mods = Rc::new(Cell::new(ModifiersState::empty()));
+    // the monitor the window was last on: a move (a stream of them while
+    // dragging, one on maximize) asks the system about the display only
+    // when the window lands on another one
+    let monitor = std::cell::RefCell::new(None);
     window.on_winit_window_event(move |w, e| {
         crate::pointer::track(e);
         match e {
             WinitEvent::ModifiersChanged(m) => mods.set(m.state()),
-            WinitEvent::Moved(_) | WinitEvent::ScaleFactorChanged { .. } | WinitEvent::Focused(true) => {
+            WinitEvent::Moved(_) => {
+                let now = w.with_winit_window(|ww| ww.current_monitor()).flatten();
+                if now != *monitor.borrow() {
+                    *monitor.borrow_mut() = now;
+                    crate::bridge::with(crate::bridge::settings::monitor_changed);
+                }
+            }
+            WinitEvent::ScaleFactorChanged { .. } | WinitEvent::Focused(true) => {
                 crate::bridge::with(crate::bridge::settings::monitor_changed);
             }
             WinitEvent::KeyboardInput { event, is_synthetic: false, .. } => {

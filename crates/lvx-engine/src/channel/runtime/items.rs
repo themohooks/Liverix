@@ -313,6 +313,8 @@ impl Runtime {
             g.vars = v;
             g.profile = data.config.graphics.profile.clone();
         }
+        drop(data);
+        self.sample_stats();
     }
 
     /// Copy the graphics configuration to the graphics thread: the

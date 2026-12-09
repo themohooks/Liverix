@@ -68,7 +68,20 @@ pub fn encoder_args(j: &EncodeJob) -> Vec<String> {
     // The format is known in advance, so probe a fraction of a second: the
     // default 5 MB probe swallows ~10 s of a live stream before the first
     // output (frozen picture at start, as-run inflated, recording late).
-    args.extend(sv(&["-fflags", "+genpts+discardcorrupt", "-reinit_filter", "0", "-probesize", "200000", "-analyzeduration", "200000", "-f", "mpegts", "-i", "pipe:0"]));
+    args.extend(sv(&[
+        "-fflags",
+        "+genpts+discardcorrupt",
+        "-reinit_filter",
+        "0",
+        "-probesize",
+        "200000",
+        "-analyzeduration",
+        "200000",
+        "-f",
+        "mpegts",
+        "-i",
+        "pipe:0",
+    ]));
     // input 1: graphics
     if let Some(g) = &j.gfx {
         args.extend(sv(&[
@@ -518,7 +531,9 @@ mod tests {
         let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat::default());
         let outs = vec![OutputTarget::new("yt", "rtmp://x/live/key")];
         let s = encoder_args(&job(&e, &v, &a, &outs)).join(" ");
-        assert!(s.contains("-fflags +genpts+discardcorrupt -reinit_filter 0 -probesize 200000 -analyzeduration 200000 -f mpegts -i pipe:0"));
+        assert!(
+            s.contains("-fflags +genpts+discardcorrupt -reinit_filter 0 -probesize 200000 -analyzeduration 200000 -f mpegts -i pipe:0")
+        );
         assert!(!s.contains("-re "));
         assert!(s.contains("-i tcp://127.0.0.1:40000"));
         assert!(s.contains("overlay=x=0:y=0"));
@@ -539,7 +554,12 @@ mod tests {
         j.listen = Some(41000);
         let s = encoder_args(&j).join(" ");
         // after the mix and the volume, split before encoding
-        assert!(s.contains("volume=-3.00dB,asplit=2[aout][alis0];[alis0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[alisten]"), "{s}");
+        assert!(
+            s.contains(
+                "volume=-3.00dB,asplit=2[aout][alis0];[alis0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[alisten]"
+            ),
+            "{s}"
+        );
         assert!(s.contains("-map [vout] -map [aout]"));
         assert!(s.ends_with("-map [alisten] -c:a pcm_s16le -f fifo -fifo_format s16le -attempt_recovery 1 -recover_any_error 1 -recovery_wait_time 1 -drop_pkts_on_overflow 1 -queue_size 200 tcp://127.0.0.1:41000"));
         j.listen = None;

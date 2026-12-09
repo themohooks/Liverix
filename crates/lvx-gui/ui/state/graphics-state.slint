@@ -212,6 +212,14 @@ export global Gfx {
     in-out property <int> pg-direction;
     in property <color> sw-pg-gradient;
     in property <color> sw-pg-track;
+    // live stats: values and graphs shown (StatField::ALL order), graph
+    // colour, graph window in seconds
+    in property <[bool]> st-fields;
+    in property <[bool]> st-graphs;
+    callback toggle-stat(bool, int);
+    in-out property <string> st-accent;
+    in property <color> sw-st-accent;
+    in-out property <string> st-window;
     in-out property <string> p-path;
     in-out property <string> p-color;
     in-out property <string> p-rw;

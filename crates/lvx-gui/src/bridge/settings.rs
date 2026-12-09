@@ -38,7 +38,10 @@ pub fn connect(ui: &AppWindow) {
                 "Подключиться к серверу?",
                 "Эфир, запущенный этим окном, остановится. Следующий запуск с ярлыка снова откроет этот компьютер.",
                 "Подключиться",
-                |_| crate::shell::relaunch(vec!["gui".into(), "--connect".into()]),
+                |c| {
+                    super::listen::stop_listening(c);
+                    slint::Timer::single_shot(std::time::Duration::ZERO, || crate::shell::switch_server(None, None));
+                },
             )
         })
     });

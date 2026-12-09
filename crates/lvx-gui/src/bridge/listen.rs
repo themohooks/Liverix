@@ -54,6 +54,13 @@ fn start(c: &mut Ctx) {
     show(c, true, 0.0, true);
 }
 
+/// Stop listening (the window connects elsewhere).
+pub fn stop_listening(c: &mut Ctx) {
+    if ON.with(|on| on.borrow().is_some()) {
+        stop(c);
+    }
+}
+
 fn stop(c: &mut Ctx) {
     ON.with(|on| on.borrow_mut().take());
     show(c, false, 0.0, false);

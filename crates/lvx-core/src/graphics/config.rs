@@ -49,7 +49,11 @@ pub fn preset_layer(kind: &ElementKind) -> (i32, &'static str) {
         ElementKind::Rect { .. } | ElementKind::Group { .. } => 0,
         ElementKind::Plate { .. } | ElementKind::Text { .. } => 1,
         ElementKind::Ticker { .. } => 2,
-        ElementKind::Image { .. } | ElementKind::Clock { .. } | ElementKind::Countdown { .. } | ElementKind::Progress { .. } => 3,
+        ElementKind::Image { .. }
+        | ElementKind::Clock { .. }
+        | ElementKind::Countdown { .. }
+        | ElementKind::Progress { .. }
+        | ElementKind::Stats { .. } => 3,
     };
     LAYER_PRESETS[i]
 }

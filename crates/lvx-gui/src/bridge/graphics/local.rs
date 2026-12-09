@@ -158,6 +158,7 @@ fn draw(comp: &mut Compositor, job: &Job) -> Vec<u8> {
         item_remaining_ms: job.live.remaining_ms,
         next_program_ms: job.live.next_program_ms,
         program: Some(&job.live.program),
+        stats: None,
     };
     comp.render(&ctx).to_vec()
 }

@@ -30,6 +30,9 @@ pub struct AppState {
     pub authority: Option<Arc<dyn auth::Authority>>,
     /// Uploads in progress.
     pub uploads: Arc<upload::Uploads>,
+    /// `GET/PUT /server/settings` are served by the embedding server, which
+    /// adds the engine's part through [`routes::server`].
+    pub own_server_settings: bool,
 }
 
 impl AppState {
@@ -37,12 +40,19 @@ impl AppState {
     pub fn new(engine: Arc<Engine>) -> Self {
         let api = Arc::new(engine.app.api.clone());
         let uploads = Arc::new(upload::Uploads::new(&engine.project_root));
-        AppState { engine, api, authority: None, uploads }
+        AppState { engine, api, authority: None, uploads, own_server_settings: false }
     }
 
     /// Resolve callers with `authority` instead of the configured tokens.
     pub fn with_authority(mut self, authority: Arc<dyn auth::Authority>) -> Self {
         self.authority = Some(authority);
+        self
+    }
+
+    /// Leave `/server/settings` to the embedding server (it has settings of
+    /// its own at that path).
+    pub fn with_own_server_settings(mut self) -> Self {
+        self.own_server_settings = true;
         self
     }
 }

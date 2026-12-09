@@ -27,9 +27,11 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     crate::chrome::wire(&window);
     bridge::start(&window, &opts, prefs);
     let port = single::listen(opts.base_url.clone(), show_window);
+    CURRENT.set(Some(opts.clone()));
+    WINDOW.set(Some(window.as_weak()));
 
-    let embedded = opts.embedded_engine;
-    let has_tray = tray::start(Rc::new(move |a| on_tray(a, embedded)));
+    let has_tray = tray::start(Rc::new(on_tray));
+    HAS_TRAY.set(has_tray);
     bridge::set_tray(has_tray);
     window.window().on_close_requested(|| match bridge::close_action() {
         bridge::CloseAction::Hide => CloseRequestResponse::HideWindow,
@@ -58,34 +60,91 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     tray::stop();
     single::release(port);
     bridge::stop();
-    if let Some(args) = RELAUNCH.take() {
-        start_again(&args);
-    }
+    WINDOW.set(None);
+    CURRENT.set(None);
     result
 }
 
 thread_local! {
-    static RELAUNCH: std::cell::Cell<Option<Vec<String>>> = const { std::cell::Cell::new(None) };
+    /// The connection the window works with now.
+    static CURRENT: std::cell::RefCell<Option<GuiOptions>> = const { std::cell::RefCell::new(None) };
+    static WINDOW: std::cell::RefCell<Option<slint::Weak<AppWindow>>> = const { std::cell::RefCell::new(None) };
+    static HAS_TRAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Close the interface and start it again with `args` (sign in again,
-/// another server).
-pub fn relaunch(args: Vec<String>) {
-    RELAUNCH.set(Some(args));
-    let _ = slint::quit_event_loop();
+/// The program can start the broadcast on this computer.
+pub fn can_local() -> bool {
+    CURRENT.with(|c| c.borrow().as_ref().is_some_and(|o| o.hooks.local.is_some() || o.project.is_some()))
 }
 
-fn start_again(args: &[String]) {
-    let Ok(exe) = std::env::current_exe() else { return };
-    // the new process is supervised by itself, not by this one's supervisor
-    if let Err(e) = std::process::Command::new(exe).args(args).env_remove("LIVERIX_CRASH_LOG").spawn() {
-        eprintln!("liverix: restart failed: {e}");
+/// Another server or this computer, inside the running program: the main
+/// window steps aside for the connection screen and comes back connected
+/// to what the user chose (unchanged when the screen is closed). `url`
+/// fills in the address, `message` says why the screen is shown.
+pub fn switch_server(url: Option<String>, message: Option<String>) {
+    let Some(ui) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.upgrade())) else { return };
+    let _ = ui.hide();
+    let opened = crate::connect::open(url.as_deref(), can_local(), message.as_deref(), |choice| {
+        // the choice arrives from a callback of the connection screen
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || chosen(choice));
+    });
+    if let Err(e) = opened {
+        show_window();
+        bridge::with(move |c| c.toast(format!("Не удалось открыть окно подключения: {e}"), true));
     }
+}
+
+fn chosen(choice: crate::connect::Choice) {
+    use crate::connect::Choice;
+    let Some(current) = CURRENT.with(|c| c.borrow().clone()) else { return };
+    let next = match choice {
+        Choice::Cancel => None,
+        Choice::Server { base, token } => Some(Ok(GuiOptions {
+            base_url: base,
+            token: Some(token),
+            channel: None,
+            embedded_engine: false,
+            project: None,
+            remote: true,
+            minimized: false,
+            hooks: current.hooks.clone(),
+        })),
+        // already on this computer
+        Choice::Local if current.project.is_some() => None,
+        Choice::Local => current.hooks.local.as_ref().map(|start| start()),
+    };
+    match next {
+        None => show_window(),
+        Some(Ok(opts)) => reconnect(current, opts),
+        Some(Err(e)) => {
+            show_window();
+            bridge::with(move |c| c.toast(format!("Эфир на этом компьютере не запущен: {e}"), true));
+        }
+    }
+}
+
+/// Point the window at `next`: the interface is connected anew, the
+/// engine this process ran for `current` stops.
+fn reconnect(current: GuiOptions, next: GuiOptions) {
+    let Some(ui) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.upgrade())) else { return };
+    bridge::stop();
+    if current.embedded_engine
+        && !next.embedded_engine
+        && let Some(stop) = &current.hooks.stop_engine
+    {
+        stop();
+    }
+    single::set_url(&next.base_url);
+    bridge::start(&ui, &next, crate::prefs::UiPrefs::load());
+    bridge::set_tray(HAS_TRAY.get());
+    CURRENT.set(Some(next));
+    show_window();
 }
 
 /// A tray menu entry: actions that ask for confirmation or need input
 /// bring the window up first.
-fn on_tray(a: TrayAction, embedded_engine: bool) {
+fn on_tray(a: TrayAction) {
+    let embedded_engine = CURRENT.with(|c| c.borrow().as_ref().is_some_and(|o| o.embedded_engine));
     let state = tray::state();
     match a {
         TrayAction::Show => show_window(),

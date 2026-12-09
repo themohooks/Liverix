@@ -470,7 +470,11 @@ pub fn session_lost(c: &mut Ctx) {
 /// `switch`).
 pub fn sign_in_again(c: &mut Ctx, reason: &str) {
     let base = c.worker.api().base.clone();
-    crate::shell::relaunch(vec!["gui".into(), "--connect".into(), base, "--sign-in".into(), reason.into()]);
+    let message = if reason == "expired" { "Сеанс завершён — войдите снова" } else { "" };
+    ASKED_SIGN_IN.set(false);
+    super::listen::stop_listening(c);
+    // after this handler: the switch replaces the context it runs in
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || crate::shell::switch_server(Some(base), Some(message.into())));
 }
 
 /// Sign out of the server: the session ends and its token is forgotten.

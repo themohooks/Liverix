@@ -100,6 +100,7 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
                 project: std::env::var_os("LVX_SNAPSHOT_PROJECT").map(Into::into),
                 remote: false,
                 minimized: false,
+                hooks: Default::default(),
             };
             let prefs = crate::prefs::UiPrefs { section: name.to_string(), persist: false, ..Default::default() };
             crate::bridge::start(&ui, &opts, prefs);
@@ -131,6 +132,11 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
             window.dispatch_event(WindowEvent::PointerReleased { position, button });
         }
         pump_for(&jobs, Duration::from_millis(live.map_or(300, |_| 1500)));
+    }
+    // `LVX_SNAPSHOT_BENCH=1`: redraws of an idle window, a resize (maximize)
+    // and a status tick, timed
+    if std::env::var("LVX_SNAPSHOT_BENCH").is_ok() {
+        bench(&ui, &window, &jobs, width, height);
     }
     if name == "theme-transition" {
         ui.global::<Theme>().set_mode(ThemeMode::Light);
@@ -271,6 +277,8 @@ fn demo_state(ui: &AppWindow) {
         outputs: "rtmp://live.example/app".into(),
         manual_queue: 0,
         force_schedule: "".into(),
+        signal_alarm: "".into(),
+        loudness: "−23 LUFS".into(),
     });
 }
 
@@ -623,4 +631,60 @@ fn prepare_live(section: &str) {
             }
         });
     }
+}
+
+fn bench(ui: &AppWindow, window: &Rc<MinimalSoftwareWindow>, jobs: &Jobs, width: u32, height: u32) {
+    ui.global::<Theme>().set_animations(true);
+    let draw = |w: u32, h: u32| {
+        let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
+        let t = Instant::now();
+        let drawn = window.draw_if_needed(|r| {
+            r.render(&mut buf, w as usize);
+        });
+        (drawn, t.elapsed())
+    };
+    window.request_redraw();
+    let (_, first) = draw(width, height);
+    pump_for(jobs, Duration::from_millis(500));
+    let _ = draw(width, height);
+    // idle: nothing changes, so nothing should be drawn
+    let mut idle = 0;
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(2) {
+        slint::platform::update_timers_and_animations();
+        if draw(width, height).0 {
+            idle += 1;
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    // maximize: a bigger window, laid out and drawn
+    let (bw, bh) = (width * 3 / 2, height * 3 / 2);
+    let t = Instant::now();
+    window.set_size(slint::PhysicalSize::new(bw, bh));
+    let (_, max_draw) = draw(bw, bh);
+    let resize = t.elapsed();
+    let mut settle = 0;
+    for _ in 0..30 {
+        slint::platform::update_timers_and_animations();
+        if draw(bw, bh).0 {
+            settle += 1;
+        }
+    }
+    window.set_size(slint::PhysicalSize::new(width, height));
+    let _ = draw(width, height);
+    // a status tick: the clock of the item on air changes
+    let mut tick = Duration::ZERO;
+    for i in 0..20 {
+        let mut now = ui.global::<Air>().get_now();
+        now.elapsed = format!("00:16:{:02}", i).into();
+        now.progress = 0.5 + i as f32 / 100.0;
+        let t = Instant::now();
+        ui.global::<Air>().set_now(now);
+        draw(width, height);
+        tick += t.elapsed();
+    }
+    println!(
+        "bench: first frame {first:?}; idle redraws in 2 s: {idle}; resize+draw {resize:?} (draw {max_draw:?}), redraws after resize: {settle}/30; status tick avg {:?}",
+        tick / 20
+    );
 }

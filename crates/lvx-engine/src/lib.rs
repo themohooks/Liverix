@@ -34,6 +34,7 @@ pub mod persist;
 pub mod stats;
 pub mod storage;
 pub mod system;
+pub mod telegram;
 pub mod transfer;
 
 pub use channel::{ChannelHandle, ChannelStatus, Command, Event};

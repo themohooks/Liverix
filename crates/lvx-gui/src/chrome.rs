@@ -12,6 +12,9 @@ use slint::{ComponentHandle, Global, LogicalPosition};
 
 use crate::shell::WindowChrome;
 
+#[cfg(windows)]
+mod snap;
+
 /// Two presses on the title bar closer than this maximize the window.
 const DOUBLE_CLICK: Duration = Duration::from_millis(450);
 
@@ -64,7 +67,49 @@ where
             c.window().dispatch_event(WindowEvent::CloseRequested);
         }
     });
+    #[cfg(windows)]
+    {
+        // snap layouts over the maximize button (Windows 11); the window
+        // is subclassed once it is shown and the button laid out
+        let weak = c.as_weak();
+        let installed: std::rc::Rc<std::cell::RefCell<Option<std::rc::Rc<snap::Snap>>>> = Default::default();
+        g.on_max_rect(move |x, y, w, h| {
+            let Some(c) = weak.upgrade() else { return };
+            let scale = c.window().scale_factor();
+            let mut slot = installed.borrow_mut();
+            if slot.is_none() {
+                let Some(hwnd) = hwnd(c.window()) else { return };
+                let (w1, w2) = (weak.clone(), weak.clone());
+                let s = std::rc::Rc::new(snap::Snap::new(
+                    move |hovered, pressed| {
+                        if let Some(c) = w1.upgrade() {
+                            let g = c.global::<WindowChrome>();
+                            g.set_max_hovered(hovered);
+                            g.set_max_pressed(pressed);
+                        }
+                    },
+                    move || {
+                        if let Some(c) = w2.upgrade() {
+                            toggle_maximize(c.window());
+                        }
+                    },
+                ));
+                if !snap::install(hwnd, s.clone()) {
+                    return;
+                }
+                *slot = Some(s);
+            }
+            if let Some(s) = slot.as_ref() {
+                s.place(x, y, w, h, scale);
+            }
+        });
+    }
     let weak = c.as_weak();
+    // After maximize/restore the first frame can be drawn before the
+    // surface has its new size: the old picture stays in a corner of the
+    // grown window, the rest black, until something else redraws. Draw
+    // again once the size has settled.
+    let settle = slint::Timer::default();
     g.on_resized(move || {
         if let Some(c) = weak.upgrade() {
             let maximized = c.window().is_maximized();
@@ -72,6 +117,13 @@ where
             if g.get_maximized() != maximized {
                 g.set_maximized(maximized);
             }
+            c.window().request_redraw();
+            let weak = weak.clone();
+            settle.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(120), move || {
+                if let Some(c) = weak.upgrade() {
+                    c.window().request_redraw();
+                }
+            });
         }
     });
 }
@@ -90,6 +142,18 @@ pub fn decorate(window: &slint::Window) {
         #[cfg(not(windows))]
         let _ = w;
     });
+}
+
+/// The window's handle, once it has one (shown).
+#[cfg(windows)]
+fn hwnd(window: &slint::Window) -> Option<isize> {
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window
+        .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+            _ => None,
+        })
+        .flatten()
 }
 
 #[cfg(windows)]

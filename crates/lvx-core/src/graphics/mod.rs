@@ -18,6 +18,7 @@ mod plate_style;
 mod program;
 mod scene;
 mod shape;
+mod stats;
 mod template;
 mod timezone;
 
@@ -28,6 +29,7 @@ pub use plate_style::*;
 pub use program::*;
 pub use scene::*;
 pub use shape::*;
+pub use stats::*;
 pub use template::*;
 pub use timezone::*;
 

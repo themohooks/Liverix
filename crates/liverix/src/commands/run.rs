@@ -57,7 +57,8 @@ pub fn run(ctx: &Ctx, api: bool) -> Result<()> {
 }
 
 /// GUI: connect to a server (signing in when it asks for it) or run on this
-/// computer, starting an embedded engine first.
+/// computer, starting an embedded engine first. Switching between servers
+/// and this computer later happens inside the running window ([`hooks`]).
 #[cfg(feature = "gui")]
 pub fn gui(ctx: &Ctx, connect: Option<String>, sign_in: Option<&str>, minimized: bool) -> Result<()> {
     let Some(url) = connect else {
@@ -80,12 +81,8 @@ pub fn gui(ctx: &Ctx, connect: Option<String>, sign_in: Option<&str>, minimized:
         lvx_gui::Choice::Server { base, token } => open(ctx, base, Some(token), true, minimized),
         lvx_gui::Choice::Cancel => Ok(()),
         lvx_gui::Choice::Local => {
-            let root = if ctx.root.join(lvx_core::project::APP_FILE).exists() { ctx.root.clone() } else { crate::desktop::project() };
-            let local = Ctx { root, channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
-            if !local.root.join(lvx_core::project::APP_FILE).exists() {
-                super::init::run(&local, "main", false)?;
-            }
-            gui_local(&local, minimized)
+            let opts = local_options(&local_ctx(ctx)?, minimized)?;
+            lvx_gui::run(opts).map_err(|e| anyhow::anyhow!("GUI error: {e}"))
         }
     }
 }
@@ -108,12 +105,65 @@ fn open(ctx: &Ctx, base: String, token: Option<String>, remote: bool, minimized:
         project: None,
         remote,
         minimized,
+        hooks: hooks(ctx),
     })
     .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
 }
 
+/// The project for "work on this computer": this one if it is a project,
+/// else the remembered one; created when missing.
+#[cfg(feature = "gui")]
+fn local_ctx(ctx: &Ctx) -> Result<Ctx> {
+    let root = if ctx.root.join(lvx_core::project::APP_FILE).exists() { ctx.root.clone() } else { crate::desktop::project() };
+    let local = Ctx { root, channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
+    if !local.root.join(lvx_core::project::APP_FILE).exists() {
+        super::init::run(&local, "main", false)?;
+    }
+    Ok(local)
+}
+
+/// What the window needs to switch inside the program: start this
+/// computer's engine, stop the one it started.
+#[cfg(feature = "gui")]
+fn hooks(ctx: &Ctx) -> lvx_gui::Hooks {
+    let base = Ctx { root: ctx.root.clone(), channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
+    lvx_gui::Hooks {
+        local: Some(std::sync::Arc::new(move || local_ctx(&base).and_then(|c| local_options(&c, false)).map_err(|e| e.to_string()))),
+        stop_engine: Some(std::sync::Arc::new(stop_embedded)),
+    }
+}
+
+/// The engine started by this process: its stop switch and thread.
+#[cfg(feature = "gui")]
+static EMBEDDED: std::sync::Mutex<Option<(watch::Sender<bool>, std::thread::JoinHandle<()>)>> = std::sync::Mutex::new(None);
+
+/// Stop the embedded engine and wait for it (its broadcast ends, its
+/// address is free again).
+#[cfg(feature = "gui")]
+fn stop_embedded() {
+    let Some((tx, handle)) = EMBEDDED.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+    let _ = tx.send(true);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while !handle.is_finished() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    if handle.is_finished() {
+        let _ = handle.join();
+    } else {
+        tracing::warn!("embedded engine is still stopping");
+    }
+}
+
 #[cfg(feature = "gui")]
 fn gui_local(ctx: &Ctx, minimized: bool) -> Result<()> {
+    let opts = local_options(ctx, minimized)?;
+    lvx_gui::run(opts).map_err(|e| anyhow::anyhow!("GUI error: {e}"))
+}
+
+/// Options for the window on this computer's project, starting its engine
+/// unless it already runs.
+#[cfg(feature = "gui")]
+fn local_options(ctx: &Ctx, minimized: bool) -> Result<lvx_gui::GuiOptions> {
     let project = ctx.project()?;
     // the next start from a shortcut opens the same project
     crate::desktop::remember(&ctx.root);
@@ -137,15 +187,15 @@ fn gui_local(ctx: &Ctx, minimized: bool) -> Result<()> {
     if running.is_none() {
         let (tx, rx) = watch::channel(false);
         let ctx2 = Ctx { root: ctx.root.clone(), channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             if let Err(e) = super::block_on(serve(&ctx2, true, rx)) {
                 tracing::error!("embedded engine failed: {e}");
             }
         });
-        std::mem::forget(tx);
+        *EMBEDDED.lock().unwrap_or_else(|e| e.into_inner()) = Some((tx, handle));
         embedded_engine = true;
     }
-    lvx_gui::run(lvx_gui::GuiOptions {
+    Ok(lvx_gui::GuiOptions {
         base_url: base,
         token,
         channel: ctx.channel.clone(),
@@ -153,6 +203,6 @@ fn gui_local(ctx: &Ctx, minimized: bool) -> Result<()> {
         project: Some(ctx.root.clone()),
         remote: false,
         minimized,
+        hooks: hooks(ctx),
     })
-    .map_err(|e| anyhow::anyhow!("GUI error: {e}"))
 }

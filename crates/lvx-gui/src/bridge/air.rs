@@ -376,6 +376,7 @@ pub fn element_kind_name(k: &ElementKind) -> &'static str {
         ElementKind::Countdown { target: lvx_core::graphics::CountdownTarget::ProgramRemaining, .. } => "до конца передачи",
         ElementKind::Countdown { .. } => "таймер",
         ElementKind::Progress { .. } => "прогресс передачи",
+        ElementKind::Stats { .. } => "статистика эфира",
         ElementKind::Rect { .. } => "фигура",
         ElementKind::Plate { .. } => "плашка",
         ElementKind::Group { .. } => "композиция",

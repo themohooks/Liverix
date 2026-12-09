@@ -21,6 +21,28 @@ import { ToggleChips } from "../rules/form-parts.slint";
 import { PlateSection } from "plate-props.slint";
 import { TextStyleSection } from "text-style.slint";
 
+// values (or graphs) of the live stats element, in StatField::ALL order
+component StatChips inherits VerticalLayout {
+    in property <string> title;
+    in property <[bool]> values;
+    in property <bool> graph;
+    // graphs exist only for values that change in time
+    property <[string]> labels: ["FPS", "Битрейт", "Скорость", "Кадры", "Потери", "Дубли", "Задержка", "Громкость", "CPU", "Память", "Аптайм", "Видео", "Кодек", "Выходы", "Перезапуски"];
+    spacing: Theme.sp1;
+    Label {
+        text: root.title;
+        type-style: Theme.label-medium;
+        color: Theme.color.on-surface-variant;
+    }
+    if !root.graph: ToggleChips { labels: root.labels; values: root.values; from: 0; to: 4; toggled(i) => { Gfx.toggle-stat(false, i); } }
+    if !root.graph: ToggleChips { labels: root.labels; values: root.values; from: 4; to: 8; toggled(i) => { Gfx.toggle-stat(false, i); } }
+    if !root.graph: ToggleChips { labels: root.labels; values: root.values; from: 8; to: 12; toggled(i) => { Gfx.toggle-stat(false, i); } }
+    if !root.graph: ToggleChips { labels: root.labels; values: root.values; from: 12; to: 15; toggled(i) => { Gfx.toggle-stat(false, i); } }
+    if root.graph: ToggleChips { labels: root.labels; values: root.values; from: 0; to: 3; toggled(i) => { Gfx.toggle-stat(true, i); } }
+    if root.graph: ToggleChips { labels: root.labels; values: root.values; from: 4; to: 7; toggled(i) => { Gfx.toggle-stat(true, i); } }
+    if root.graph: ToggleChips { labels: root.labels; values: root.values; from: 7; to: 10; toggled(i) => { Gfx.toggle-stat(true, i); } }
+}
+
 component AnchorGrid inherits Rectangle {
     width: 3 * 28px + 2 * 4px;
     height: self.width;
@@ -285,6 +307,26 @@ export component PropertiesPanel inherits Rectangle {
                         color: Theme.color.on-surface-variant;
                     }
                 }
+                if Gfx.p-kind == 9: HorizontalLayout {
+                    spacing: Theme.sp2;
+                    Field { min-width: 56px; label: "Ширина"; text <=> Gfx.p-rw; mono: true; }
+                    Field { min-width: 56px; label: "Высота"; text <=> Gfx.p-rh; mono: true; }
+                    Field { min-width: 56px; label: "Скругление"; text <=> Gfx.p-radius; mono: true; }
+                }
+                if Gfx.p-kind == 9: ColorField { label: "Фон"; value <=> Gfx.p-color; swatch: Gfx.sw-p-color; }
+                if Gfx.p-kind == 9: HorizontalLayout {
+                    spacing: Theme.sp2;
+                    ColorField { horizontal-stretch: 2; label: "Цвет графиков"; value <=> Gfx.st-accent; swatch: Gfx.sw-st-accent; }
+                    Field { horizontal-stretch: 1; label: "Окно графиков, с"; text <=> Gfx.st-window; mono: true; }
+                }
+                if Gfx.p-kind == 9: StatChips { title: "Показатели"; values: Gfx.st-fields; graph: false; }
+                if Gfx.p-kind == 9: StatChips { title: "Графики"; values: Gfx.st-graphs; graph: true; }
+                if Gfx.p-kind == 9: Label {
+                    text: "Значения обновляются раз в секунду, пока канал в эфире. В редакторе — пример данных.";
+                    wrap: word-wrap;
+                    type-style: Theme.body-small;
+                    color: Theme.color.on-surface-variant;
+                }
                 if Gfx.p-kind == 4: HorizontalLayout {
                     spacing: Theme.sp2;
                     Field {
@@ -359,7 +401,7 @@ export component PropertiesPanel inherits Rectangle {
             }
             if Gfx.p-kind == 5 || Gfx.p-kind == 7 || Gfx.p-kind == 8: ShapeSection { }
 
-            if Gfx.p-kind <= 3 || Gfx.p-kind == 7: TextStyleSection { }
+            if Gfx.p-kind <= 3 || Gfx.p-kind == 7 || Gfx.p-kind == 9: TextStyleSection { }
 
             FormSection {
                 title: "Анимация";

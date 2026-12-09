@@ -21,6 +21,8 @@
 | Метод | Путь | Описание |
 |---|---|---|
 | GET | `/version` | версия |
+| POST | `/telegram/bot` | проверить токен бота (admin): `{"token"}` → `{"name": "@bot"}` |
+| POST | `/telegram/chats` | чаты, где бот недавно получал сообщения (admin): `{"token"}` → `[{"id", "name"}]` |
 | GET | `/system` | загрузка компьютера: процессор (общая и по ядрам), память, файл подкачки, диски (место, чтение/запись в секунду), сеть, время работы, процессы Liverix и FFmpeg |
 | GET | `/channels` | состояние всех каналов |
 | POST | `/channels` | создать канал (admin): `{"id", "name", "copy_from", "directory"}` — настройки копируются без выходов, автозапуск выключен; необязательный `directory` — абсолютный путь существующей родительской папки на сервере, внутри создаётся `<id>` |
@@ -94,6 +96,8 @@
 | GET, POST | `/fonts` | шрифты сервера, файлы шрифтов канала и скачанные семейства (`{"system", "files", "families"}`); добавить файл `{"path"}` |
 | POST | `/fonts/google` | скачать семейство Google Fonts в канал: `{"family": "PT Sans"}` (обычное, жирное, курсив) |
 | GET, PUT | `/config` | параметры канала (admin) |
+| POST | `/telegram/test` | отправить сообщение правила сейчас (admin): `{"rule": TelegramRule, "telegram": TelegramConfig}` — `telegram` необязателен (по умолчанию сохранённые настройки). Ответ `{"ok", "errors": […]}` |
+| POST | `/telegram/card.png` | PNG картинки правила с живыми переменными и кадром эфира (admin): `{"card": TelegramCard}` |
 | GET | `/asrun?from=YYYY-MM-DD&to=…&format=json\|csv` | журнал фактического эфира |
 | GET | `/stats?from=…&to=…&format=json\|csv` | статистика: показы, реклама, анонсы, отклонения |
 

@@ -8,7 +8,9 @@
 mod app;
 mod channel;
 mod record;
+mod telegram;
 
 pub use app::*;
 pub use channel::*;
 pub use record::*;
+pub use telegram::*;

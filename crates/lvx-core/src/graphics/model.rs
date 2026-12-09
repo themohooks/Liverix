@@ -96,6 +96,26 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
 
+pub fn stats_style() -> TextStyle {
+    TextStyle { size: 22.0, background: None, padding: 0.0, ..Default::default() }
+}
+
+pub fn stats_background() -> String {
+    "#0B0F19C8".into()
+}
+
+pub fn stats_accent() -> String {
+    "#4FC3F7".into()
+}
+
+pub fn stats_radius() -> f32 {
+    10.0
+}
+
+pub fn stats_window() -> u32 {
+    120
+}
+
 fn track_color() -> String {
     "#FFFFFF40".into()
 }
@@ -265,6 +285,30 @@ pub enum ElementKind {
         /// A picture inside the plate (logo, photo of the guest).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         icon: Option<PlateIcon>,
+    },
+    /// Live broadcast statistics for engineers: figures of the output
+    /// (frame rate, bitrate, dropped frames, loudness, load…) and graphs of
+    /// their recent history.
+    Stats {
+        width: f32,
+        height: f32,
+        #[serde(default = "super::default_stat_fields")]
+        fields: Vec<super::StatField>,
+        #[serde(default = "super::default_stat_graphs")]
+        graphs: Vec<super::StatField>,
+        /// Font, size and colour of the values.
+        #[serde(default = "stats_style")]
+        style: TextStyle,
+        #[serde(default = "stats_background")]
+        background: String,
+        /// Captions and graphs.
+        #[serde(default = "stats_accent")]
+        accent: String,
+        #[serde(default = "stats_radius")]
+        radius: f32,
+        /// Seconds of history a graph shows.
+        #[serde(default = "stats_window")]
+        window_s: u32,
     },
     /// Composition: children are placed relative to this element.
     Group { children: Vec<String> },

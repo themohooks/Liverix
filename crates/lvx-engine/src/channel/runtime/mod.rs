@@ -10,6 +10,7 @@ mod backup;
 mod control;
 mod graphics;
 mod items;
+mod live;
 mod program;
 mod publish;
 mod signal;
@@ -93,6 +94,8 @@ pub struct Runtime {
     signal: signal::SignalWatch,
     /// Failover of a live stream that stopped.
     backup: backup::Backup,
+    /// Readings for stats elements (see `sample_stats`).
+    live: live::Live,
 }
 
 impl Runtime {
@@ -146,6 +149,7 @@ impl Runtime {
             program: Default::default(),
             epg_due: None,
             idle_replan_at: None,
+            live: Default::default(),
             subs: None,
             signal: signal::SignalWatch::default(),
             backup: Default::default(),

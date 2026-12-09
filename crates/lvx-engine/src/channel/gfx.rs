@@ -35,6 +35,8 @@ pub struct GfxState {
     pub manual: HashMap<String, Manual>,
     /// Last evaluated active set (for status).
     pub active: Vec<ActiveGraphic>,
+    /// Live figures of the output for stats elements.
+    pub stats: Option<Arc<lvx_core::graphics::LiveStats>>,
 }
 
 pub type SharedGfx = Arc<Mutex<GfxState>>;
@@ -316,9 +318,12 @@ fn peer_closed(stream: &TcpStream) -> bool {
     }
 }
 
+/// Nothing measured yet: stats elements on air show zeros, not samples.
+static EMPTY_STATS: std::sync::LazyLock<lvx_core::graphics::LiveStats> = std::sync::LazyLock::new(Default::default);
+
 /// Evaluate the active set and render one frame at `at`.
 fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at: WallTime) {
-    let (active, vars, remaining, next_ms, program) = {
+    let (active, vars, remaining, next_ms, program, stats) = {
         let mut st = lock(shared);
         if st.cfg_version != *version {
             comp.set_config(st.cfg.clone());
@@ -328,7 +333,7 @@ fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at
         st.active = active.clone();
         let remaining = st.on_air.as_ref().map(|(it, s)| (it.duration_ms - diff_ms(at, *s)).max(0)).unwrap_or(0);
         let next_ms = st.next_program_start.map(|t| diff_ms(t, at));
-        (active, st.vars.clone(), remaining, next_ms, st.program.clone())
+        (active, st.vars.clone(), remaining, next_ms, st.program.clone(), st.stats.clone())
     };
     comp.render_live(&FrameContext {
         now: at,
@@ -337,6 +342,7 @@ fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at
         item_remaining_ms: remaining,
         next_program_ms: next_ms,
         program: program.as_ref(),
+        stats: Some(stats.as_deref().unwrap_or(&EMPTY_STATS)),
     });
 }
 

@@ -59,6 +59,28 @@ pub struct GuiOptions {
     /// Start hidden in the notification area (`gui --minimized`, used by
     /// the start-with-the-system entry); without a tray icon: minimized.
     pub minimized: bool,
+    /// What the program around the interface does for it when the user
+    /// switches between servers and this computer.
+    pub hooks: Hooks,
+}
+
+/// Start the broadcast on this computer: the options to open it with.
+pub type StartLocal = std::sync::Arc<dyn Fn() -> Result<GuiOptions, String> + Send + Sync>;
+
+/// Switching servers happens inside the running program: these start and
+/// stop the broadcast engine of this computer.
+#[derive(Clone, Default)]
+pub struct Hooks {
+    /// Start (or find running) the engine of this computer's project.
+    pub local: Option<StartLocal>,
+    /// Stop the engine this process started (its broadcast ends).
+    pub stop_engine: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for Hooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hooks").field("local", &self.local.is_some()).field("stop_engine", &self.stop_engine.is_some()).finish()
+    }
 }
 
 pub use connect::{Choice, forget_token, is_local_url, normalize_url};

@@ -14,6 +14,7 @@ use crate::images::ImageCache;
 use crate::layout::fit_size;
 use crate::plate::{PlateLook, render_plate};
 use crate::shape::render_shape;
+use crate::stats::{StatsLook, render_stats, stats_key};
 use crate::text::render_text;
 
 /// A pre-rendered element. The pixmap may be larger than the element box
@@ -75,7 +76,7 @@ impl SpriteFactory {
                 continue;
             }
             self.cache.retain(|key, _| {
-                !["text", "rect", "plate", "progress"].iter().any(|kind| key.starts_with(&format!("{kind}|{}|", before.id)))
+                !["text", "rect", "plate", "progress", "stats"].iter().any(|kind| key.starts_with(&format!("{kind}|{}|", before.id)))
             });
             if let ElementKind::Image { path } = &before.kind {
                 let same_path = after.is_some_and(|e| matches!(&e.kind, ElementKind::Image { path: next } if next == path));
@@ -199,6 +200,36 @@ impl SpriteFactory {
                 };
                 let p = render_plate(&look, fields, &texts, &mut self.fonts, &mut self.images)?;
                 self.store(key, Sprite { pixmap: Arc::new(p.pixmap), ox: p.ox, oy: p.oy, w: p.w, h: p.h })
+            }
+            ElementKind::Stats { width, height, fields, graphs, style, background, accent, radius, window_s } => {
+                let demo;
+                let stats = match ctx.stats {
+                    Some(s) => s,
+                    None => {
+                        demo = lvx_core::graphics::LiveStats::demo();
+                        &demo
+                    }
+                };
+                let look = StatsLook {
+                    w: el.placement.width.unwrap_or(*width).max(8.0),
+                    h: el.placement.height.unwrap_or(*height).max(8.0),
+                    fields,
+                    graphs,
+                    style,
+                    background,
+                    accent,
+                    radius: *radius,
+                    window_s: *window_s,
+                };
+                let key = format!("stats|{}|{}|{}|{}", el.id, look.w, look.h, stats_key(&look, stats));
+                if let Some(s) = self.cache.get(&key) {
+                    return Some(s.clone());
+                }
+                // one picture per element at a time: drop the previous one
+                let prefix = format!("stats|{}|", el.id);
+                self.cache.retain(|k, _| !k.starts_with(&prefix));
+                let pm = render_stats(&look, stats, &mut self.fonts)?;
+                self.store(key, Sprite::plain(Arc::new(pm)))
             }
             ElementKind::Ticker { .. } | ElementKind::Group { .. } => None,
         }

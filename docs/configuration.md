@@ -229,6 +229,43 @@ freeze_secs = 10.0               # сколько секунд неподвиж�
 
 Если поток в эфире пропадает (ошибка или нет данных `[fallback] stall_secs` секунд), канал не уходит к следующей передаче, а держит её время: переключается на резервные адреса потока (`backup_urls` в library.json) по порядку, затем ставит ролики плейлиста `[fallback] playlist`, а без него — заставку. Раз в `retry_primary_secs` секунд проверяется основной адрес; как только он отвечает, эфир возвращается к нему. Каждое переключение пишется в журнал.
 
+### Сообщения в Telegram
+
+```toml
+[telegram]
+enabled = true
+token = "123456789:AA…"          # токен бота от @BotFather
+chats = [
+  { id = "-1001234567890", name = "Дежурные" },   # группа или канал: бот должен быть в нём (в канале — администратором)
+  { id = "@my_channel", name = "Анонсы" },
+]
+
+[[telegram.rules]]
+id = "now"
+trigger = "program_started"      # program_started | item_started | before_program | air_started | air_stopped
+                                 # encoder_down | encoder_restored | signal_problem | critical | manual
+text = "▶ {channel}: в эфире «{title}»"
+# chats = ["@my_channel"]        # куда; не задано — во все чаты
+# lead_min = 5                   # для before_program: за сколько минут
+# cooldown_s = 600               # не чаще раза в N секунд
+# html = true                    # разметка Telegram HTML (<b>, <i>, <a href>)
+# silent = true                  # без звука у получателей
+
+[telegram.rules.card]            # картинка к сообщению; без неё — только текст
+width = 1280
+height = 720
+background = "#101828"
+layers = [
+  { kind = "frame" },                                              # кадр эфира на весь размер (или x, y, w, h)
+  { kind = "rect", y = 520, w = 1280, h = 200, color = "#000000B0" },
+  { kind = "text", text = "{title}", x = 48, y = 596, size = 64, bold = true },
+  { kind = "image", path = "logo.png", x = 1100, y = 40, w = 140, h = 140 },
+]
+```
+
+Сообщения отправляет сервер: окно программы для этого не нужно. Переменные текста и картинки — те же, что у графики (`{title}`, `{channel}`, `{time}`, `{date}`, `{next_program_title}`, `{next_program_start}`, `{minutes_to_next_program}`, `{block}` …), плюс `{event}` (что случилось), `{problem}` и `{error}` (для сбоев), `{fps}`, `{bitrate}`, `{dropped}`. Слой `text` поддерживает несколько строк (`
+`), `align = "left" | "center" | "right"` (для `right` координата `x` — правый край), `font`, `color`, `size`, `bold`; `rect` — `color` и `radius`; `image` — файл PNG/JPEG/WebP (путь относительно папки канала или полный). Ошибки доставки пишутся в журнал канала. В окне программы — «Настройки» → «Telegram»: токен с проверкой, поиск чатов, правила, конструктор картинки с предпросмотром и кнопка проверочного сообщения.
+
 `video_codec = "auto"` выбирает первый рабочий аппаратный энкодер (NVENC, QSV, AMF, VideoToolbox, VAAPI). Если ни один не работает, используется libx264.
 
 ## library.json
@@ -541,6 +578,7 @@ conditions = { kinds = ["program"] }
 - `clock` — часы и дата (`format` в формате strftime, например `"%H:%M"` или `"%d.%m.%Y"`);
 - `countdown` — таймер (`target = "item_remaining" | "next_program" | "program_remaining"`; `format = "auto" | "hh_mm_ss" | "mm_ss" | "minutes"`). `program_remaining` — время до конца передачи: блока сетки, в котором идёт текущий ролик; `exclude = ["ad", "promo"]` — типы контента, которые не входят в отсчёт (реклама и анонсы внутри передачи);
 - `progress` — прогресс-бар передачи, заполняется по мере её хода: `width`, `height`, `color` (заполнение), `gradient` (второй цвет заполнения), `track` (цвет полосы), `radius`, `target = "program" | "item"`, `exclude` (как у таймера), `direction = "left_to_right" | "right_to_left" | "bottom_to_top" | "top_to_bottom"`, оформление полосы в `shape` (рамка, тень, наклон, текстура);
+- `stats` — статистика эфира для инженера: значения и графики в реальном времени. `fields` — что показать: `fps`, `bitrate`, `speed`, `frames`, `dropped`, `duplicated`, `lag`, `loudness`, `cpu`, `memory`, `uptime`, `resolution`, `codec`, `outputs`, `restarts`; `graphs` — графики (для `fps`, `bitrate`, `speed`, `lag`, `loudness`, `cpu`, `memory`, `dropped`, `duplicated`); `window_s` — сколько секунд истории на графике (10–600); `width`, `height`, `background`, `accent` (цвет графиков), `radius`, стиль текста в `style`. Значения обновляются раз в секунду, пока идёт эфир; в редакторе показан пример данных. Те же значения доступны в тексте как переменные `{stats_fps}`, `{stats_bitrate}`, `{stats_cpu}` …;
 - `rect` — фигура (`color`, `width`, `height`, `radius`, оформление в `shape`);
 - `plate` — плашка с несколькими строками текста, растущая по тексту (см. ниже);
 - `group` — композиция из `children`.

@@ -34,6 +34,7 @@ pub mod render;
 pub mod reports;
 pub mod server;
 pub mod status;
+pub mod telegram;
 pub mod thumbs;
 pub mod transfer;
 
@@ -102,16 +103,23 @@ pub fn router(state: AppState) -> Router {
         .route("/fonts/google", post(fonts::google_download))
         .route("/uploads", post(crate::upload::create_for_channel))
         .route("/config", get(config::get_config).put(config::put_config))
+        .route("/telegram/test", post(telegram::test))
+        .route("/telegram/card.png", post(telegram::card))
         .route("/asrun", get(reports::asrun))
         .route("/stats", get(reports::stats));
-    let api = Router::new()
+    let mut api = Router::new();
+    if !state.own_server_settings {
+        api = api.route("/server/settings", get(server::get_settings).put(server::put_settings));
+    }
+    let api = api
         .route("/channels", get(status::channels).post(status::create_channel))
         .route("/events", get(crate::ws::events_all))
         .route("/logs", get(reports::logs))
         .route("/fonts/google", get(fonts::google_search))
         .route("/version", get(status::version))
+        .route("/telegram/bot", post(telegram::bot))
+        .route("/telegram/chats", post(telegram::chats))
         .route("/system", get(status::system))
-        .route("/server/settings", get(server::get_settings).put(server::put_settings))
         .route("/server/backup", post(server::backup_now))
         .route("/server/backups", get(server::backups))
         .route("/server/storage", get(server::storage_usage))

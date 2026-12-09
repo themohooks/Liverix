@@ -1,0 +1,564 @@
+// Settings → Telegram: messages of the selected channel to Telegram chats
+// through a bot, with {variables} of the programme and of the event, and a
+// picture made in the card constructor (broadcast frame, text, images).
+
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Card, CardHeader, CardStyle } from "../../components/card.slint";
+import { Switch } from "../../components/switch.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { IconButton } from "../../components/icon-button.slint";
+import { Interactive } from "../../components/interactive.slint";
+import { FilterChip } from "../../components/chips.slint";
+import { Select } from "../../components/select.slint";
+import { TextField } from "../../components/text-field.slint";
+import { Tg } from "../../state/telegram-state.slint";
+
+component Hint inherits Label {
+    wrap: word-wrap;
+    type-style: Theme.body-small;
+    color: Theme.color.on-surface-variant;
+}
+
+// a field that marks the draft as changed on every edit
+component TgField inherits TextField {
+    container-color: Theme.color.surface-container-low;
+    edited => {
+        Tg.changed();
+    }
+}
+
+// one selectable row of a list (chats, rules, layers)
+component Row inherits Interactive {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> current;
+    height: Theme.dense(36px, 40px);
+    radius: Theme.radius-xs;
+    background: root.current ? Theme.color.secondary-container : transparent;
+    state-tint: Theme.color.on-surface;
+    @children
+}
+
+component Vars inherits HorizontalLayout {
+    property <[string]> names: ["{title}", "{channel}", "{time}", "{date}", "{next_program_title}", "{next_program_start}",
+        "{minutes_to_next_program}", "{block}", "{event}", "{problem}", "{fps}", "{bitrate}"];
+    spacing: 0;
+    alignment: start;
+    for v[i] in root.names: HorizontalLayout {
+        padding-right: Theme.sp1;
+        FilterChip {
+            text: v;
+            selected: false;
+            toggled => {
+                Tg.insert-var(v);
+            }
+        }
+    }
+}
+
+export component TelegramSettings inherits VerticalLayout {
+    spacing: Theme.sp4;
+    init => {
+        Tg.open();
+    }
+    if !Tg.available: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Telegram";
+            subtitle: "Выберите канал. Настройки сообщений доступны администратору.";
+        }
+    }
+    if Tg.available: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Бот Telegram";
+            subtitle: "Сообщения о передачах и сбоях эфира в чаты и каналы Telegram. Создайте бота у @BotFather, добавьте его в нужные чаты (в канал — администратором) и вставьте токен.";
+        }
+        Switch {
+            text: "Отправлять сообщения";
+            checked <=> Tg.enabled;
+            toggled => {
+                Tg.changed();
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            TgField {
+                horizontal-stretch: 1;
+                label: "Токен бота";
+                text <=> Tg.token;
+                placeholder: "123456789:AA…";
+                input-type: InputType.password;
+                mono: true;
+                supporting: Tg.bot;
+                error: Tg.bot-ok ? "" : (Tg.bot != "" ? Tg.bot : "");
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Button {
+                    text: "Проверить";
+                    variant: ButtonVariant.tonal;
+                    enabled: !Tg.busy && Tg.token != "";
+                    clicked => {
+                        Tg.check-bot();
+                    }
+                }
+            }
+        }
+    }
+    if Tg.available: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Чаты";
+            subtitle: "Id чата: число (у групп и каналов начинается с -100) или @имя публичного канала. «Найти» показывает чаты, где бот недавно получал сообщения.";
+            Button {
+                text: "Найти";
+                variant: ButtonVariant.text;
+                icon: Icons.search;
+                has-icon: true;
+                enabled: !Tg.busy && Tg.token != "";
+                clicked => {
+                    Tg.find-chats();
+                }
+            }
+        }
+        for c[i] in Tg.chats: HorizontalLayout {
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                text: c.name == "" ? c.id : c.name;
+                type-style: Theme.body-medium;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Label {
+                text: c.id;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.delete;
+                tooltip: "Убрать чат";
+                clicked => {
+                    Tg.remove-chat(i);
+                }
+            }
+        }
+        if Tg.chats.length == 0: Hint {
+            text: "Чатов пока нет.";
+        }
+        for c[i] in Tg.found: HorizontalLayout {
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                text: "Найден: " + c.name + "  (" + c.id + ")";
+                type-style: Theme.body-medium;
+                color: Theme.color.primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Button {
+                text: "Добавить";
+                variant: ButtonVariant.text;
+                clicked => {
+                    Tg.add-found(i);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            TextField {
+                horizontal-stretch: 1;
+                label: "Id чата";
+                text <=> Tg.new-chat-id;
+                mono: true;
+                container-color: Theme.color.surface-container-low;
+            }
+            TextField {
+                horizontal-stretch: 1;
+                label: "Название";
+                text <=> Tg.new-chat-name;
+                container-color: Theme.color.surface-container-low;
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Button {
+                    text: "Добавить";
+                    variant: ButtonVariant.tonal;
+                    enabled: Tg.new-chat-id != "";
+                    clicked => {
+                        Tg.add-chat();
+                    }
+                }
+            }
+        }
+    }
+    if Tg.available: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Правила";
+            subtitle: "Когда отправлять и что. Текст и картинка берут {переменные} из программы и из события.";
+            Button {
+                text: "Правило";
+                variant: ButtonVariant.text;
+                icon: Icons.add;
+                has-icon: true;
+                clicked => {
+                    Tg.rule-add();
+                }
+            }
+        }
+        for r[i] in Tg.rules: Row {
+            current: i == Tg.rule;
+            clicked => {
+                Tg.rule-select(i);
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: Theme.sp2;
+                Label {
+                    horizontal-stretch: 1;
+                    text: r.title;
+                    type-style: Theme.label-large;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Label {
+                    horizontal-stretch: 2;
+                    text: r.detail;
+                    type-style: Theme.body-small;
+                    color: Theme.color.on-surface-variant;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: r.on;
+                        toggled(v) => {
+                            Tg.rule-toggle(i, v);
+                        }
+                    }
+                }
+            }
+        }
+        if Tg.rules.length == 0: Hint {
+            text: "Правил нет. Добавьте, например, «Началась передача» — с кадром эфира и названием.";
+        }
+    }
+    if Tg.available && Tg.rule >= 0: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Сообщение";
+            subtitle: "Выбранное правило";
+            Button {
+                text: "Отправить проверку";
+                variant: ButtonVariant.text;
+                icon: Icons.campaign;
+                has-icon: true;
+                enabled: !Tg.busy;
+                clicked => {
+                    Tg.test();
+                }
+            }
+            IconButton {
+                icon: Icons.delete;
+                tooltip: "Удалить правило";
+                clicked => {
+                    Tg.rule-remove();
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            Select {
+                horizontal-stretch: 2;
+                label: "Когда";
+                options: Tg.triggers;
+                current-index <=> Tg.r-trigger;
+                container-color: Theme.color.surface-container-low;
+                selected => {
+                    Tg.changed();
+                }
+            }
+            if Tg.r-trigger == 2: TgField {
+                horizontal-stretch: 1;
+                label: "За сколько минут";
+                text <=> Tg.r-lead;
+                mono: true;
+            }
+            TgField {
+                horizontal-stretch: 1;
+                label: "Не чаще, чем раз в (с)";
+                text <=> Tg.r-cooldown;
+                mono: true;
+            }
+        }
+        if Tg.chats.length > 1: VerticalLayout {
+            spacing: Theme.sp1;
+            Label {
+                text: "Куда (ничего не выбрано — во все чаты)";
+                type-style: Theme.label-medium;
+                color: Theme.color.on-surface-variant;
+            }
+            HorizontalLayout {
+                spacing: 0;
+                alignment: start;
+                for c[i] in Tg.chats: HorizontalLayout {
+                    padding-right: Theme.sp1;
+                    FilterChip {
+                        text: c.name == "" ? c.id : c.name;
+                        selected: Tg.r-chats[i];
+                        toggled => {
+                            Tg.rule-toggle-chat(i);
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.sp1;
+            Label {
+                text: "Текст";
+                type-style: Theme.label-medium;
+                color: Theme.color.on-surface-variant;
+            }
+            TextEdit {
+                height: 96px;
+                text <=> Tg.r-text;
+                wrap: word-wrap;
+                edited => {
+                    Tg.changed();
+                }
+            }
+            Vars { }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp4;
+            alignment: start;
+            Switch {
+                text: "HTML-разметка (<b>, <i>, <a>)";
+                checked <=> Tg.r-html;
+                toggled => {
+                    Tg.changed();
+                }
+            }
+            Switch {
+                text: "Без звука";
+                checked <=> Tg.r-silent;
+                toggled => {
+                    Tg.changed();
+                }
+            }
+            Switch {
+                text: "С картинкой";
+                checked <=> Tg.r-card;
+                toggled => {
+                    Tg.changed();
+                }
+            }
+        }
+    }
+    if Tg.available && Tg.rule >= 0 && Tg.r-card: Card {
+        card-style: CardStyle.low;
+        CardHeader {
+            title: "Картинка";
+            subtitle: "Слои рисуются по порядку, снизу вверх. «Кадр эфира» — снимок того, что сейчас в эфире.";
+            Button {
+                text: "Обновить";
+                variant: ButtonVariant.text;
+                icon: Icons.refresh;
+                has-icon: true;
+                enabled: !Tg.previewing;
+                clicked => {
+                    Tg.refresh-preview();
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp4;
+            VerticalLayout {
+                horizontal-stretch: 3;
+                spacing: Theme.sp2;
+                Rectangle {
+                    height: self.width * 9 / 16;
+                    border-radius: Theme.radius-xs;
+                    background: Theme.color.surface-container-highest;
+                    clip: true;
+                    if Tg.has-preview: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Tg.preview;
+                        image-fit: contain;
+                    }
+                    if !Tg.has-preview: Label {
+                        text: Tg.previewing ? "Рисуем…" : "Нет предпросмотра";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: Theme.color.on-surface-variant;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.sp2;
+                    TgField { label: "Ширина"; text <=> Tg.c-w; mono: true; }
+                    TgField { label: "Высота"; text <=> Tg.c-h; mono: true; }
+                    TgField { label: "Фон"; text <=> Tg.c-bg; mono: true; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 2;
+                spacing: Theme.sp1;
+                HorizontalLayout {
+                    spacing: 0;
+                    alignment: start;
+                    for k[i] in ["Текст", "Картинка", "Прямоугольник", "Кадр эфира"]: HorizontalLayout {
+                        padding-right: Theme.sp1;
+                        Button {
+                            text: k;
+                            variant: ButtonVariant.outlined;
+                            icon: Icons.add;
+                            has-icon: true;
+                            clicked => {
+                                Tg.layer-add(i);
+                            }
+                        }
+                    }
+                }
+                for l[i] in Tg.layers: Row {
+                    current: i == Tg.layer;
+                    clicked => {
+                        Tg.layer-select(i);
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 4px;
+                        spacing: Theme.sp2;
+                        Label {
+                            horizontal-stretch: 1;
+                            text: l.title;
+                            type-style: Theme.body-medium;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if i == Tg.layer: IconButton {
+                            icon: Icons.arrow-upward;
+                            tooltip: "Выше";
+                            clicked => {
+                                Tg.layer-move(1);
+                            }
+                        }
+                        if i == Tg.layer: IconButton {
+                            icon: Icons.arrow-downward;
+                            tooltip: "Ниже";
+                            clicked => {
+                                Tg.layer-move(-1);
+                            }
+                        }
+                        if i == Tg.layer: IconButton {
+                            icon: Icons.delete;
+                            tooltip: "Удалить слой";
+                            clicked => {
+                                Tg.layer-remove();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if Tg.layer >= 0: VerticalLayout {
+            spacing: Theme.sp2;
+            if Tg.l-kind == 0: TgField {
+                label: "Текст слоя";
+                text <=> Tg.l-text;
+                supporting: "Переменные: {title}, {channel}, {time}, {next_program_title}… Перенос строки — \\n";
+            }
+            if Tg.l-kind == 1: HorizontalLayout {
+                spacing: Theme.sp2;
+                TgField {
+                    horizontal-stretch: 1;
+                    label: "Файл картинки";
+                    text <=> Tg.l-path;
+                    supporting: "PNG / JPEG / WebP; путь на сервере, относительно папки канала или полный";
+                }
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    Button {
+                        text: "Обзор…";
+                        variant: ButtonVariant.tonal;
+                        clicked => {
+                            Tg.layer-browse();
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.sp2;
+                TgField { label: "X"; text <=> Tg.l-x; mono: true; }
+                TgField { label: "Y"; text <=> Tg.l-y; mono: true; }
+                TgField { label: Tg.l-kind == 0 ? "Ширина (0 — авто)" : "Ширина"; text <=> Tg.l-w; mono: true; }
+                TgField { label: Tg.l-kind == 0 ? "Высота (0 — авто)" : "Высота"; text <=> Tg.l-h; mono: true; }
+                if Tg.l-kind != 1: TgField { label: "Скругление"; text <=> Tg.l-radius; mono: true; }
+            }
+            if Tg.l-kind == 0 || Tg.l-kind == 2: HorizontalLayout {
+                spacing: Theme.sp2;
+                TgField { label: "Цвет"; text <=> Tg.l-color; mono: true; }
+                if Tg.l-kind == 0: TgField { label: "Размер"; text <=> Tg.l-size; mono: true; }
+                if Tg.l-kind == 0: Select {
+                    label: "Выравнивание";
+                    options: ["Слева", "По центру", "Справа"];
+                    current-index <=> Tg.l-align;
+                    container-color: Theme.color.surface-container-low;
+                    selected => {
+                        Tg.changed();
+                    }
+                }
+                if Tg.l-kind == 0: VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        text: "Жирный";
+                        checked <=> Tg.l-bold;
+                        toggled => {
+                            Tg.changed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if Tg.available && (Tg.dirty || Tg.error != ""): HorizontalLayout {
+        spacing: Theme.sp2;
+        alignment: end;
+        Label {
+            horizontal-stretch: 1;
+            text: Tg.error;
+            color: Theme.color.error;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        Button {
+            text: "Отменить";
+            variant: ButtonVariant.text;
+            enabled: Tg.dirty;
+            clicked => {
+                Tg.revert();
+            }
+        }
+        Button {
+            text: "Сохранить";
+            icon: Icons.save;
+            has-icon: true;
+            enabled: Tg.dirty;
+            clicked => {
+                Tg.save();
+            }
+        }
+    }
+}

@@ -549,6 +549,9 @@ pub struct ChannelConfig {
     /// Folders whose new files are added to the library automatically.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch: Vec<WatchFolder>,
+    /// Messages to Telegram chats on events of the channel.
+    #[serde(default, skip_serializing_if = "super::TelegramConfig::is_empty")]
+    pub telegram: super::TelegramConfig,
 }
 
 /// A folder watched for new media files. Files are referenced in place.
@@ -681,6 +684,7 @@ impl ChannelConfig {
             watch: vec![],
             subtitles: SubtitleConfig::default(),
             monitor: MonitorConfig::default(),
+            telegram: Default::default(),
         }
     }
 }

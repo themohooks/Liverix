@@ -28,7 +28,7 @@ use slint::{Color, ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer,
 use lvx_core::Dur;
 use lvx_core::graphics::{
     AnimKind, Animation, CountdownTarget, Element, ElementKind, FillDirection, GraphicRule, GraphicsConfig, Placement, ProgressTarget,
-    TextStyle, TimeFormat,
+    StatField, TextStyle, TimeFormat,
 };
 
 use super::{Ctx, vec_model, with};
@@ -119,6 +119,7 @@ fn kind_id(k: &ElementKind) -> &'static str {
         ElementKind::Group { .. } => "group",
         ElementKind::Plate { .. } => "plate",
         ElementKind::Progress { .. } => "progress",
+        ElementKind::Stats { .. } => "stats",
     }
 }
 
@@ -140,6 +141,7 @@ fn kind_index(k: &ElementKind) -> i32 {
         ElementKind::Group { .. } => 6,
         ElementKind::Plate { .. } => 7,
         ElementKind::Progress { .. } => 8,
+        ElementKind::Stats { .. } => 9,
     }
 }
 
@@ -216,6 +218,7 @@ pub fn connect(ui: &AppWindow) {
     g.on_toggle_hidden(|i| with(move |c| toggle_flag(c, i as usize, true)));
     g.on_toggle_locked(|i| with(move |c| toggle_flag(c, i as usize, false)));
     g.on_toggle_exclude(|i| with(move |c| toggle_exclude(c, i as usize)));
+    g.on_toggle_stat(|graph, i| with(move |c| toggle_stat(c, graph, i as usize)));
     g.on_live(|a| with(move |c| live(c, a.as_str())));
     g.on_render(|| {
         with(|c| {
@@ -500,6 +503,18 @@ fn props(c: &mut Ctx) {
             g.set_p_path(s(path.clone()));
             None
         }
+        ElementKind::Stats { width, height, fields, graphs, style, background, accent, radius, window_s } => {
+            g.set_p_rw(s(fmt_num(*width)));
+            g.set_p_rh(s(fmt_num(*height)));
+            g.set_p_radius(s(fmt_num(*radius)));
+            g.set_p_color(s(background.clone()));
+            g.set_st_accent(s(accent.clone()));
+            g.set_sw_st_accent(color_of(accent));
+            g.set_st_window(s(window_s.to_string()));
+            g.set_st_fields(vec_model(StatField::ALL.iter().map(|f| fields.contains(f)).collect()));
+            g.set_st_graphs(vec_model(StatField::ALL.iter().map(|f| graphs.contains(f)).collect()));
+            Some(style.clone())
+        }
         ElementKind::Rect { color, width, height, radius, shape } => {
             g.set_p_color(s(color.clone()));
             g.set_sw_p_color(color_of(color));
@@ -559,6 +574,7 @@ fn swatches(c: &Ctx) {
     g.set_sw_s_bg(color_of(&g.get_s_bg()));
     g.set_sw_pg_gradient(color_of(&g.get_pg_gradient()));
     g.set_sw_pg_track(color_of(&g.get_pg_track()));
+    g.set_sw_st_accent(color_of(&g.get_st_accent()));
     design::swatches(&g);
 }
 
@@ -693,6 +709,17 @@ fn props_changed(c: &mut Ctx) {
             }
         }
         ElementKind::Image { .. } => ElementKind::Image { path: g.get_p_path().trim().to_string() },
+        ElementKind::Stats { width, height, fields, graphs, style, background, accent, radius, window_s } => ElementKind::Stats {
+            width: num("Ширина", g.get_p_rw(), width).max(80.0),
+            height: num("Высота", g.get_p_rh(), height).max(40.0),
+            radius: num("Скругление", g.get_p_radius(), radius).max(0.0),
+            background: color("Фон", g.get_p_color(), true).unwrap_or(background),
+            accent: color("Цвет графиков", g.get_st_accent(), true).unwrap_or(accent),
+            window_s: num("Окно графиков", g.get_st_window(), window_s as f32).clamp(10.0, 600.0) as u32,
+            style: style_from(&style, &g, &mut color, &mut num),
+            fields,
+            graphs,
+        },
         ElementKind::Rect { color: old, width, height, radius, shape } => {
             let mut extra = Vec::new();
             let shape = design::read_shape(&g, &shape, &mut num, &mut color, &mut extra);
@@ -902,6 +929,31 @@ fn nudge(c: &mut Ctx, dx: f32, dy: f32) {
 
 /// Count / stop counting content kind `KINDS[i]` (programme countdown,
 /// progress bar).
+/// Show or hide one value (or its graph) of the live stats element.
+fn toggle_stat(c: &mut Ctx, graph: bool, i: usize) {
+    let Some(sel) = c.gfx.selected else { return };
+    let Some(f) = StatField::ALL.get(i).copied() else { return };
+    mutate(c, None, move |cfg| {
+        let Some(e) = cfg.elements.get_mut(sel) else { return };
+        if let ElementKind::Stats { fields, graphs, .. } = &mut e.kind {
+            let list = if graph { graphs } else { fields };
+            match list.iter().position(|x| *x == f) {
+                Some(p) => {
+                    list.remove(p);
+                }
+                None => {
+                    // keep the order of StatField::ALL
+                    let at = list.iter().position(|x| StatField::ALL.iter().position(|a| a == x) > Some(i)).unwrap_or(list.len());
+                    list.insert(at, f);
+                }
+            }
+        }
+    });
+    update_item(c, sel);
+    props(c);
+    flags(c);
+}
+
 fn toggle_exclude(c: &mut Ctx, i: usize) {
     let Some(sel) = c.gfx.selected else { return };
     let Some(k) = KINDS.get(i).copied() else { return };
@@ -1005,6 +1057,23 @@ fn add(c: &mut Ctx, kind: &str) {
             lvx_core::graphics::Anchor::BottomLeft,
             96.0,
             60.0,
+        ),
+        "stats" => (
+            ElementKind::Stats {
+                width: 520.0,
+                height: 420.0,
+                fields: lvx_core::graphics::default_stat_fields(),
+                graphs: lvx_core::graphics::default_stat_graphs(),
+                style: lvx_core::graphics::stats_style(),
+                background: lvx_core::graphics::stats_background(),
+                accent: lvx_core::graphics::stats_accent(),
+                radius: lvx_core::graphics::stats_radius(),
+                window_s: lvx_core::graphics::stats_window(),
+            },
+            "Статистика эфира",
+            lvx_core::graphics::Anchor::TopLeft,
+            40.0,
+            40.0,
         ),
         "ticker" => (
             ElementKind::Ticker { text: "{ticker}".into(), style: style.clone(), speed: 120.0, width: None },

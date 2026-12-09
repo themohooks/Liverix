@@ -27,6 +27,9 @@ pub struct FrameContext<'a> {
     /// The programme on air (programme countdown and progress bar); `None`
     /// — they follow the item.
     pub program: Option<&'a ProgramClock>,
+    /// Live figures of the output for stats elements; `None` — sample
+    /// figures (editor previews).
+    pub stats: Option<&'a lvx_core::graphics::LiveStats>,
 }
 
 pub struct Compositor {
@@ -456,6 +459,7 @@ mod tests {
             item_remaining_ms: 0,
             next_program_ms: None,
             program: None,
+            stats: None,
         });
         let p = px(&c, 2, 2);
         assert!(p[0].abs_diff(0xC0) <= 1 && p[1].abs_diff(0x18) <= 1 && p[3] == 0x80, "{p:?}");
@@ -479,7 +483,15 @@ mod tests {
         let mut c = Compositor::new(40, 40, cfg, Path::new("."));
         let vars = HashMap::new();
         let active = [active("low"), active("selected"), active("high")];
-        let ctx = FrameContext { now: now(), active: &active, vars: &vars, item_remaining_ms: 0, next_program_ms: None, program: None };
+        let ctx = FrameContext {
+            now: now(),
+            active: &active,
+            vars: &vars,
+            item_remaining_ms: 0,
+            next_program_ms: None,
+            program: None,
+            stats: None,
+        };
         let atlas = image::load_from_memory(&c.png_edit_layers(&ctx, "selected", 20).unwrap()).unwrap().to_rgba8();
         assert_eq!(atlas.dimensions(), (20, 60));
         assert_eq!(atlas.get_pixel(2, 2).0, [255, 0, 0, 255]);
@@ -497,7 +509,15 @@ mod tests {
         let mut c = Compositor::new(50, 50, cfg.clone(), Path::new("."));
         let vars = HashMap::new();
         let active = [active("a")];
-        let ctx = FrameContext { now: now(), active: &active, vars: &vars, item_remaining_ms: 0, next_program_ms: None, program: None };
+        let ctx = FrameContext {
+            now: now(),
+            active: &active,
+            vars: &vars,
+            item_remaining_ms: 0,
+            next_program_ms: None,
+            program: None,
+            stats: None,
+        };
         let sprite = c.sprites.sprite(&cfg.elements[0], &ctx).unwrap();
         let mut moved = cfg;
         moved.elements[0].placement.x = 20.0;
@@ -525,11 +545,27 @@ mod tests {
         let mut c = Compositor::new(100, 50, cfg, Path::new("."));
         let vars = HashMap::new();
         let act = vec![active("a"), active("b")];
-        c.render(&FrameContext { now: now(), active: &act, vars: &vars, item_remaining_ms: 0, next_program_ms: None, program: None });
+        c.render(&FrameContext {
+            now: now(),
+            active: &act,
+            vars: &vars,
+            item_remaining_ms: 0,
+            next_program_ms: None,
+            program: None,
+            stats: None,
+        });
         assert_eq!(px(&c, 2, 2), [255, 0, 0, 255]);
         assert_eq!(px(&c, 97, 47), [0, 0, 255, 255]);
         assert_eq!(px(&c, 50, 25), [0, 0, 0, 0]);
-        c.render(&FrameContext { now: now(), active: &[], vars: &vars, item_remaining_ms: 0, next_program_ms: None, program: None });
+        c.render(&FrameContext {
+            now: now(),
+            active: &[],
+            vars: &vars,
+            item_remaining_ms: 0,
+            next_program_ms: None,
+            program: None,
+            stats: None,
+        });
         assert_eq!(px(&c, 2, 2), [0, 0, 0, 0]);
     }
 
@@ -557,6 +593,7 @@ mod tests {
             item_remaining_ms: 0,
             next_program_ms: None,
             program: None,
+            stats: None,
         });
         assert_eq!(px(&c, 26, 12), [0, 255, 0, 255]);
         assert_eq!(px(&c, 22, 12), [0, 0, 0, 0]);
@@ -574,8 +611,15 @@ mod tests {
         let vars = HashMap::new();
         let start = now();
         let show = [ActiveGraphic { shown_ms: 0, ..active("logo") }];
-        let frame =
-            |at, active| FrameContext { now: at, active, vars: &vars, item_remaining_ms: 1000, next_program_ms: None, program: None };
+        let frame = |at, active| FrameContext {
+            now: at,
+            active,
+            vars: &vars,
+            item_remaining_ms: 1000,
+            next_program_ms: None,
+            program: None,
+            stats: None,
+        };
         c.render_live(&frame(start, &show));
         c.render_live(&frame(lvx_core::add_ms(start, 600), &show));
         assert_eq!(px(&c, 2, 2)[3], 255, "the new clip must not restart the logo animation");
@@ -612,7 +656,15 @@ mod tests {
         // leftmost opaque column of the band
         let left_edge = |c: &mut Compositor, at: WallTime, shown: Ms| {
             let act = [ActiveGraphic { shown_ms: shown, ..active("tk") }];
-            c.render(&FrameContext { now: at, active: &act, vars: &vars, item_remaining_ms: 0, next_program_ms: None, program: None });
+            c.render(&FrameContext {
+                now: at,
+                active: &act,
+                vars: &vars,
+                item_remaining_ms: 0,
+                next_program_ms: None,
+                program: None,
+                stats: None,
+            });
             (0..c.width()).find(|x| (0..c.height()).any(|y| px(c, *x, y)[3] > 0)).unwrap_or(c.width())
         };
         let t0 = now();
@@ -651,6 +703,7 @@ mod tests {
             item_remaining_ms: 0,
             next_program_ms: None,
             program: None,
+            stats: None,
         });
         if c.sprites.fonts.get(None).is_some() {
             let opaque = c.out.chunks_exact(4).filter(|p| p[3] == 255).count();
