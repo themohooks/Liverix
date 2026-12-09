@@ -131,7 +131,16 @@ fn scene(id: &str, secs: i64) -> MediaItem {
 }
 
 fn scene_rule(id: &str, trigger: Trigger, items: &[&str], secs: Option<i64>) -> InsertionRule {
-    rule(id, trigger, InsertAction::Scene { items: items.iter().map(|s| s.to_string()).collect(), duration: secs.map(crate::Dur::secs) })
+    rule(
+        id,
+        trigger,
+        InsertAction::Scene {
+            items: items.iter().map(|s| s.to_string()).collect(),
+            duration: secs.map(crate::Dur::secs),
+            until: None,
+            max: None,
+        },
+    )
 }
 
 #[test]
@@ -233,7 +242,7 @@ fn empty_or_improbable_timed_insert_never_cuts_content() {
     let r = fx.plan(at(10, 50), at(11, 5));
     assert!(!r.items[0].truncated);
     fx.add(vec![scene("hour", 10)]);
-    fx.rules.rules[0].action = InsertAction::Scene { items: vec!["hour".into()], duration: None };
+    fx.rules.rules[0].action = InsertAction::Scene { items: vec!["hour".into()], duration: None, until: None, max: None };
     fx.rules.rules[0].probability = 0.0;
     let r = fx.plan(at(10, 50), at(11, 5));
     assert!(!r.items[0].truncated);
@@ -332,4 +341,61 @@ fn scene_at_the_start_of_a_one_item_block_before_a_follow_block() {
     let r = fx.plan(at(6, 0), at(7, 40));
     let s = r.items.iter().find(|i| i.media == "hour" && i.rule.is_some()).unwrap_or_else(|| panic!("fires: {:?}", ids(&r)));
     assert_eq!(s.start, at(7, 10) + chrono::Duration::seconds(10));
+}
+
+#[test]
+fn scene_stretched_to_the_next_full_hour() {
+    use crate::rules::SceneEnd;
+    let mut fx = with_jingles();
+    fx.add(vec![scene("clock", 10)]);
+    let mut rule = scene_rule("s", Trigger::Hourly { minute: 59, second: 0 }, &["clock"], None);
+    rule.time_conflict = crate::rules::TimeConflict::Truncate;
+    if let InsertAction::Scene { until, .. } = &mut rule.action {
+        *until = Some(SceneEnd::Round { minutes: 60 });
+    }
+    fx.rules.rules.push(rule);
+    let r = fx.plan(at(10, 50), at(11, 30));
+    let s = r.items.iter().find(|i| i.media == "clock").unwrap();
+    assert_eq!(s.start, at(10, 59));
+    assert_eq!(s.end(), at(11, 0), "ends at the full hour");
+    assert_eq!(s.end_at, Some(at(11, 0)));
+    assert_contiguous(&r);
+}
+
+#[test]
+fn scene_end_moments() {
+    use crate::rules::SceneEnd;
+    let t = |h, m, s| day().and_hms_opt(h, m, s).unwrap();
+    let midnight = SceneEnd::AtTimes { times: vec![NaiveTime::from_hms_opt(0, 0, 0).unwrap()] };
+    let next_day = day().succ_opt().unwrap().and_hms_opt(0, 0, 0).unwrap();
+    assert_eq!(midnight.end_for(t(23, 59, 46), None), Some(next_day));
+    assert_eq!(SceneEnd::Round { minutes: 30 }.end_for(t(10, 29, 59), None), Some(t(10, 30, 0)));
+    assert_eq!(SceneEnd::Round { minutes: 30 }.end_for(t(10, 30, 0), None), Some(t(11, 0, 0)));
+    assert_eq!(SceneEnd::NextFixed.end_for(t(10, 0, 0), Some(t(10, 5, 0))), Some(t(10, 5, 0)));
+    assert_eq!(SceneEnd::NextFixed.end_for(t(10, 0, 0), None), None);
+}
+
+#[test]
+fn scene_until_the_next_fixed_block_and_too_long_is_skipped() {
+    use crate::rules::SceneEnd;
+    let mut fx = Fx::new();
+    fx.add(vec![prog("a", 20), prog("n", 10), MediaItem::scene("sc", MediaKind::Program, Dur::secs(10), crate::media::Scene::default())])
+        .playlist("main", &["a"])
+        .playlist("news", &["n"]);
+    fx.blocks = vec![fixed("day", 10, 0, pl_src("main")), fixed("news", 10, 50, pl_src("news"))];
+    let mut rule = scene_rule("s", Trigger::BlockEnd, &["sc"], None);
+    if let InsertAction::Scene { until, max, .. } = &mut rule.action {
+        *until = Some(SceneEnd::NextFixed);
+        *max = Some(crate::Dur::mins(15));
+    }
+    fx.rules.rules.push(rule);
+    let r = fx.plan(at(10, 0), at(11, 0));
+    let s = r.items.iter().find(|i| i.media == "sc").expect("scene");
+    assert_eq!(s.end(), at(10, 50), "{:?}", ids(&r));
+    // limit of 5 minutes: 10 minutes left — no scene
+    if let InsertAction::Scene { max, .. } = &mut fx.rules.rules[0].action {
+        *max = Some(crate::Dur::mins(5));
+    }
+    let r = fx.plan(at(10, 0), at(11, 0));
+    assert!(r.items.iter().all(|i| i.media != "sc"), "{:?}", ids(&r));
 }

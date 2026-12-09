@@ -19,6 +19,10 @@ where
         for it in &req.prefix {
             let mut it = it.clone();
             it.start = t;
+            if let Some(e) = it.end_at {
+                // it still ends at its moment, wherever it now starts
+                it.duration_ms = crate::diff_ms(e, t).max(1000);
+            }
             t = it.end();
             self.hist.planned.record(&it.media, it.start);
             self.st.commit(&it);
@@ -50,6 +54,7 @@ where
             fade_out_ms: 0,
             cursor_after: None,
             skip_on_manual: false,
+            end_at: None,
         }
     }
 
@@ -77,6 +82,7 @@ where
             fade_out_ms: 0,
             cursor_after: None,
             skip_on_manual: true,
+            end_at: None,
         }
     }
 

@@ -67,18 +67,30 @@ where
                     self.push_interstitial(m, Origin::Rule, t, inst, Some(r));
                 }
             }
-            InsertAction::Scene { items, duration } => {
+            InsertAction::Scene { items, duration, until, max } => {
                 let cands: Vec<&'a MediaItem> = if items.is_empty() {
                     self.inp.library.items.iter().filter(|m| m.enabled && m.is_scene()).collect()
                 } else {
                     items.iter().filter_map(|i| self.media(i)).filter(|m| m.enabled && m.is_scene()).collect()
                 };
-                let len = duration.map(|d| d.ms()).filter(|d| *d > 0);
+                // stretched to a moment of the schedule: counted from here
+                let end_at = match until {
+                    Some(u) => {
+                        let limit = max.unwrap_or(crate::rules::SCENE_UNTIL_MAX).ms();
+                        match u.end_for(*t, self.next_fixed) {
+                            Some(e) if crate::diff_ms(e, *t) >= 1000 && crate::diff_ms(e, *t) <= limit => Some(e),
+                            _ => return,
+                        }
+                    }
+                    None => None,
+                };
+                let len = end_at.map(|e| crate::diff_ms(e, *t)).or(duration.map(|d| d.ms())).filter(|d| *d > 0);
                 let cands: Vec<&'a MediaItem> = cands.into_iter().filter(|m| len.is_some() || m.play_duration() > 0).collect();
                 if let Some(m) = self.select(&r.id, &cands, r.select, r.no_repeat) {
                     self.push_interstitial(m, Origin::Rule, t, inst, Some(r));
                     if let (Some(ms), Some(it)) = (len, self.out.last_mut()) {
                         it.duration_ms = ms;
+                        it.end_at = end_at;
                         *t = it.end();
                     }
                 }

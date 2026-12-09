@@ -171,6 +171,7 @@ impl Scheduler {
             fade_out_ms: 0,
             cursor_after: None,
             skip_on_manual: false,
+            end_at: None,
         })
     }
 
@@ -210,6 +211,7 @@ impl Scheduler {
             fade_out_ms: 0,
             cursor_after: None,
             skip_on_manual: true,
+            end_at: None,
         }
     }
 
@@ -323,7 +325,7 @@ mod tests {
             name: "r".into(),
             enabled: true,
             trigger: Trigger::AfterPlaylist { playlist: "day".into() },
-            action: InsertAction::Scene { items: vec!["sc".into()], duration: None },
+            action: InsertAction::Scene { items: vec!["sc".into()], duration: None, until: None, max: None },
             conditions: Conditions::default(),
             select: SelectMode::Sequential,
             probability: 1.0,

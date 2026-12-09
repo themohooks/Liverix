@@ -110,13 +110,66 @@ pub enum InsertAction {
     /// Arbitrary media (one picked).
     Media { items: Vec<String> },
     /// A scene (one picked from `items`; empty — any enabled scene) shown
-    /// for `duration` (`None` — the scene's own length).
+    /// for `duration` (`None` — the scene's own length), or until `until`.
     Scene {
         #[serde(default)]
         items: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duration: Option<Dur>,
+        /// The scene ends at a moment of the schedule instead: its length
+        /// is counted from where it actually starts (and again on air).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<SceneEnd>,
+        /// With `until`: a scene that would last longer than this is not
+        /// inserted (`None` — one hour).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<Dur>,
     },
+}
+
+/// Where a scene inserted by a rule ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SceneEnd {
+    /// At the next of these clock times (`00:00:00` — midnight).
+    AtTimes { times: Vec<NaiveTime> },
+    /// At the next round time: a multiple of `minutes` from midnight
+    /// (60 — the next full hour, 30 — :00 or :30).
+    Round { minutes: u32 },
+    /// When the next programme with a fixed start begins.
+    NextFixed,
+}
+
+/// Default limit of a scene stretched to a moment of the schedule.
+pub const SCENE_UNTIL_MAX: Dur = Dur(3_600_000);
+
+impl SceneEnd {
+    /// The end for a scene starting at `start` (`next_fixed`: start of the
+    /// next fixed programme, if known). Never `start` itself.
+    pub fn end_for(&self, start: WallTime, next_fixed: Option<WallTime>) -> Option<WallTime> {
+        match self {
+            SceneEnd::AtTimes { times } => {
+                let mut best: Option<WallTime> = None;
+                for day in [start.date(), start.date().succ_opt()?] {
+                    for t in times {
+                        let at = day.and_time(*t);
+                        if at > start && best.is_none_or(|b| at < b) {
+                            best = Some(at);
+                        }
+                    }
+                }
+                best
+            }
+            SceneEnd::Round { minutes } => {
+                let step = i64::from((*minutes).clamp(1, 1440)) * 60;
+                let secs = i64::from(start.time().num_seconds_from_midnight());
+                // a start a few ms past a mark still ends at the next one
+                let next = (secs / step + 1) * step;
+                Some(start.date().and_hms_opt(0, 0, 0)? + chrono::Duration::seconds(next))
+            }
+            SceneEnd::NextFixed => next_fixed.filter(|f| *f > start),
+        }
+    }
 }
 
 fn one_usize() -> usize {

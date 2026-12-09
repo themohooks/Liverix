@@ -70,6 +70,10 @@ pub struct RundownItem {
     pub cursor_after: Option<(String, Cursor)>,
     #[serde(default)]
     pub skip_on_manual: bool,
+    /// The item ends at this moment whenever it starts (a scene stretched
+    /// to a time of the schedule): on air its length is counted anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_at: Option<WallTime>,
 }
 
 impl RundownItem {

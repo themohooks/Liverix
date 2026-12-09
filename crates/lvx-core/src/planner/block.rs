@@ -53,6 +53,7 @@ where
         until: WallTime,
     ) -> WallTime {
         let b = inst.block;
+        self.next_fixed = hard_end;
         let src = self.src_for(b, items_done);
         match src {
             Src::Empty => {

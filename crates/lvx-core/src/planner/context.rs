@@ -23,6 +23,8 @@ pub(super) struct Planner<'a, 'h> {
     pub(super) warnings: Vec<PlanWarning>,
     pub(super) seq: u64,
     pub(super) uid_base: String,
+    /// Start of the next fixed-time block after the one being filled.
+    pub(super) next_fixed: Option<WallTime>,
 }
 
 /// A block occurrence being planned.

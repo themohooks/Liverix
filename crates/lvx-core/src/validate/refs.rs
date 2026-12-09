@@ -130,7 +130,12 @@ fn rules(ch: &ChannelData, r: &mut Report) {
                     r.error(&loc, format!("unknown media '{i}'"));
                 }
             }
-            InsertAction::Scene { items, duration } => {
+            InsertAction::Scene { items, duration, until, .. } => {
+                if let Some(crate::rules::SceneEnd::AtTimes { times }) = until
+                    && times.is_empty()
+                {
+                    r.error(&loc, "scene end: no times given");
+                }
                 for i in items {
                     match ch.library.get(i) {
                         None => r.error(&loc, format!("unknown media '{i}'")),

@@ -89,6 +89,13 @@ impl Runtime {
     /// [`Self::start_item`] from address `source` of a stream (0 = main).
     pub(super) async fn start_item_from(&mut self, mut item: RundownItem, offset_ms: i64, source: usize) -> bool {
         self.ensure_probed(&item.media).await;
+        if let Some(end) = item.end_at
+            && offset_ms == 0
+        {
+            // stretched to a moment of the schedule: ends there, however
+            // early or late it starts
+            item.duration_ms = diff_ms(end, now()).max(1000);
+        }
         if item.truncated && self.closing.is_none() && self.opening.is_empty() {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
             if let Some(next) = self.sched.rundown.items.first()

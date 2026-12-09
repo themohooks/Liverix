@@ -154,12 +154,22 @@ export component WhatSection inherits FormSection {
     icon: Icons.playlist-add;
     if Rules.scope == "scenes": HorizontalLayout {
         spacing: Theme.sp3;
-        TextField {
-            width: 200px;
+        Select {
+            width: 280px;
             label: "Длительность";
+            options: ["Своя у сцены", "Задать вручную", "До времени суток", "До круглого времени", "До передачи с точным временем"];
+            current-index <=> Rules.f-smode;
+            container-color: root.field-bg;
+            selected => {
+                Rules.form-changed();
+            }
+        }
+        if Rules.f-smode == 1: TextField {
+            width: 160px;
+            label: "Сколько";
             text <=> Rules.f-sdur;
             error: Rules.e-sdur;
-            placeholder: "своя у сцены";
+            placeholder: "00:01:00";
             supporting: "ЧЧ:ММ:СС";
             mono: true;
             container-color: root.field-bg;
@@ -167,6 +177,54 @@ export component WhatSection inherits FormSection {
                 Rules.form-changed();
             }
         }
+        if Rules.f-smode == 2: TextField {
+            horizontal-stretch: 1;
+            label: "До";
+            text <=> Rules.f-stimes;
+            error: Rules.e-sdur;
+            placeholder: "00:00:00";
+            supporting: "ближайшее из времён, через запятую";
+            mono: true;
+            container-color: root.field-bg;
+            edited => {
+                Rules.form-changed();
+            }
+        }
+        if Rules.f-smode == 3: Select {
+            width: 200px;
+            label: "До";
+            options: ["целой минуты", "кратного 5 минутам", "кратного 10 минутам", "четверти часа", "получаса", "целого часа"];
+            current-index <=> Rules.f-sround;
+            container-color: root.field-bg;
+            selected => {
+                Rules.form-changed();
+            }
+        }
+        if Rules.f-smode >= 2: TextField {
+            width: 160px;
+            label: "Не дольше";
+            text <=> Rules.f-smax;
+            error: Rules.e-smax;
+            placeholder: "01:00:00";
+            supporting: "иначе не вставлять";
+            mono: true;
+            container-color: root.field-bg;
+            edited => {
+                Rules.form-changed();
+            }
+        }
+        if Rules.f-smode < 2: Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+    if Rules.scope == "scenes" && Rules.f-smode >= 2: Label {
+        text: "Сцена заканчивается ровно в этот момент: длительность считается от того, когда она фактически началась, и пересчитывается в эфире, если расписание сдвинулось. Пример: начало в 23:59:46, «до времени суток» 00:00:00 — сцена идёт 14 секунд.";
+        wrap: word-wrap;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+    }
+    if Rules.scope == "scenes": HorizontalLayout {
+        spacing: Theme.sp3;
         Label {
             horizontal-stretch: 1;
             vertical-alignment: center;

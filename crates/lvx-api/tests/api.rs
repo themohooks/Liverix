@@ -155,8 +155,7 @@ async fn playlist_crud_and_plan_preview() {
 async fn playlist_ids_cannot_leave_the_playlists_folder() {
     let dir = project(vec![]);
     let app = app(&dir).await;
-    let (st, _) =
-        call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"..\\..\\..\\..\\test","entries":[]}"#)).await;
+    let (st, _) = call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"..\\..\\..\\..\\test","entries":[]}"#)).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     let (st, _) = call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"../../escape","entries":[]}"#)).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);

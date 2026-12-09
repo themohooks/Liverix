@@ -37,15 +37,23 @@ pub fn action_text(a: &InsertAction) -> String {
         InsertAction::AdBreak { ad_break } => format!("рекламный блок «{ad_break}»"),
         InsertAction::Promos { count, .. } => format!("анонсы × {count}"),
         InsertAction::Media { items } => format!("ролик: {}", items.join(", ")),
-        InsertAction::Scene { items, duration } => {
+        InsertAction::Scene { items, duration, until, .. } => {
             let what = match items.len() {
                 0 => "любая сцена".to_string(),
                 1 => format!("сцена «{}»", items[0]),
                 n => format!("одна из {n} сцен"),
             };
-            match duration {
-                Some(d) => format!("{what} на {d}"),
-                None => what,
+            use lvx_core::rules::SceneEnd;
+            match (until, duration) {
+                (Some(SceneEnd::AtTimes { times }), _) => {
+                    format!("{what} до {}", times.iter().map(|t| t.format("%H:%M:%S").to_string()).collect::<Vec<_>>().join(" / "))
+                }
+                (Some(SceneEnd::Round { minutes: 60 }), _) => format!("{what} до целого часа"),
+                (Some(SceneEnd::Round { minutes: 1 }), _) => format!("{what} до целой минуты"),
+                (Some(SceneEnd::Round { minutes }), _) => format!("{what} до кратного {minutes} мин"),
+                (Some(SceneEnd::NextFixed), _) => format!("{what} до передачи с точным временем"),
+                (None, Some(d)) => format!("{what} на {d}"),
+                (None, None) => what,
             }
         }
     }

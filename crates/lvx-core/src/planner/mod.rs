@@ -190,6 +190,7 @@ pub fn plan_req(input: &PlanInput, state: &PlanState, req: &PlanRequest) -> Rund
         out: Vec::new(),
         warnings: Vec::new(),
         seq: 0,
+        next_fixed: None,
         uid_base: format!("{}-{}", req.from.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
     };
     p.push_prefix(req);
@@ -216,6 +217,7 @@ pub fn ad_break_now(input: &PlanInput, state: &PlanState, ad_break: &str, at: Wa
         out: Vec::new(),
         warnings: Vec::new(),
         seq: 0,
+        next_fixed: None,
         uid_base: format!("manual-{}-{}", at.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
     };
     let items = p.build_ad_break(brk, at, Some(ad_break), false, 0);
@@ -234,6 +236,7 @@ pub fn broadcast_bookend(input: &PlanInput, state: &PlanState, at: WallTime, ope
         out: Vec::new(),
         warnings: Vec::new(),
         seq: 0,
+        next_fixed: None,
         uid_base: format!("bookend-{}-{}", at.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
     };
     let ctx = context::MatchCtxOwned { at, category: None, playlist: None, block: None, media: None, kind: None };

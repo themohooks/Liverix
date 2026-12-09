@@ -12,7 +12,10 @@ use slint::{ComponentHandle, SharedString};
 
 use lvx_core::Dur;
 use lvx_core::history::AsRunRecord;
-use lvx_core::rules::{AdBreak, AdOrder, Conditions, InsertAction, InsertionRule, RuleSet, SelectMode, Trigger};
+use lvx_core::rules::{AdBreak, AdOrder, Conditions, InsertAction, InsertionRule, RuleSet, SceneEnd, SelectMode, Trigger};
+
+/// Round times a scene can be stretched to, minutes (the picker order).
+const ROUND_MINUTES: [u32; 6] = [1, 5, 10, 15, 30, 60];
 use lvx_core::rundown::Rundown;
 
 use super::picker::{self, Target};
@@ -351,6 +354,25 @@ fn load_form(c: &Ctx, r: &InsertionRule) {
     };
     let sdur = if let InsertAction::Scene { duration: Some(d), .. } = &r.action { d.to_string() } else { String::new() };
     g.set_f_sdur(s(sdur));
+    let (smode, stimes, sround, smax) = match &r.action {
+        InsertAction::Scene { until: Some(u), max, .. } => {
+            let max = max.map(|d| d.to_string()).unwrap_or_default();
+            match u {
+                SceneEnd::AtTimes { times } => {
+                    (2, times.iter().map(|t| t.format("%H:%M:%S").to_string()).collect::<Vec<_>>().join(", "), 5, max)
+                }
+                SceneEnd::Round { minutes } => (3, String::new(), ROUND_MINUTES.iter().position(|m| m == minutes).unwrap_or(5), max),
+                SceneEnd::NextFixed => (4, String::new(), 5, max),
+            }
+        }
+        InsertAction::Scene { duration: Some(_), .. } => (1, String::new(), 5, String::new()),
+        _ => (0, String::new(), 5, String::new()),
+    };
+    g.set_f_smode(smode);
+    g.set_f_stimes(s(stimes));
+    g.set_f_sround(sround as i32);
+    g.set_f_smax(s(smax));
+    g.set_e_smax(SharedString::new());
     g.set_f_action(a);
     g.set_f_jcat(s(jcat));
     g.set_f_media(media_picks(c, &split(&items)));
@@ -458,15 +480,39 @@ fn read_form(c: &Ctx, base: &InsertionRule) -> InsertionRule {
         },
         3 => InsertAction::Media { items: split(&g.get_f_items()) },
         _ => {
-            let old = if let InsertAction::Scene { duration, .. } = &base.action { *duration } else { None };
+            let (old, old_until, old_max) = match &base.action {
+                InsertAction::Scene { duration, until, max, .. } => (*duration, until.clone(), *max),
+                _ => (None, None, None),
+            };
+            let mode = g.get_f_smode();
             let txt = g.get_f_sdur().trim().to_string();
-            let (duration, err) = match txt.parse::<Dur>() {
-                _ if txt.is_empty() => (None, ""),
+            let (duration, mut err) = match txt.parse::<Dur>() {
+                _ if mode != 1 => (None, ""),
+                _ if txt.is_empty() => (old, "Укажите длительность"),
                 Ok(d) if d.ms() > 0 => (Some(d), ""),
                 _ => (old, "Формат ЧЧ:ММ:СС, например 00:01:30"),
             };
+            let until = match mode {
+                2 => match parse_times(&g.get_f_stimes()) {
+                    Some(t) if !t.is_empty() => Some(SceneEnd::AtTimes { times: t }),
+                    _ => {
+                        err = "Время ЧЧ:ММ:СС через запятую, например 00:00:00";
+                        old_until.or(Some(SceneEnd::AtTimes { times: vec![NaiveTime::MIN] }))
+                    }
+                },
+                3 => Some(SceneEnd::Round { minutes: ROUND_MINUTES.get(g.get_f_sround().max(0) as usize).copied().unwrap_or(60) }),
+                4 => Some(SceneEnd::NextFixed),
+                _ => None,
+            };
             g.set_e_sdur(s(err));
-            InsertAction::Scene { items: split(&g.get_f_items()), duration }
+            let mtxt = g.get_f_smax().trim().to_string();
+            let (max, merr) = match mtxt.parse::<Dur>() {
+                _ if until.is_none() || mtxt.is_empty() => (None, ""),
+                Ok(d) if d.ms() > 0 => (Some(d), ""),
+                _ => (old_max, "Формат ЧЧ:ММ:СС"),
+            };
+            g.set_e_smax(s(merr));
+            InsertAction::Scene { items: split(&g.get_f_items()), duration, until, max }
         }
     };
     let time = |v: SharedString, is_from: bool, old: Option<NaiveTime>| -> Option<NaiveTime> {
@@ -640,7 +686,12 @@ fn blank_rule(c: &Ctx) -> InsertionRule {
         action: if ads {
             InsertAction::AdBreak { ad_break: set.ad_breaks.first().map(|b| b.id.clone()).unwrap_or_default() }
         } else if scenes {
-            InsertAction::Scene { items: c.scenes.selected.clone().into_iter().collect(), duration: Some(Dur::mins(1)) }
+            InsertAction::Scene {
+                items: c.scenes.selected.clone().into_iter().collect(),
+                duration: Some(Dur::mins(1)),
+                until: None,
+                max: None,
+            }
         } else {
             InsertAction::Jingle { category: Some("idents".into()), items: vec![] }
         },

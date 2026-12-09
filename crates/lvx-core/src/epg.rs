@@ -448,6 +448,7 @@ mod tests {
             fade_out_ms: 0,
             cursor_after: None,
             skip_on_manual: false,
+            end_at: None,
         };
         let slots = merge(&[rec], &[item], at(9, 45));
         assert_eq!(slots.len(), 2);

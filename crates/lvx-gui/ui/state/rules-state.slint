@@ -59,6 +59,15 @@ export global Rules {
     // scene: length "ЧЧ:ММ:СС" (empty — the scene's own)
     in-out property <string> f-sdur;
     in property <string> e-sdur;
+    // scene length: 0 own, 1 set (f-sdur), 2 until clock times (f-stimes),
+    // 3 until a round time (f-sround minutes), 4 until the next fixed programme
+    in-out property <int> f-smode;
+    in-out property <string> f-stimes;
+    // 0 minute, 1 five, 2 ten, 3 quarter, 4 half an hour, 5 hour
+    in-out property <int> f-sround: 5;
+    // limit of a stretched scene "ЧЧ:ММ:СС" (empty — one hour)
+    in-out property <string> f-smax;
+    in property <string> e-smax;
     in-out property <string> f-jcat;
     in-out property <string> f-items;
     // f-items as library entries; edited with rule-item / pick("rule-items")

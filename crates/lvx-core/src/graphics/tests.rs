@@ -31,6 +31,7 @@ fn item(kind: MediaKind, cat: &str) -> RundownItem {
         fade_out_ms: 0,
         cursor_after: None,
         skip_on_manual: false,
+        end_at: None,
     }
 }
 
