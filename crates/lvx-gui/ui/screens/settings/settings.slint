@@ -59,7 +59,7 @@ component Row inherits HorizontalLayout {
     }
 }
 
-component Key inherits HorizontalLayout {
+component KeyRow inherits HorizontalLayout {
     in property <string> keys;
     in property <string> action;
     spacing: Theme.sp3;
@@ -114,11 +114,13 @@ component CategoryNav inherits VerticalLayout {
     in-out property <int> current;
     property <[SettingsCategory]> items: [
         { title: "Оформление", icon: Icons.palette },
+        { title: "Запуск и выход", icon: Icons.play-arrow },
         { title: "Предпросмотр и сеть", icon: Icons.lan },
         { title: "Уведомления", icon: Icons.notifications },
+        { title: "Горячие клавиши", icon: Icons.keyboard },
+        { title: "Хранение", icon: Icons.folder-open },
         { title: "Обновления", icon: Icons.upgrade },
         { title: "Подключение", icon: Icons.cloud-done },
-        { title: "Горячие клавиши", icon: Icons.keyboard },
         { title: "О программе", icon: Icons.info },
     ];
     width: 232px;
@@ -168,6 +170,14 @@ component CategoryNav inherits VerticalLayout {
 export component SettingsScreen inherits Page {
     // index into the CategoryNav list
     property <int> category: 0;
+    // action whose new key is being captured (keyboard shortcuts)
+    property <string> capturing;
+    // the storage card asks the server when opened
+    changed category => {
+        if self.category == 5 {
+            Settings.storage-open();
+        }
+    }
     VerticalLayout {
         padding: Theme.sp4;
         spacing: Theme.sp2;
@@ -192,7 +202,7 @@ export component SettingsScreen inherits Page {
                         spacing: Theme.sp3;
                         alignment: start;
 
-                if root.category == 3: Card {
+                if root.category == 6: Card {
                     card-style: CardStyle.low;
                     CardHeader {
                         title: "Обновления";
@@ -285,7 +295,7 @@ export component SettingsScreen inherits Page {
                         }
                     }
                 }
-                if root.category == 1: Card {
+                if root.category == 2: Card {
                     card-style: CardStyle.low;
                     CardHeader { title: "Частота кадров предпросмотра"; subtitle: "Пресеты и синхронизация с монитором. Частота выходного видео сохраняется."; }
                     Select { label: "Режим"; options: Settings.preview-options; current-index <=> Settings.preview-preset;
@@ -298,7 +308,7 @@ export component SettingsScreen inherits Page {
                     Label { text: "Изменение частоты источника перезапускает кодировщик. Режимы монитора автоматически учитывают экран, на котором находится окно."; wrap: word-wrap; color: Theme.color.on-surface-variant; }
                     Button { text: "Применить"; clicked => { Settings.preview-save(); } }
                 }
-                if root.category == 1: Card {
+                if root.category == 2: Card {
                     card-style: CardStyle.low;
                     CardHeader { title: "Ретрансляция в локальную сеть"; subtitle: "Эфир выбранного канала в HLS (m3u8). У каждого канала должен быть свой свободный порт."; }
                     Switch { text: "Раздавать эфир по локальной сети"; checked <=> Settings.hls-enabled; enabled: Settings.hls-can-edit; }
@@ -414,6 +424,60 @@ export component SettingsScreen inherits Page {
                             }
                         }
                     }
+                }
+                if root.category == 1: Card {
+                    card-style: CardStyle.low;
+                    gap: Theme.sp4;
+                    CardHeader {
+                        title: "Запуск";
+                        subtitle: "Только для этого компьютера и этого пользователя, без прав администратора";
+                    }
+                    Setting {
+                        title: "Вместе с системой";
+                        hint: "Программа открывается при входе в систему — с тем же проектом или сервером, что сейчас";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            Switch {
+                                text: "Запускать при входе в систему";
+                                checked <=> Settings.autostart;
+                                toggled(v) => {
+                                    Settings.autostart-changed(v);
+                                }
+                            }
+                            Switch {
+                                text: Settings.has-tray ? "Свёрнутой в трей" : "Свёрнутой";
+                                enabled: Settings.autostart;
+                                checked <=> Settings.start-minimized;
+                                toggled(v) => {
+                                    Settings.start-minimized-changed(v);
+                                }
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Эфир при запуске";
+                        hint: Settings.channel-label == "" ? "Канал не выбран" : "Канал «" + Settings.channel-label + "» выходит в эфир, как только запускается сервер (настройка канала, хранится на сервере)";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Switch {
+                                text: "Начинать эфир при запуске";
+                                enabled: Settings.channel-label != "";
+                                checked <=> Settings.channel-autostart;
+                                toggled(v) => {
+                                    Settings.channel-autostart-changed(v);
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.category == 1: Card {
+                    card-style: CardStyle.low;
+                    gap: Theme.sp4;
+                    CardHeader {
+                        title: "Выход";
+                    }
                     Setting {
                         title: "Закрытие окна";
                         hint: Settings.has-tray ? "Эфир продолжается в фоне; окно открывается щелчком по значку в трее, выход — из его меню"
@@ -431,8 +495,24 @@ export component SettingsScreen inherits Page {
                             }
                         }
                     }
+                    Setting {
+                        title: "Подтверждение";
+                        hint: Settings.embedded-engine ? "Кнопка «Остановить», выход из меню трея и закрытие окна при идущем эфире"
+                            : "Кнопка «Остановить»; эфир идёт на сервере, поэтому выход его не прерывает";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Switch {
+                                text: "Спрашивать перед остановкой эфира и выходом";
+                                checked <=> Settings.confirm-exit;
+                                toggled(v) => {
+                                    Settings.confirm-exit-changed(v);
+                                }
+                            }
+                        }
+                    }
                 }
-                if root.category == 2: Card {
+                if root.category == 3: Card {
                     card-style: CardStyle.low;
                     CardHeader {
                         title: "Уведомления";
@@ -463,7 +543,7 @@ export component SettingsScreen inherits Page {
                     }
                     Setting {
                         title: "О чём";
-                        hint: "Одинаковое уведомление не повторяется чаще раза в минуту";
+                        hint: "Пороги и интервал повтора — в карточке ниже";
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: Theme.sp2;
@@ -471,7 +551,7 @@ export component SettingsScreen inherits Page {
                                 "Сбои: кодировщик остановлен и восстановлен, нет связи с сервером",
                                 "Пропущенные ролики (нет файла, ошибка чтения)",
                                 "Недоступные точки вещания (RTMP, SRT…)",
-                                "Мало места на диске для записи (меньше 5 ГБ)",
+                                "Мало места на диске для записи (порог задаётся ниже)",
                                 "Эфир запущен / остановлен, ручной режим",
                                 "Каждая новая передача в эфире",
                                 "Только когда окно свёрнуто или скрыто",
@@ -482,6 +562,132 @@ export component SettingsScreen inherits Page {
                                 toggled(v) => {
                                     Settings.notify-changed(i + 1, v);
                                 }
+                            }
+                        }
+                    }
+                }
+                if root.category == 3: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Пороги и тихие часы";
+                        subtitle: "В тихие часы карточки и звук не показываются; критичные сбои — по выбору";
+                    }
+                    Setting {
+                        title: "Пороги";
+                        hint: "Одинаковое уведомление не повторяется чаще заданного интервала";
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            TextField {
+                                label: "Мало места, ГБ";
+                                text <=> Settings.notify-disk-gb;
+                                input-type: InputType.number;
+                            }
+                            TextField {
+                                label: "Повтор не чаще, с";
+                                text <=> Settings.notify-repeat;
+                                input-type: InputType.number;
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Тихие часы";
+                        hint: "Время этого компьютера; «23:00 — 07:00» захватывает полночь";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            Switch {
+                                text: "Не беспокоить в тихие часы";
+                                enabled: Settings.notify[0];
+                                checked: Settings.notify[8];
+                                toggled(v) => {
+                                    Settings.notify-changed(8, v);
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.sp2;
+                                TextField {
+                                    label: "С (ЧЧ:ММ)";
+                                    text <=> Settings.quiet-from;
+                                    enabled: Settings.notify[8];
+                                }
+                                TextField {
+                                    label: "До (ЧЧ:ММ)";
+                                    text <=> Settings.quiet-to;
+                                    enabled: Settings.notify[8];
+                                }
+                            }
+                            Switch {
+                                text: "Критичные сбои показывать и в тихие часы";
+                                enabled: Settings.notify[8];
+                                checked: Settings.notify[9];
+                                toggled(v) => {
+                                    Settings.notify-changed(9, v);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Применить";
+                            variant: ButtonVariant.tonal;
+                            clicked => {
+                                Settings.notify-values-save();
+                            }
+                        }
+                    }
+                }
+                if root.category == 3: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Звук";
+                        subtitle: "Короткий сигнал вместе с уведомлением";
+                        Button {
+                            text: "Прослушать";
+                            variant: ButtonVariant.text;
+                            icon: Icons.campaign;
+                            has-icon: true;
+                            clicked => {
+                                Settings.sound-test();
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Сигнал";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            Switch {
+                                text: "Звук уведомлений";
+                                checked: Settings.notify[10];
+                                toggled(v) => {
+                                    Settings.notify-changed(10, v);
+                                }
+                            }
+                            Switch {
+                                text: "Только для критичных сбоев (кодировщик остановлен)";
+                                enabled: Settings.notify[10];
+                                checked: Settings.notify[11];
+                                toggled(v) => {
+                                    Settings.notify-changed(11, v);
+                                }
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Громкость: " + Settings.sound-volume + "%";
+                        Slider {
+                            horizontal-stretch: 1;
+                            minimum: 0;
+                            maximum: 100;
+                            step: 5;
+                            enabled: Settings.notify[10];
+                            value: Settings.sound-volume;
+                            value-text: Settings.sound-volume + "%";
+                            changed(v) => {
+                                Settings.sound-volume = round(v);
+                                Settings.sound-volume-changed(round(v));
                             }
                         }
                     }
@@ -519,7 +725,7 @@ export component SettingsScreen inherits Page {
                         wrap: word-wrap;
                     }
                 }
-                if root.category == 4: Card {
+                if root.category == 7: Card {
                     card-style: CardStyle.low;
                     CardHeader {
                         title: "Подключение";
@@ -558,22 +764,263 @@ export component SettingsScreen inherits Page {
                         wrap: word-wrap;
                     }
                 }
-                if root.category == 5: Card {
+                if root.category == 5 && Settings.st-error != "": Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Хранение";
+                        subtitle: "Резервные копии и сроки хранения служебных файлов";
+                    }
+                    Label {
+                        text: Settings.st-error;
+                        type-style: Theme.body-medium;
+                        color: Theme.color.error;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Повторить";
+                            variant: ButtonVariant.tonal;
+                            clicked => { Settings.storage-open(); }
+                        }
+                    }
+                }
+                if root.category == 5 && Settings.st-loaded: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Резервные копии";
+                        subtitle: "Настройки, сетки, правила, графика и плейлисты в ZIP; медиа и записи не входят";
+                    }
+                    Setting {
+                        title: "Автоматически";
+                        hint: "Старые автоматические копии удаляются, сделанные вручную — остаются";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            Switch {
+                                text: "Делать копии по расписанию";
+                                checked <=> Settings.st-backup-on;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.sp2;
+                                TextField {
+                                    label: "Каждые, ч";
+                                    text <=> Settings.st-backup-hours;
+                                    input-type: InputType.number;
+                                }
+                                TextField {
+                                    label: "Хранить копий";
+                                    text <=> Settings.st-backup-keep;
+                                    input-type: InputType.number;
+                                }
+                            }
+                            TextField {
+                                label: "Папка (от корня проекта или полный путь)";
+                                text <=> Settings.st-backup-dir;
+                            }
+                        }
+                    }
+                    Row { label: "Папка копий"; value: Settings.st-backup-path; mono: true; }
+                    for b in Settings.st-backups: Row { label: b.label; value: b.value; }
+                    if Settings.st-backups.length == 0: Label {
+                        text: "Копий пока нет";
+                        type-style: Theme.body-small;
+                        color: Theme.color.on-surface-variant;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.sp2;
+                        alignment: start;
+                        Button {
+                            text: "Применить";
+                            variant: ButtonVariant.tonal;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-save(); }
+                        }
+                        Button {
+                            text: "Сделать копию сейчас";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.backup-now(); }
+                        }
+                    }
+                }
+                if root.category == 5 && Settings.st-loaded: Card {
+                    card-style: CardStyle.low;
+                    CardHeader {
+                        title: "Сроки хранения";
+                        subtitle: "Сервер раз в час удаляет файлы старше срока; 0 — хранить всегда";
+                    }
+                    Setting {
+                        title: "Хранить, дней";
+                        hint: "Журнал эфира нужен для отчётов и правил повторов";
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Theme.sp2;
+                            TextField {
+                                label: "Журнал эфира";
+                                text <=> Settings.st-asrun-days;
+                                input-type: InputType.number;
+                            }
+                            TextField {
+                                label: "Журналы программы";
+                                text <=> Settings.st-log-days;
+                                input-type: InputType.number;
+                            }
+                            TextField {
+                                label: "Кэш миниатюр";
+                                text <=> Settings.st-cache-days;
+                                input-type: InputType.number;
+                            }
+                        }
+                    }
+                    for u in Settings.st-usage: Row { label: u.label; value: u.value; }
+                    HorizontalLayout {
+                        spacing: Theme.sp2;
+                        alignment: start;
+                        Button {
+                            text: "Применить";
+                            variant: ButtonVariant.tonal;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-save(); }
+                        }
+                        Button {
+                            text: "Удалить старое сейчас";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.storage-sweep(); }
+                        }
+                        Button {
+                            text: "Очистить кэш";
+                            variant: ButtonVariant.outlined;
+                            enabled: !Settings.st-busy;
+                            clicked => { Settings.cache-clear(); }
+                        }
+                    }
+                }
+                if root.category == 4: Card {
                     card-style: CardStyle.low;
                     gap: Theme.sp2;
                     CardHeader {
                         title: "Горячие клавиши";
+                        subtitle: "«Изменить» — нажмите новое сочетание (Esc — отмена). Нужен Ctrl или Alt; без них — F1–F12, Delete, Insert, Pause";
                     }
-                    Key { keys: "Ctrl+1 … Ctrl+0"; action: "Первые десять разделов по порядку"; }
-                    Key { keys: "Ctrl+S"; action: "Сохранить изменения на экране"; }
-                    Key { keys: "Ctrl+Z / Ctrl+Y"; action: "Отменить / повторить (также Ctrl+Shift+Z)"; }
-                    Key { keys: "Ctrl+F"; action: "Поиск"; }
-                    Key { keys: "Delete"; action: "Удалить выбранное"; }
-                    Key { keys: "F5"; action: "Обновить данные с сервера"; }
-                    Key { keys: "F11"; action: "Монитор эфира на весь экран"; }
-                    Key { keys: "Esc"; action: "Закрыть диалог или панель"; }
+                    capture := FocusScope {
+                        height: root.capturing != "" ? self.preferred-height : 0px;
+                        visible: root.capturing != "";
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                root.capturing = "";
+                                return accept;
+                            }
+                            if e.text == Key.Shift || e.text == Key.Control || e.text == Key.Alt || e.text == Key.AltGr || e.text == Key.Meta || e.text == Key.ShiftR || e.text == Key.ControlR || e.text == Key.MetaR {
+                                return accept;
+                            }
+                            Settings.key-captured(root.capturing, e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt);
+                            root.capturing = "";
+                            accept
+                        }
+                        focus-changed-event => {
+                            if !self.has-focus {
+                                root.capturing = "";
+                            }
+                        }
+                        Rectangle {
+                            border-radius: Theme.radius-xs;
+                            background: Theme.color.primary-container;
+                            HorizontalLayout {
+                                padding: Theme.sp2;
+                                Label {
+                                    text: "Нажмите новое сочетание… (Esc — отмена)";
+                                    color: Theme.color.on-primary-container;
+                                }
+                            }
+                        }
+                    }
+                    for k in Settings.key-binds: VerticalLayout {
+                        spacing: Theme.sp1;
+                        if k.group != "": Label {
+                            text: k.group;
+                            type-style: Theme.title-small;
+                            color: Theme.color.primary;
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.sp2;
+                            Label {
+                                horizontal-stretch: 1;
+                                text: k.label;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                width: 150px;
+                                border-radius: Theme.radius-xs;
+                                background: root.capturing == k.id ? Theme.color.primary-container : Theme.color.surface-container-highest;
+                                border-width: 1px;
+                                border-color: Theme.color.outline-variant;
+                                Label {
+                                    text: root.capturing == k.id ? "…" : k.keys == "" ? "нет" : k.keys;
+                                    horizontal-alignment: center;
+                                    mono: true;
+                                    type-style: Theme.label-medium;
+                                    color: k.keys == "" ? Theme.color.on-surface-variant : Theme.color.on-surface;
+                                }
+                            }
+                            Button {
+                                text: "Изменить";
+                                variant: ButtonVariant.text;
+                                clicked => {
+                                    root.capturing = k.id;
+                                    capture.focus();
+                                }
+                            }
+                            Button {
+                                text: "Снять";
+                                variant: ButtonVariant.text;
+                                enabled: k.keys != "";
+                                clicked => {
+                                    Settings.key-clear(k.id);
+                                }
+                            }
+                            Button {
+                                text: "Сбросить";
+                                variant: ButtonVariant.text;
+                                enabled: k.changed;
+                                clicked => {
+                                    Settings.key-reset(k.id);
+                                }
+                            }
+                        }
+                    }
+                    Setting {
+                        title: "Системные сочетания";
+                        hint: "Клавиши раздела «Эфир» работают во всей системе: окно в трее или впереди другая программа. Linux — только X11";
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Switch {
+                                text: "Эфирные клавиши — везде";
+                                enabled: Settings.global-keys-supported;
+                                checked: Settings.global-keys;
+                                toggled(v) => {
+                                    Settings.global-keys-changed(v);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Вернуть стандартные";
+                            variant: ButtonVariant.outlined;
+                            clicked => {
+                                Settings.keys-reset-all();
+                            }
+                        }
+                    }
+                    KeyRow { keys: "Esc"; action: "Закрыть диалог, выйти из полноэкранного монитора (не меняется)"; }
+                    KeyRow { keys: "Ctrl+колесо"; action: "Масштаб таймлайна сетки (не меняется)"; }
                 }
-                if root.category == 6: Card {
+                if root.category == 8: Card {
                     card-style: CardStyle.low;
                     CardHeader {
                         title: "О программе";

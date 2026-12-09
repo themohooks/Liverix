@@ -84,6 +84,7 @@ fn encode(input: Vec<u8>, channels: u32) -> Vec<u8> {
         record_feed: None,
         gfx: None,
         preview: None,
+        monitor: None,
         loglevel: "error",
     });
     if let Some(dir) = std::env::var_os("LVX_AV_SYNC_ARTIFACTS") {

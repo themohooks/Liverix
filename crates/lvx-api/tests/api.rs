@@ -652,3 +652,129 @@ async fn an_authority_hides_foreign_channels() {
     let (st, _) = call(&app, "GET", "/api/v1/fs/list", Some("main-op"), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn standby_is_a_command_of_a_running_channel() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "POST", "/api/v1/channels/main/command", None, Some(r#"{"cmd":"standby"}"#)).await;
+    // parsed and routed to the channel, which is not on air in tests
+    assert_ne!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.contains("not broadcasting"), "{body}");
+}
+
+#[tokio::test]
+async fn backups_are_configured_made_and_listed() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let (st, body) = call(&app, "GET", "/api/v1/server/settings", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["backup"]["enabled"], false);
+    assert_eq!(v["backup"]["keep"], 7);
+
+    let bad = r#"{"backup":{"enabled":true,"interval_hours":0,"keep":3,"dir":"backups"}}"#;
+    assert_eq!(call(&app, "PUT", "/api/v1/server/settings", None, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let good = r#"{"backup":{"enabled":false,"interval_hours":12,"keep":3,"dir":"arch"}}"#;
+    let (st, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some(good)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"interval_hours\":12"), "{body}");
+    // written to liverix.toml, other settings kept
+    let app_cfg = Project::load(dir.path()).unwrap().app;
+    assert_eq!(app_cfg.backup.keep, 3);
+    assert_eq!(app_cfg.backup.dir, "arch");
+    // an empty update changes nothing
+    let (_, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some("{}")).await;
+    assert!(body.contains("\"keep\":3"), "{body}");
+
+    let (st, body) = call(&app, "POST", "/api/v1/server/backup", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(made["auto"], false);
+    assert!(dir.path().join("arch").join(made["name"].as_str().unwrap()).exists());
+    let (st, body) = call(&app, "GET", "/api/v1/server/backups", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let list: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    assert!(list["items"][0]["size"].as_u64().unwrap() > 0);
+}
+
+#[tokio::test]
+async fn server_maintenance_is_for_admins() {
+    let dir = project(vec![ApiToken { name: "op".into(), token: "o-token".into(), role: Role::Operator }]);
+    let app = app(&dir).await;
+    for (m, uri) in [
+        ("GET", "/api/v1/server/settings"),
+        ("POST", "/api/v1/server/backup"),
+        ("GET", "/api/v1/server/backups"),
+        ("GET", "/api/v1/server/storage"),
+        ("POST", "/api/v1/server/cache/clear"),
+    ] {
+        assert_eq!(call(&app, m, uri, Some("o-token"), None).await.0, StatusCode::FORBIDDEN, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn storage_is_counted_kept_and_cleared() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let thumbs = dir.path().join("cache").join("thumbs").join("main");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    std::fs::write(thumbs.join("a-1-160.jpg"), b"jpeg").unwrap();
+    let (st, body) = call(&app, "GET", "/api/v1/server/storage", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["cache"]["files"], 1);
+    assert_eq!(v["cache"]["bytes"], 4);
+
+    let (_, body) = call(&app, "GET", "/api/v1/server/settings", None, None).await;
+    assert!(body.contains("\"log_days\":90"), "{body}");
+    let bad = r#"{"retention":{"asrun_days":5000,"log_days":1,"cache_days":1}}"#;
+    assert_eq!(call(&app, "PUT", "/api/v1/server/settings", None, Some(bad)).await.0, StatusCode::BAD_REQUEST);
+    let good = r#"{"retention":{"asrun_days":365,"log_days":14,"cache_days":7}}"#;
+    let (st, body) = call(&app, "PUT", "/api/v1/server/settings", None, Some(good)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(Project::load(dir.path()).unwrap().app.retention.log_days, 14);
+    // new files are kept by the sweep
+    let (st, body) = call(&app, "POST", "/api/v1/server/storage/sweep", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(thumbs.join("a-1-160.jpg").exists());
+
+    let (st, body) = call(&app, "POST", "/api/v1/server/cache/clear", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(body.contains("\"files\":1"), "{body}");
+    assert!(!thumbs.join("a-1-160.jpg").exists());
+}
+
+#[tokio::test]
+async fn the_air_can_be_listened_to() {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let dir = project(vec![]);
+    let engine = Arc::new(Engine::start(dir.path()).unwrap());
+    let port = engine.channel("main").unwrap().shared.monitor.as_ref().expect("monitor port").port();
+    let app = router(AppState::new(engine));
+    let req = Request::builder().uri("/api/v1/channels/main/monitor.pcm").body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["x-lvx-pcm"], "s16le;rate=48000;channels=2");
+    // the encoder's side: one 50 ms chunk
+    let chunk = vec![7u8; 48_000 / 20 * 4];
+    let mut enc = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    enc.write_all(&chunk).await.unwrap();
+    let mut body = res.into_body().into_data_stream();
+    // silence may come first while nothing plays
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let b = body.next().await.unwrap().unwrap();
+            if b.iter().any(|&x| x != 0) {
+                return b;
+            }
+        }
+    })
+    .await
+    .expect("no audio");
+    assert_eq!(&got[..], &chunk[..]);
+    let (st, _) = call(&app, "GET", "/api/v1/channels/nope/monitor.pcm", None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

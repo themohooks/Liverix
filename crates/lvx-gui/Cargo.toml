@@ -23,6 +23,10 @@ sha2 = "0.10.9"
 # Keep OpenGL available for machines without a Vulkan adapter.
 slint = { version = "1.18.1", features = ["unstable-winit-030", "renderer-femtovg-wgpu", "renderer-femtovg"] }
 pollster = "0.4.0"
+# notification chime and listening to the air (C6); no decoders needed
+rodio = { version = "0.23.0", default-features = false, features = ["playback"] }
+# system-wide shortcuts for the air actions (Windows, macOS, X11)
+global-hotkey = "0.11.0"
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan"] }
 # wss:// to servers behind TLS
 tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
@@ -31,7 +35,7 @@ keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "li
 ureq = "3.4.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 # notification-area icon: Win32 / AppKit here, D-Bus StatusNotifierItem on
 # Linux (no GTK needed)

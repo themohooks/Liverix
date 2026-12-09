@@ -16,6 +16,7 @@ import { QueuePanel } from "queue-panel.slint";
 import { QuickActions } from "quick-actions.slint";
 import { Dialog, DialogActions } from "../../components/dialog.slint";
 import { Button } from "../../components/button.slint";
+import { ListenBar } from "listen-bar.slint";
 
 component ControlColumn inherits VerticalLayout {
     in property <bool> stacked;
@@ -67,6 +68,7 @@ component ControlColumn inherits VerticalLayout {
         compact: root.stacked;
     }
     TransportBar { }
+    ListenBar { }
     QuickActions {
         min-height: 220px;
         vertical-stretch: 1;

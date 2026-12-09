@@ -12,6 +12,8 @@
 //! * [`update`] — new versions from GitHub releases
 //! * [`prefs`] / [`sysprefs`] — persisted UI preferences, OS accessibility hints
 
+mod audio;
+mod autostart;
 mod bridge;
 mod chrome;
 mod connect;
@@ -20,7 +22,9 @@ pub mod devtools;
 mod fmt;
 #[cfg(test)]
 mod input_tests;
+mod keymap;
 mod keys;
+mod listen;
 mod logic;
 mod model;
 mod net;
@@ -52,6 +56,9 @@ pub struct GuiOptions {
     /// Working with a server elsewhere: its paths are not ours, so files
     /// are uploaded and folders are browsed on the server.
     pub remote: bool,
+    /// Start hidden in the notification area (`gui --minimized`, used by
+    /// the start-with-the-system entry); without a tray icon: minimized.
+    pub minimized: bool,
 }
 
 pub use connect::{Choice, forget_token, is_local_url, normalize_url};

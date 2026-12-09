@@ -18,6 +18,7 @@ pub mod commands;
 pub mod events;
 pub mod gfx;
 pub mod job;
+pub mod monitor;
 pub mod output;
 pub mod playout;
 pub mod recorder;
@@ -50,6 +51,8 @@ pub struct ChannelShared {
     /// Channel configuration and content. API edits go through here and
     /// are saved to disk, then a [`Command::Reload`] is sent.
     pub data: RwLock<ChannelData>,
+    /// Copy of the outgoing audio for listening (`None`: no local port).
+    pub monitor: Option<monitor::Monitor>,
 }
 
 /// Cloneable handle to a running channel actor.
@@ -68,7 +71,7 @@ impl ChannelHandle {
     pub fn spawn(app: AppConfig, root: PathBuf, data: ChannelData) -> Self {
         let id = data.id().to_string();
         let (name, autostart) = (data.config.name.clone(), data.config.autostart);
-        let shared = Arc::new(ChannelShared { id: id.clone(), root, app, data: RwLock::new(data) });
+        let shared = Arc::new(ChannelShared { monitor: monitor::Monitor::start(&id), id: id.clone(), root, app, data: RwLock::new(data) });
         let (tx, rx) = mpsc::channel(64);
         let (status_tx, status) = watch::channel(ChannelStatus { channel: id, name, autostart, ..Default::default() });
         let (rundown_tx, rundown) = watch::channel(Arc::new(Rundown::default()));

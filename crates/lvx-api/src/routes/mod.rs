@@ -3,6 +3,7 @@
 //! | area | module |
 //! |------|--------|
 //! | channels, status, rundown, preview | [`status`] |
+//! | listening to the air (PCM) | [`monitor`] |
 //! | playback / graphics commands | [`control`] |
 //! | media library | [`library`] |
 //! | downloads from sites (yt-dlp) | [`download`] |
@@ -15,6 +16,7 @@
 //! | as-run, statistics, logs | [`reports`] |
 //! | background jobs | [`jobs`] |
 //! | channel export / import | [`transfer`] |
+//! | server settings, backups, storage | [`server`] |
 
 pub mod avatar;
 pub mod backgrounds;
@@ -26,9 +28,11 @@ pub mod files;
 pub mod fonts;
 pub mod jobs;
 pub mod library;
+pub mod monitor;
 pub mod playlists;
 pub mod render;
 pub mod reports;
+pub mod server;
 pub mod status;
 pub mod thumbs;
 pub mod transfer;
@@ -59,6 +63,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/rundown", get(status::rundown))
         .route("/preview.jpg", get(status::preview))
+        .route("/monitor.pcm", get(monitor::pcm))
         .route("/plan", get(status::plan_preview).post(status::plan_draft))
         .route("/epg", get(status::epg))
         .route("/validate", get(status::validate))
@@ -106,6 +111,12 @@ pub fn router(state: AppState) -> Router {
         .route("/fonts/google", get(fonts::google_search))
         .route("/version", get(status::version))
         .route("/system", get(status::system))
+        .route("/server/settings", get(server::get_settings).put(server::put_settings))
+        .route("/server/backup", post(server::backup_now))
+        .route("/server/backups", get(server::backups))
+        .route("/server/storage", get(server::storage_usage))
+        .route("/server/storage/sweep", post(server::sweep))
+        .route("/server/cache/clear", post(server::clear_cache))
         .route("/archives/inspect", post(transfer::inspect))
         .route("/archives/import", post(transfer::import))
         .route("/jobs", get(jobs::list))

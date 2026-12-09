@@ -134,6 +134,74 @@ impl Default for ToolsConfig {
     }
 }
 
+/// `[backup]`: automatic zip archives of the configuration (media
+/// excluded), see `lvx_engine::backup`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupConfig {
+    pub enabled: bool,
+    /// Hours between automatic backups (1 … 720).
+    pub interval_hours: u32,
+    /// Automatic backups to keep (1 … 365); manual ones are never removed.
+    pub keep: u32,
+    /// Folder, relative to the project root or absolute.
+    pub dir: String,
+}
+
+impl Default for BackupConfig {
+    fn default() -> Self {
+        BackupConfig { enabled: false, interval_hours: 24, keep: 7, dir: "backups".into() }
+    }
+}
+
+impl BackupConfig {
+    /// Problems with the values (in Russian, for the operator).
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=720).contains(&self.interval_hours) {
+            return Err("интервал резервного копирования — от 1 до 720 часов".into());
+        }
+        if !(1..=365).contains(&self.keep) {
+            return Err("хранить можно от 1 до 365 автоматических копий".into());
+        }
+        if self.dir.trim().is_empty() {
+            return Err("не указана папка для резервных копий".into());
+        }
+        Ok(())
+    }
+}
+
+/// `[retention]`: how long service files are kept, see
+/// `lvx_engine::storage`. 0 = keep forever.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RetentionConfig {
+    /// Days of as-run log (`asrun/ГГГГ-ММ-ДД.jsonl` of every channel).
+    pub asrun_days: u32,
+    /// Days of program logs (`logs/`).
+    pub log_days: u32,
+    /// Days a cached thumbnail is kept (`cache/`; made again when needed).
+    pub cache_days: u32,
+}
+
+impl Default for RetentionConfig {
+    fn default() -> Self {
+        RetentionConfig { asrun_days: 0, log_days: 90, cache_days: 30 }
+    }
+}
+
+impl RetentionConfig {
+    /// Problems with the values (in Russian, for the operator).
+    pub fn check(&self) -> Result<(), String> {
+        for (v, what) in [(self.asrun_days, "журнала эфира"), (self.log_days, "журналов программы"), (self.cache_days, "кэша")]
+        {
+            if v > 3650 {
+                return Err(format!("срок хранения {what} — не больше 3650 дней (0 — всегда)"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
@@ -146,6 +214,12 @@ pub struct AppConfig {
     pub log: LogConfig,
     #[serde(default)]
     pub notify: NotifyConfig,
+    /// Automatic configuration backups.
+    #[serde(default)]
+    pub backup: BackupConfig,
+    /// How long as-run logs, program logs and cached thumbnails are kept.
+    #[serde(default)]
+    pub retention: RetentionConfig,
     /// Channel ids to load; empty = all directories in `channels/`.
     #[serde(default)]
     pub channels: Vec<String>,

@@ -51,6 +51,10 @@ pub enum Cmd {
         /// (`expired`: the session ended; `switch`: another server or user).
         #[arg(long, hide = true)]
         sign_in: Option<String>,
+        /// Start hidden in the notification area (used when starting with the
+        /// system); without a tray icon the window opens minimized.
+        #[arg(long)]
+        minimized: bool,
     },
     /// Validate configuration and media (exit code 2 on errors).
     Validate {

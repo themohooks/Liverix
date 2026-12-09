@@ -174,6 +174,26 @@ impl Api {
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
+    /// Open a long response (`path` read for as long as it flows): only
+    /// connecting and each read are timed, not the whole response.
+    pub fn stream(&self, path: &str, read_timeout: Duration) -> Result<ureq::BodyReader<'static>, String> {
+        let cfg = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(5)))
+            .timeout_recv_response(Some(Duration::from_secs(10)))
+            .timeout_recv_body(Some(read_timeout))
+            .build();
+        let mut r = ureq::Agent::new_with_config(cfg).get(self.url(path));
+        if let Some(t) = &self.token {
+            r = r.header("Authorization", format!("Bearer {t}"));
+        }
+        let res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
+        if res.status().as_u16() >= 400 {
+            return Err(Self::finish(Ok(res)).err().unwrap_or_default());
+        }
+        Ok(res.into_body().into_with_config().limit(u64::MAX).reader())
+    }
+
     /// Download `path` into the local file `to` (written next to it, then
     /// moved into place), reporting `(done, total)`.
     pub fn download_to(&self, path: &str, to: &std::path::Path, progress: &dyn Fn(u64, u64) -> bool) -> Result<(), String> {

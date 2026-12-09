@@ -100,7 +100,8 @@ impl Runtime {
         let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner()).clone();
         let gfx = self.gfx_thread.as_ref().map(|g| (g.port, g.consumed.clone(), g.audio_port));
         self.encoder_config = Some(data.config.clone());
-        match self.output.start(&self.shared.app.ffmpeg, &data, &self.shared.root, gfx).await {
+        let monitor = self.shared.monitor.as_ref().map(|m| m.port());
+        match self.output.start(&self.shared.app.ffmpeg, &data, &self.shared.root, gfx, monitor).await {
             Ok(()) => {
                 self.encoder_up_since = Some(Instant::now());
                 let codec = self.output.status().video_codec;

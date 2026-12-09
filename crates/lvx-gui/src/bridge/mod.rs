@@ -23,8 +23,10 @@ pub mod ffmpeg;
 pub mod folders;
 mod forms;
 pub mod graphics;
+pub mod hotkeys;
 pub mod jobs;
 pub mod library;
+pub mod listen;
 pub mod log;
 pub mod media_display;
 pub mod notifications;
@@ -38,7 +40,9 @@ pub mod server_files;
 pub mod settings;
 pub mod shell;
 pub mod sources;
+pub mod startup;
 pub mod stats;
+pub mod storage;
 pub mod system;
 pub mod thumbs;
 pub mod update;
@@ -112,6 +116,10 @@ pub struct Ctx {
     pub has_tray: bool,
     /// Channel configuration (admin only; `None` when not available).
     pub channel_config: Option<Value>,
+    /// The engine runs inside this process (quitting stops the air).
+    pub embedded_engine: bool,
+    /// Project folder on this computer (local mode), for the autostart entry.
+    pub project: Option<std::path::PathBuf>,
     /// When [`Ctx::load_all`] last ran.
     last_load: std::cell::Cell<Option<std::time::Instant>>,
 }
@@ -193,6 +201,8 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         upd: update::UpdateState::new(opts.embedded_engine),
         has_tray: false,
         channel_config: None,
+        embedded_engine: opts.embedded_engine,
+        project: opts.project.clone(),
         last_load: Default::default(),
     };
     ui.global::<App>().set_api_url(api.base.clone().into());
@@ -221,13 +231,20 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     encoder::connect(ui);
     record::connect(ui);
     settings::connect(ui);
+    startup::connect(ui);
+    hotkeys::connect(ui);
+    storage::connect(ui);
+    listen::connect(ui);
     picker::connect(ui);
     update::connect(ui);
     with(|c| {
         forms::refresh(c);
+        startup::refresh(c);
+        hotkeys::apply(c);
         shell::apply_prefs(c);
         settings::apply_preview_rate(c);
         air::apply_prefs(c);
+        listen::apply_prefs(c);
         playlists::apply_prefs(c);
         library::apply_prefs(c);
         c.load_channels();
@@ -253,7 +270,7 @@ pub fn tray_refresh(c: &Ctx) {
         return;
     }
     let s = &c.model.status;
-    let on_air = c.model.online && matches!(s.state.as_str(), "on_air" | "starting" | "reconnecting");
+    let on_air = c.on_air();
     let title = s.on_air.as_ref().and_then(|o| o.item.as_ref()).map(|i| i.title.clone()).unwrap_or_default();
     let status = if !c.model.online {
         "Нет связи с сервером".to_string()
@@ -288,9 +305,22 @@ pub fn toggle_close_to_tray() {
     });
 }
 
-/// Hide into the tray instead of quitting?
-pub fn close_to_tray() -> bool {
-    CTX.with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(|c| c.has_tray && c.prefs.close_to_tray)).unwrap_or(false))
+/// What the window's close button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAction {
+    /// Hide into the tray (playout goes on).
+    Hide,
+    Quit,
+    /// This program broadcasts: ask before quitting ([`startup::ask_quit`]).
+    Ask,
+}
+
+pub fn close_action() -> CloseAction {
+    CTX.with(|c| {
+        let Ok(g) = c.try_borrow() else { return CloseAction::Ask };
+        let Some(c) = g.as_ref() else { return CloseAction::Quit };
+        startup::close_action(c.has_tray && c.prefs.close_to_tray, c.embedded_engine && c.broadcasting(), c.prefs.confirm_exit)
+    })
 }
 
 pub fn stop() {
@@ -302,6 +332,18 @@ pub fn stop() {
 }
 
 impl Ctx {
+    /// The current channel broadcasts (or is starting / reconnecting).
+    pub fn on_air(&self) -> bool {
+        self.model.online && matches!(self.model.status.state.as_str(), "on_air" | "starting" | "reconnecting")
+    }
+
+    /// Any channel broadcasts (quitting an embedded engine would stop it).
+    pub fn broadcasting(&self) -> bool {
+        self.on_air()
+            || (self.model.online
+                && self.model.channel_info.iter().any(|e| matches!(e.state.as_str(), "on_air" | "starting" | "reconnecting")))
+    }
+
     pub fn window(&self) -> Option<AppWindow> {
         self.ui.upgrade()
     }
@@ -760,6 +802,7 @@ mod tests {
                 embedded_engine: false,
                 project: None,
                 remote: false,
+                minimized: false,
             },
             UiPrefs { persist: false, ..Default::default() },
         );

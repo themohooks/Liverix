@@ -60,7 +60,7 @@ pub async fn thumb(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let w = q.w.unwrap_or(320).clamp(32, 1280);
-    let dir = root.join("cache").join("thumbs").join(file_safe(&id));
+    let dir = root.join(lvx_engine::storage::CACHE_DIR).join("thumbs").join(file_safe(&id));
     let key = file_safe(&item.id);
     let file = dir.join(format!("{key}-{mtime}-{w}.jpg"));
     if let Ok(b) = tokio::fs::read(&file).await {

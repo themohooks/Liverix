@@ -121,4 +121,11 @@ export global Air {
     // element id, "show" / "hide" / "auto"
     callback graphic(string, string);
     callback apply-ticker(string);
+    // listening to the air (src/bridge/listen.rs): on, volume 0 … 1, level 0 … 1
+    in property <bool> listening;
+    in property <bool> listen-waiting;
+    in-out property <float> listen-volume: 0.8;
+    in property <float> listen-level;
+    callback listen-toggle();
+    callback listen-volume-changed(float);
 }

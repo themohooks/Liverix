@@ -28,6 +28,10 @@ pub enum Command {
     },
     /// Pause (true) or resume (false) the schedule.
     Manual { enabled: bool },
+    /// Interrupt the current item and go to the standby slate (fallback
+    /// media or the generated slate) with the schedule paused; `Manual
+    /// {enabled: false}` returns to the schedule.
+    Standby,
     /// Interrupt and play a media item now.
     PlayNow { media: String },
     /// Start a planned (or queued) rundown item now, ahead of its time.

@@ -36,6 +36,9 @@ pub struct EncodeJob<'a> {
     pub record_feed: Option<u16>,
     pub gfx: Option<GfxInput>,
     pub preview: Option<PreviewOut>,
+    /// Local port of the air monitor (`lvx_engine::channel::monitor`):
+    /// a copy of the final audio as raw PCM, s16le 48 kHz stereo.
+    pub monitor: Option<u16>,
     pub loglevel: &'a str,
 }
 
@@ -105,7 +108,37 @@ pub fn encoder_args(j: &EncodeJob) -> Vec<String> {
         let _ = p;
         args.extend(sv(&["-map", "[pv]", "-an", "-c:v", "mjpeg", "-q:v", "6", "-f", "image2pipe", "pipe:1"]));
     }
+    if let Some(port) = j.monitor {
+        args.extend(monitor_args(port));
+    }
     args
+}
+
+/// The air monitor output: raw PCM to the engine on a local port, through
+/// a queue of its own that drops data rather than wait and reconnects
+/// after a failure. Listening must never hold the broadcast up.
+fn monitor_args(port: u16) -> Vec<String> {
+    sv(&[
+        "-map",
+        "[amon]",
+        "-c:a",
+        "pcm_s16le",
+        "-f",
+        "fifo",
+        "-fifo_format",
+        "s16le",
+        "-attempt_recovery",
+        "1",
+        "-recover_any_error",
+        "1",
+        "-recovery_wait_time",
+        "1",
+        "-drop_pkts_on_overflow",
+        "1",
+        "-queue_size",
+        "200",
+        &format!("tcp://127.0.0.1:{port}"),
+    ])
 }
 
 fn filter_graph(j: &EncodeJob) -> String {
@@ -134,12 +167,19 @@ fn filter_graph(j: &EncodeJob) -> String {
     let gain = if j.audio.volume_db.abs() > 0.01 { format!("volume={:.2}dB,", j.audio.volume_db) } else { String::new() };
     // Resample against timestamps BEFORE any sample-count timestamp reset.
     // Fill/trim gaps and gently compensate clock drift on long broadcasts.
+    // with the air monitor the final audio is split: one copy is encoded,
+    // the other leaves as PCM
+    let aout = if j.monitor.is_some() { "[afinal]" } else { "[aout]" };
     if j.gfx.is_some() {
         parts.push(format!("[0:a]{}[amain]", sync_resample(j.audio.sample_rate)));
         parts.push(format!("[2:a]aresample={}[agfx]", j.audio.sample_rate));
-        parts.push(format!("[amain][agfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{gain}anull[aout]"));
+        parts.push(format!("[amain][agfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,{gain}anull{aout}"));
     } else {
-        parts.push(format!("[0:a]{},{gain}anull[aout]", sync_resample(j.audio.sample_rate)));
+        parts.push(format!("[0:a]{},{gain}anull{aout}", sync_resample(j.audio.sample_rate)));
+    }
+    if j.monitor.is_some() {
+        parts.push(format!("{aout}asplit=2[aout][amon0]"));
+        parts.push("[amon0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[amon]".into());
     }
     parts.join(";")
 }
@@ -367,6 +407,7 @@ mod tests {
             record_feed: None,
             gfx: Some(GfxInput { port: 40000, fps: 10.0, audio_port: 12346 }),
             preview: Some(PreviewOut { width: 480, fps: 5.0 }),
+            monitor: None,
             loglevel: "warning",
         }
     }
@@ -399,6 +440,20 @@ mod tests {
         assert!(s.contains("-f tee [f=flv:onfail=ignore:use_fifo=1:") && s.contains("]rtmp://x/live/key"));
         assert!(s.ends_with("-f image2pipe pipe:1"));
         assert!(!s.contains("-nostdin"));
+    }
+
+    #[test]
+    fn air_monitor_gets_a_pcm_copy_of_the_final_audio() {
+        let (e, v, a) = (EncoderConfig::default(), VideoFormat::default(), AudioFormat { volume_db: -3.0, ..Default::default() });
+        let mut j = job(&e, &v, &a, &[]);
+        j.monitor = Some(41000);
+        let s = encoder_args(&j).join(" ");
+        // after the mix and the volume, split before encoding
+        assert!(s.contains("volume=-3.00dB,anull[afinal];[afinal]asplit=2[aout][amon0];[amon0]aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo[amon]"), "{s}");
+        assert!(s.contains("-map [vout] -map [aout]"));
+        assert!(s.ends_with("-map [amon] -c:a pcm_s16le -f fifo -fifo_format s16le -attempt_recovery 1 -recover_any_error 1 -recovery_wait_time 1 -drop_pkts_on_overflow 1 -queue_size 200 tcp://127.0.0.1:41000"));
+        j.monitor = None;
+        assert!(!encoder_args(&j).join(" ").contains("amon"));
     }
 
     #[test]

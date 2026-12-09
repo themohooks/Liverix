@@ -94,6 +94,7 @@ pub fn connect(ui: &AppWindow) {
 pub fn transport(c: &mut Ctx, action: &str) {
     match action {
         "start" => super::shell::encoder_command(c, c.model.ch(), "start"),
+        "stop" if !c.prefs.confirm_exit => c.command(cmd("stop")),
         "stop" => c.ask(
             "Остановить вещание?",
             "Зрители увидят обрыв трансляции. Состояние эфира будет сохранено, продолжить можно кнопкой «Начать вещание».",

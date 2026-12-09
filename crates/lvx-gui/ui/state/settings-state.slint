@@ -1,5 +1,22 @@
 // Data contract of the settings screen (src/bridge/settings.rs).
 
+// a line of the storage card: what and how much
+export struct InfoLine {
+    label: string,
+    value: string,
+}
+
+// One action on the keyboard shortcuts list; `group` is set on the first
+// action of a group (its heading).
+export struct KeyBind {
+    id: string,
+    label: string,
+    group: string,
+    keys: string,
+    changed: bool,
+    air: bool,
+}
+
 export global Settings {
     in property <[string]> preview-options;
     in-out property <int> preview-preset;
@@ -34,6 +51,19 @@ export global Settings {
     in-out property <bool> close-to-tray: true;
     // no notification area on this system: closing quits
     in property <bool> has-tray;
+    // start and exit (src/bridge/startup.rs)
+    in-out property <bool> autostart;
+    in-out property <bool> start-minimized: true;
+    in-out property <bool> confirm-exit: true;
+    // the engine runs inside this program (quitting stops the air)
+    in property <bool> embedded-engine;
+    // ChannelConfig.autostart of the current channel
+    in-out property <bool> channel-autostart;
+    in property <string> channel-label;
+    callback autostart-changed(bool);
+    callback start-minimized-changed(bool);
+    callback confirm-exit-changed(bool);
+    callback channel-autostart-changed(bool);
 
     in property <string> api-url;
     in property <bool> online;
@@ -49,10 +79,49 @@ export global Settings {
     callback nav-changed(bool);
     callback close-to-tray-changed(bool);
     // system notifications: 0 on, 1 errors, 2 skipped, 3 outputs, 4 disk,
-    // 5 air, 6 programmes, 7 only while hidden
-    in property <[bool]> notify: [true, true, true, true, true, true, false, false];
+    // 5 air, 6 programmes, 7 only while hidden, 8 quiet hours, 9 critical
+    // during quiet hours, 10 sound, 11 sound only for critical
+    in property <[bool]> notify: [true, true, true, true, true, true, false, false, false, true, true, true];
     callback notify-changed(int, bool);
     callback notify-test();
+    // thresholds and quiet hours (applied by notify-values-save)
+    in-out property <string> notify-disk-gb: "5";
+    in-out property <string> notify-repeat: "60";
+    in-out property <string> quiet-from: "23:00";
+    in-out property <string> quiet-to: "07:00";
+    callback notify-values-save();
+    // chime volume, 0 … 100 %
+    in-out property <int> sound-volume: 60;
+    callback sound-volume-changed(int);
+    callback sound-test();
+    // keyboard shortcuts (src/bridge/hotkeys.rs)
+    in property <[KeyBind]> key-binds;
+    in property <bool> global-keys;
+    in property <bool> global-keys-supported;
+    callback key-captured(string, string, bool, bool, bool);
+    callback key-clear(string);
+    callback key-reset(string);
+    callback keys-reset-all();
+    callback global-keys-changed(bool);
+    // storage: backups, retention, cache (src/bridge/storage.rs; admin API)
+    in property <bool> st-loaded;
+    in property <string> st-error;
+    in-out property <bool> st-backup-on;
+    in-out property <string> st-backup-hours;
+    in-out property <string> st-backup-keep;
+    in-out property <string> st-backup-dir;
+    in property <string> st-backup-path;
+    in property <[InfoLine]> st-backups;
+    in-out property <string> st-asrun-days;
+    in-out property <string> st-log-days;
+    in-out property <string> st-cache-days;
+    in property <[InfoLine]> st-usage;
+    in property <bool> st-busy;
+    callback storage-open();
+    callback storage-save();
+    callback backup-now();
+    callback storage-sweep();
+    callback cache-clear();
     callback reset-layout();
     callback reset-all();
     // working with a remote server (signed in as `user`)

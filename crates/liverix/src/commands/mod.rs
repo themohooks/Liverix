@@ -23,7 +23,7 @@ pub fn dispatch(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Init { id, demo } => init::run(ctx, &id, demo),
         Cmd::Run { no_api } => run::run(ctx, !no_api),
         #[cfg(feature = "gui")]
-        Cmd::Gui { connect, sign_in } => run::gui(ctx, connect, sign_in.as_deref()),
+        Cmd::Gui { connect, sign_in, minimized } => run::gui(ctx, connect, sign_in.as_deref(), minimized),
         Cmd::Validate { no_media } => validate::run(ctx, !no_media),
         Cmd::Plan(a) => plan::run(ctx, &a),
         Cmd::Epg(a) => epg::run(ctx, &a),

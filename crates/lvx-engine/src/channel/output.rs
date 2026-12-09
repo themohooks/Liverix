@@ -97,6 +97,7 @@ impl Output {
         data: &ChannelData,
         root: &Path,
         gfx: Option<(u16, Arc<AtomicU64>, u16)>,
+        monitor: Option<u16>,
     ) -> Result<(), String> {
         let gfx_port = gfx.as_ref().map(|g| g.0);
         let cfg = &data.config;
@@ -160,6 +161,7 @@ impl Output {
             video_codec: &codec,
             outputs: &outputs,
             record_feed,
+            monitor,
             // overlay at the video rate: anything slower makes motion stutter
             gfx: gfx_port.map(|port| GfxInput { port, fps: cfg.video.fps, audio_port: gfx.as_ref().unwrap().2 }),
             preview: cfg.preview.enabled.then_some(PreviewOut { width: cfg.preview.width, fps: cfg.preview.effective_fps(cfg.video.fps) }),
