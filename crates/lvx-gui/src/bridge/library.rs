@@ -371,6 +371,7 @@ fn open_edit(c: &mut Ctx, row: i32) {
     g.set_edit_open(true);
     c.lib.edit_id = Some(id);
     super::media_display::load(c, &m);
+    super::sponsor::load(c, &m);
 }
 
 /// Backup addresses typed in one field: by spaces, commas or lines.

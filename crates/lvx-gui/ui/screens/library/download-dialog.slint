@@ -13,6 +13,7 @@ import { LinearProgress } from "../../components/feedback.slint";
 import { Label } from "../../components/label.slint";
 import { Lib } from "../../state/library-state.slint";
 import { Dl } from "../../state/download-state.slint";
+import { SponsorList } from "sponsor-list.slint";
 
 // yt-dlp is missing on the server: what to do about it.
 component ToolMissing inherits Rectangle {
@@ -288,6 +289,27 @@ export component DownloadDialog inherits Dialog {
             options: Lib.folder-options;
             current-index <=> Dl.folder;
             container-color: Theme.color.surface-container-high;
+        }
+        if Dl.sb-rows.length > 0 || Dl.sb-note != "": VerticalLayout {
+            spacing: Theme.sp1;
+            Label {
+                text: "ВЫРЕЗАТЬ СЕГМЕНТЫ SPONSORBLOCK";
+                type-style: Theme.label-small;
+                color: Theme.color.on-surface-variant;
+            }
+            if Dl.sb-note != "": Label {
+                text: Dl.sb-note;
+                wrap: word-wrap;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+            SponsorList {
+                rows: Dl.sb-rows;
+                show-bar: !Dl.sb-categories;
+                toggled(i, v) => {
+                    Dl.sb-toggle(i, v);
+                }
+            }
         }
     }
 

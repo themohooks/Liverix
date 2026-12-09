@@ -1,6 +1,7 @@
 //! "Download from a site": yt-dlp state on the server (and installing
 //! it), reading a link, choosing the quality and starting the download job.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,6 +12,7 @@ use super::{Ctx, folders, vec_model, with};
 use crate::fmt::{KINDS, hms};
 use crate::net::Msg;
 use crate::shell::{AppWindow, Dl, Lib};
+use lvx_core::media::web::{SPONSOR_DEFAULT_CUT, SponsorSegment};
 
 #[derive(Default)]
 pub struct DownloadState {
@@ -21,6 +23,13 @@ pub struct DownloadState {
     serial: u64,
     /// The sign-in window is open: set to finish it.
     web_done: Option<Arc<AtomicBool>>,
+    /// SponsorBlock: segments of the single video found (or none), the
+    /// length of the video, and what is marked for cutting (segment UUIDs,
+    /// or category ids for a playlist).
+    segments: Vec<SponsorSegment>,
+    duration_ms: i64,
+    sb_categories: bool,
+    sb_chosen: HashSet<String>,
 }
 
 pub fn connect(ui: &AppWindow) {
@@ -28,6 +37,22 @@ pub fn connect(ui: &AppWindow) {
     g.on_opened(|| with(opened));
     g.on_probe(|| with(probe));
     g.on_start(|| with(start));
+    g.on_sb_toggle(|i, on| {
+        with(move |c| {
+            let key = if c.download.sb_categories {
+                super::sponsor::category_rows(&HashSet::new()).get(i.max(0) as usize).map(|r| r.key.to_string())
+            } else {
+                c.download.segments.get(i.max(0) as usize).map(|s| s.uuid.clone())
+            };
+            let Some(key) = key else { return };
+            if on {
+                c.download.sb_chosen.insert(key);
+            } else {
+                c.download.sb_chosen.remove(&key);
+            }
+            show_sponsor(c);
+        })
+    });
     g.on_install_tool(|| with(install_tool));
     g.on_login_cookies_pick(|| with(login_cookies_pick));
     g.on_login_cookies_clear(|| with(|c| save_login(c, Some(String::new()))));
@@ -249,6 +274,11 @@ fn probe(c: &mut Ctx) {
     let serial = c.download.serial;
     g.set_step("probing".into());
     g.set_has_thumb(false);
+    g.set_sb_rows(vec_model(Vec::new()));
+    g.set_sb_note(SharedString::new());
+    c.download.segments.clear();
+    c.download.sb_chosen.clear();
+    c.download.sb_categories = false;
     // the server waits for the site: allow more than the usual timeout
     let api = c.worker.api().patient(150);
     c.worker.spawn(move |_| {
@@ -292,6 +322,7 @@ fn show_info(c: &mut Ctx, info: &Value, thumb: Option<(u32, u32, Vec<u8>)>) {
     let title = info["title"].as_str().unwrap_or_default();
     g.set_title(if title.is_empty() { g.get_url() } else { title.into() });
     g.set_details(details(info).into());
+    sponsor_from_info(c, info);
     match thumb {
         Some((w, h, rgba)) => {
             g.set_thumb(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, w, h)));
@@ -300,6 +331,50 @@ fn show_info(c: &mut Ctx, info: &Value, thumb: Option<(u32, u32, Vec<u8>)>) {
         None => g.set_has_thumb(false),
     }
     g.set_step("ready".into());
+}
+
+/// SponsorBlock choices for what the probe found: the segments of a single
+/// YouTube video, or whole categories for a YouTube playlist.
+fn sponsor_from_info(c: &mut Ctx, info: &Value) {
+    let d = &mut c.download;
+    d.segments = serde_json::from_value(info["segments"].clone()).unwrap_or_default();
+    d.duration_ms = info["duration_ms"].as_i64().unwrap_or(0);
+    let entries = info["entries"].as_array().map(|a| a.len()).unwrap_or(0);
+    let youtube = info["site"].as_str().is_some_and(|s| s.to_ascii_lowercase().starts_with("youtube"));
+    d.sb_categories = youtube && entries > 1;
+    d.sb_chosen = if d.sb_categories {
+        SPONSOR_DEFAULT_CUT.iter().map(|c| c.to_string()).collect()
+    } else {
+        super::sponsor::default_choice(&d.segments)
+    };
+    let note = if !youtube {
+        String::new()
+    } else if let Some(e) = info["sponsor_error"].as_str().filter(|e| !e.is_empty()) {
+        format!("Не удалось узнать сегменты: {e}")
+    } else if d.sb_categories {
+        "Отмеченные категории вырежутся из каждого видео плейлиста, где они размечены. Сегменты сохранятся в свойствах роликов.".into()
+    } else if d.segments.is_empty() {
+        "В SponsorBlock нет сегментов этого видео.".into()
+    } else {
+        "Отмеченные части вырежутся из файла при скачивании. Все сегменты сохранятся в свойствах ролика.".into()
+    };
+    if let Some(ui) = c.window() {
+        ui.global::<Dl>().set_sb_note(note.into());
+    }
+    show_sponsor(c);
+}
+
+fn show_sponsor(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Dl>();
+    let d = &c.download;
+    let rows = if d.sb_categories {
+        super::sponsor::category_rows(&d.sb_chosen)
+    } else {
+        super::sponsor::segment_rows(&d.segments, d.duration_ms, &d.sb_chosen)
+    };
+    g.set_sb_categories(d.sb_categories);
+    g.set_sb_rows(vec_model(rows));
 }
 
 /// The preview picture of the link (fetched by this computer; small JPEG / PNG).
@@ -328,6 +403,20 @@ fn start(c: &mut Ctx) {
         "category": if cat.is_empty() { Value::Null } else { json!(cat) },
         "folder": folders::option_path(c, g.get_folder()),
     });
+    let mut body = body;
+    let chosen: Vec<&String> = c.download.sb_chosen.iter().collect();
+    if c.download.sb_categories {
+        body["cut_categories"] = json!(chosen);
+    } else {
+        let cuttable: Vec<&str> = c
+            .download
+            .segments
+            .iter()
+            .filter(|s| s.cuttable() && c.download.sb_chosen.contains(&s.uuid))
+            .map(|s| s.uuid.as_str())
+            .collect();
+        body["cut_segments"] = json!(cuttable);
+    }
     g.set_starting(true);
     let ch = c.model.ch();
     let api = c.worker.api().patient(60);

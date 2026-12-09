@@ -104,6 +104,12 @@ pub struct DownloadBody {
     /// Library folder for the new items.
     #[serde(default)]
     pub folder: String,
+    /// SponsorBlock segments (UUIDs from the probe) to cut out.
+    #[serde(default)]
+    pub cut_segments: Vec<String>,
+    /// SponsorBlock categories to cut out of every video.
+    #[serde(default)]
+    pub cut_categories: Vec<String>,
 }
 
 fn best() -> String {
@@ -116,7 +122,7 @@ pub async fn download(State(s): State<AppState>, c: Caller, Path(id): Path<Strin
     let h = channel(&s, &id)?;
     let mut entries = b.entries;
     if let Some(u) = b.url.filter(|u| !u.trim().is_empty()) {
-        entries.push(Entry { url: u.trim().to_string(), title: String::new(), duration_ms: 0 });
+        entries.push(Entry { url: u.trim().to_string(), title: String::new(), duration_ms: 0, id: String::new() });
     }
     if entries.is_empty() {
         return Err(ApiError::bad_request("nothing to download"));
@@ -139,7 +145,19 @@ pub async fn download(State(s): State<AppState>, c: Caller, Path(id): Path<Strin
         many => format!("Загрузка видео ({})", many.len()),
     };
     let opt = ImportOptions { kind: b.kind, category: b.category, recursive: false, image_duration: None, folder: b.folder };
-    let req = job::Request { entries, quality: b.quality };
+    let req = job::Request { entries, quality: b.quality, cut_segments: b.cut_segments, cut_categories: b.cut_categories };
     let job = s.engine.jobs.spawn("download_media", &title, Some(&id), move |ctl| job::run(h, tools, req, opt, ctl));
     Ok(Json(json!({ "job": job })))
+}
+
+/// Read the SponsorBlock segments of a downloaded YouTube video again
+/// (also finds the video id of items downloaded before ids were kept).
+pub async fn sponsor_refresh(
+    State(s): State<AppState>,
+    c: Caller,
+    Path((id, media)): Path<(String, String)>,
+) -> ApiResult<Json<lvx_core::media::WebSource>> {
+    c.require(Role::Operator)?;
+    let h = channel(&s, &id)?;
+    lvx_engine::library::sponsor::refresh(&h, &media).await.map(Json).map_err(ApiError::bad_request)
 }

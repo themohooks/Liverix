@@ -77,6 +77,7 @@ pub fn router(state: AppState) -> Router {
         .route("/media/check", post(library::check))
         .route("/media/download", post(download::download))
         .route("/media/download/probe", post(download::probe))
+        .route("/media/{media}/sponsor", post(download::sponsor_refresh))
         .route("/media/folders", get(library::folders).post(library::folder_op))
         .route("/media/{media}/thumb.jpg", get(thumbs::thumb))
         .route("/media/{media}/preview.jpg", post(thumbs::preview))

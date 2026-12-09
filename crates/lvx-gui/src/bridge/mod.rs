@@ -40,6 +40,7 @@ pub mod server_files;
 pub mod settings;
 pub mod shell;
 pub mod sources;
+pub mod sponsor;
 pub mod startup;
 pub mod stats;
 pub mod storage;
@@ -91,6 +92,8 @@ pub struct Ctx {
     pub pl: playlists::PlaylistsState,
     pub lib: library::LibraryState,
     pub download: download::DownloadState,
+    /// SponsorBlock section of the media edit sheet.
+    pub sb: sponsor::SponsorState,
     /// Video editor.
     pub ed: editor::EditorState,
     pub grid: schedule::ScheduleState,
@@ -184,6 +187,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         pl: Default::default(),
         lib: Default::default(),
         download: Default::default(),
+        sb: Default::default(),
         ed: Default::default(),
         grid: Default::default(),
         rules: Default::default(),
@@ -220,6 +224,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     library::connect(ui);
     watch::connect(ui);
     download::connect(ui);
+    sponsor::connect(ui);
     editor::connect(ui);
     media_display::connect(ui);
     folders::connect(ui);
@@ -441,6 +446,7 @@ impl Ctx {
                 playlists::add_results(self);
                 scenes::refresh(self);
                 graphics::scope::library_changed(self);
+                sponsor::library_changed(self);
             }
             Msg::Playlists(p) => {
                 self.model.playlists = p;

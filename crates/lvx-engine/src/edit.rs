@@ -71,11 +71,11 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
     let out = dir.join(format!("{}.mp4", uuid::Uuid::new_v4().simple()));
     let lang = h.read(|d| d.config.audio.preferred_lang.clone());
     let src = source(&item, lang.as_deref());
-    let (start, end) = req.spec.range(src.duration_ms);
+    let out_ms = req.spec.output_ms(src.duration_ms);
     let input = paths::resolve_str(&root, &item.path);
     let args = render_args(&input, &out.to_string_lossy(), &req.spec, &src);
     ctl.progress(0.0, "обработка видео");
-    if let Err(e) = render(&ffmpeg, &args, end - start, &ctl).await {
+    if let Err(e) = render(&ffmpeg, &args, out_ms, &ctl).await {
         let _ = std::fs::remove_file(&out);
         return Err(e);
     }
@@ -86,6 +86,10 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
     edited.out_point = None;
     // the render keeps one audio stream
     edited.audio_track = None;
+    // the SponsorBlock times follow what was taken out of the file
+    if let Some(sp) = edited.web.as_mut().and_then(|w| w.sponsor.as_mut()) {
+        sp.removed_from_file(&req.spec.removed(src.duration_ms));
+    }
     ctl.progress(0.98, "проверка файла");
     if let Err(e) = probe_item(&mut edited, &root, &ffprobe).await {
         remove_own_file(&root, &channel, &stored);
@@ -104,6 +108,7 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
             m.audio_track = None;
             m.in_point = None;
             m.out_point = None;
+            m.web = edited.web;
             Ok(())
         })
         .await
@@ -131,7 +136,7 @@ pub async fn run(h: ChannelHandle, ffmpeg: String, ffprobe: String, req: Request
 }
 
 /// Run ffmpeg, reporting progress of `dur_ms` of output; killed on cancel.
-async fn render(ffmpeg: &str, args: &[String], dur_ms: i64, ctl: &JobCtl) -> Result<(), String> {
+pub(crate) async fn render(ffmpeg: &str, args: &[String], dur_ms: i64, ctl: &JobCtl) -> Result<(), String> {
     let mut cmd = lvx_media::process::command(ffmpeg);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("ffmpeg: {e}"))?;

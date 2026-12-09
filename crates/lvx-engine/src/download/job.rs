@@ -12,8 +12,11 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 
 use lvx_core::project::paths;
 
+use lvx_core::media::WebSource;
+use lvx_core::media::web::{self, Sponsor, SponsorSegment};
+
 use super::info::{self, Entry, LinkInfo};
-use super::tool;
+use super::{sponsorblock, tool};
 use crate::channel::ChannelHandle;
 use crate::jobs::JobCtl;
 use crate::library::storage::{MEDIA_DIR, remove_own_file};
@@ -63,7 +66,27 @@ pub async fn probe(ytdlp: &Path, login: &[OsString], url: &str) -> Result<LinkIn
         return Err(last_error(&String::from_utf8_lossy(&out.stderr)));
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("yt-dlp: {e}"))?;
-    info::parse(&v, url)
+    let mut i = info::parse(&v, url)?;
+    // a single YouTube video: what SponsorBlock marked in it, to choose the cuts
+    if let [e] = i.entries.as_slice()
+        && let Some(id) = youtube_id_of(e)
+    {
+        match sponsorblock::fetch(&id).await {
+            Ok(s) => i.segments = s,
+            Err(e) => i.sponsor_error = e,
+        }
+    }
+    Ok(i)
+}
+
+/// The YouTube id of an entry (from yt-dlp or from its address).
+fn youtube_id_of(e: &Entry) -> Option<String> {
+    let from_url = web::youtube_id(&e.url);
+    match from_url {
+        Some(id) => Some(id),
+        None if web::is_youtube_id(&e.id) && e.url.to_ascii_lowercase().contains("youtu") => Some(e.id.clone()),
+        None => None,
+    }
 }
 
 /// What to download.
@@ -71,6 +94,37 @@ pub async fn probe(ytdlp: &Path, login: &[OsString], url: &str) -> Result<LinkIn
 pub struct Request {
     pub entries: Vec<Entry>,
     pub quality: String,
+    /// SponsorBlock segments (UUIDs from the probe) to cut out.
+    #[serde(default)]
+    pub cut_segments: Vec<String>,
+    /// SponsorBlock categories to cut out of every video (playlists).
+    #[serde(default)]
+    pub cut_categories: Vec<String>,
+}
+
+impl Request {
+    fn wants_cut(&self, s: &SponsorSegment) -> bool {
+        s.cuttable() && (self.cut_segments.contains(&s.uuid) || self.cut_categories.contains(&s.category))
+    }
+
+    /// Whether SponsorBlock must be asked at all.
+    fn cuts_anything(&self) -> bool {
+        !self.cut_segments.is_empty() || !self.cut_categories.is_empty()
+    }
+}
+
+/// yt-dlp arguments removing `cuts` (ms of the original) from the file.
+fn cut_args(cuts: &[(i64, i64)]) -> Vec<String> {
+    if cuts.is_empty() {
+        return Vec::new();
+    }
+    let mut a = Vec::new();
+    for (s, e) in cuts {
+        a.push("--remove-chapters".to_string());
+        a.push(format!("*{:.3}-{:.3}", *s as f64 / 1000.0, *e as f64 / 1000.0));
+    }
+    a.push("--force-keyframes-at-cuts".into());
+    a
 }
 
 /// Job body: download each entry, probe it and add it to the library at
@@ -89,7 +143,27 @@ pub async fn run(h: ChannelHandle, tools: Tools, req: Request, opt: ImportOption
         let at = |f: f32| (i as f32 + f) / n as f32;
         ctl.progress(at(0.0), label.clone());
         let stem = uuid::Uuid::new_v4().simple().to_string();
-        let fetched = fetch(&tools, &e.url, &req.quality, &dir, &stem, &ctl, |f, step| {
+        // SponsorBlock: remember the segments, cut the chosen ones
+        let yt = youtube_id_of(e);
+        let mut sponsor: Option<Sponsor> = None;
+        if let Some(id) = &yt {
+            ctl.progress(at(0.0), format!("{label} · SponsorBlock"));
+            match sponsorblock::fetch(id).await {
+                Ok(segments) => sponsor = Some(Sponsor::new(chrono::Local::now().naive_local(), segments)),
+                Err(err) if req.cuts_anything() => errors.push(format!("{name}: сегменты не вырезаны — {err}")),
+                Err(_) => {}
+            }
+        }
+        let mut cuts: Vec<(i64, i64)> = Vec::new();
+        if let Some(s) = &mut sponsor {
+            for seg in s.segments.iter_mut().filter(|seg| req.wants_cut(seg)) {
+                seg.removed = true;
+                cuts.push((seg.start_ms, seg.end_ms));
+            }
+        }
+        let cuts = web::merged(&cuts, i64::MAX);
+        let extra = cut_args(&cuts);
+        let fetched = fetch(&tools, &e.url, &req.quality, &extra, &dir, &stem, &ctl, |f, step| {
             ctl.progress(at(f * 0.95), if step.is_empty() { label.clone() } else { format!("{label} · {step}") })
         })
         .await;
@@ -112,6 +186,16 @@ pub async fn run(h: ChannelHandle, tools: Tools, req: Request, opt: ImportOption
         }
         if !done.uploader.is_empty() {
             item.meta.insert("author".into(), done.uploader.clone());
+        }
+        let video_id = if done.id.is_empty() { yt.clone().unwrap_or_default() } else { done.id.clone() };
+        if !video_id.is_empty() {
+            let site = if done.site.is_empty() && yt.is_some() { "Youtube".to_string() } else { done.site.clone() };
+            let url = if done.page.is_empty() { e.url.clone() } else { done.page.clone() };
+            let mut w = WebSource { site, id: video_id, url, sponsor: None };
+            if w.is_youtube() {
+                w.sponsor = sponsor.take();
+            }
+            item.web = Some(w);
         }
         ctl.progress(at(0.97), format!("{label} · проверка файла"));
         if let Err(err) = probe_item(&mut item, &root, &tools.ffprobe).await {
@@ -152,6 +236,10 @@ struct Done {
     page: String,
     #[serde(default, deserialize_with = "text")]
     uploader: String,
+    #[serde(default, deserialize_with = "text")]
+    id: String,
+    #[serde(default, rename = "extractor_key", deserialize_with = "text")]
+    site: String,
 }
 
 /// yt-dlp prints `null` for fields a site does not have.
@@ -165,15 +253,16 @@ async fn fetch(
     tools: &Tools,
     url: &str,
     quality: &str,
+    extra: &[String],
     dir: &Path,
     stem: &str,
     ctl: &JobCtl,
     progress: impl Fn(f32, &str),
 ) -> Result<Done, String> {
-    match fetch_once(tools, url, quality, dir, stem, ctl, &progress, false).await {
+    match fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, false).await {
         Err(e) if info::is_format_error(&e) => {
             remove_partial(dir, stem);
-            fetch_once(tools, url, quality, dir, stem, ctl, &progress, true).await
+            fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, true).await
         }
         r => r,
     }
@@ -184,6 +273,7 @@ async fn fetch_once(
     tools: &Tools,
     url: &str,
     quality: &str,
+    extra: &[String],
     dir: &Path,
     stem: &str,
     ctl: &JobCtl,
@@ -197,12 +287,13 @@ async fn fetch_once(
     base_args(&mut cmd);
     cmd.args(&tools.login);
     cmd.args(if fallback { info::fallback_args(quality) } else { info::format_args(quality) });
+    cmd.args(extra);
     cmd.args(["--newline", "--progress", "--no-mtime", "--no-part"]);
     cmd.arg("--progress-template").arg(format!(
         "download:{PROGRESS} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(info.format_id)s %(progress.speed)s"
     ));
     cmd.arg("--progress-template").arg(format!("postprocess:{POST} %(progress.postprocessor)s"));
-    cmd.arg("--print").arg(format!("after_move:{DONE} %(.{{filepath,title,ext,webpage_url,uploader}})j"));
+    cmd.arg("--print").arg(format!("after_move:{DONE} %(.{{filepath,title,ext,webpage_url,uploader,id,extractor_key}})j"));
     if tools.ffmpeg.components().count() > 1 {
         cmd.arg("--ffmpeg-location").arg(&tools.ffmpeg);
     }
@@ -310,6 +401,13 @@ mod tests {
         assert_eq!(last_error(""), "yt-dlp failed");
         assert_eq!(sanitize("A/B: c?"), "A_B_ c_");
         assert_eq!(sanitize(" .. "), "video");
+    }
+
+    #[test]
+    fn cut_arguments() {
+        assert!(cut_args(&[]).is_empty());
+        let a = cut_args(&[(1_500, 12_000), (60_000, 61_250)]);
+        assert_eq!(a, ["--remove-chapters", "*1.500-12.000", "--remove-chapters", "*60.000-61.250", "--force-keyframes-at-cuts"]);
     }
 
     #[test]

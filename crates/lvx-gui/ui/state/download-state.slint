@@ -1,5 +1,7 @@
 // Data contract of the "download from a site" dialog (src/bridge/download.rs).
 
+import { SponsorRow } from "sponsor-state.slint";
+
 export global Dl {
     in-out property <bool> open;
     in-out property <string> url;
@@ -30,6 +32,13 @@ export global Dl {
     // index in Lib.folder-options
     in-out property <int> folder;
     in property <bool> starting;
+
+    // SponsorBlock (YouTube): segments of the video, or categories for a
+    // playlist, to cut out while downloading
+    in property <[SponsorRow]> sb-rows;
+    in property <bool> sb-categories;
+    in property <string> sb-note;
+    callback sb-toggle(int, bool);
 
     // signing in to the site (yt-dlp uses browser cookies or a cookies.txt)
     // the last error asks for it (YouTube: "Sign in to confirm your age")

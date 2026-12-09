@@ -10,6 +10,7 @@ pub mod edit;
 pub mod folders;
 pub mod scene;
 pub mod subtitles;
+pub mod web;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use crate::{Dur, Ms};
 pub use display::MediaDisplay;
 pub use scene::Scene;
 pub use subtitles::{SubtitleFile, SubtitleSource};
+pub use web::WebSource;
 
 /// What role a media item plays on air.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -232,6 +234,9 @@ pub struct MediaItem {
     /// stalls; the channel returns to the main address once it is back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backup_urls: Vec<String>,
+    /// The page the video was downloaded from (site, video id, SponsorBlock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebSource>,
 }
 
 fn one() -> f64 {
@@ -269,6 +274,7 @@ impl MediaItem {
             subtitles: vec![],
             subtitle: None,
             backup_urls: vec![],
+            web: None,
         }
     }
 

@@ -1,0 +1,70 @@
+// SponsorBlock segments: a bar of the video with the marked parts and a
+// checkbox per segment (shared by the download dialog and the edit sheet).
+
+import { Theme } from "../../theme/tokens.slint";
+import { Checkbox } from "../../components/checkbox.slint";
+import { Label } from "../../components/label.slint";
+import { SponsorRow } from "../../state/sponsor-state.slint";
+
+// The video as a bar with its segments; cut ones are hatched grey.
+export component SponsorBar inherits Rectangle {
+    in property <[SponsorRow]> rows;
+    height: 10px;
+    border-radius: 5px;
+    clip: true;
+    background: Theme.color.surface-container-highest;
+    for r in root.rows: Rectangle {
+        x: parent.width * r.x;
+        width: max(2px, parent.width * r.w);
+        background: r.removed ? Theme.color.outline-variant : r.tint;
+        opacity: r.removed ? 0.6 : (r.checked ? 1 : 0.45);
+        animate opacity { duration: Theme.motion-short; }
+    }
+}
+
+export component SponsorList inherits VerticalLayout {
+    in property <[SponsorRow]> rows;
+    in property <bool> show-bar: true;
+    // a legend without checkboxes
+    in property <bool> read-only: false;
+    callback toggled(int, bool);
+    spacing: 0px;
+    if root.show-bar: VerticalLayout {
+        padding-bottom: Theme.sp2;
+        SponsorBar {
+            rows: root.rows;
+        }
+    }
+    for r[i] in root.rows: HorizontalLayout {
+        spacing: Theme.sp2;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: r.tint;
+            opacity: r.removed ? 0.4 : 1;
+        }
+        if root.read-only: Label {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: r.title;
+            color: r.removed ? Theme.color.on-surface-variant : Theme.color.on-surface;
+        }
+        if !root.read-only: Checkbox {
+            horizontal-stretch: 1;
+            text: r.title;
+            checked: r.checked;
+            enabled: r.enabled && !r.removed;
+            toggled(v) => {
+                root.toggled(i, v);
+            }
+        }
+        Label {
+            vertical-alignment: center;
+            type-style: Theme.body-small;
+            color: Theme.color.on-surface-variant;
+            text: r.removed ? r.range + " · вырезан" : r.range;
+        }
+    }
+}

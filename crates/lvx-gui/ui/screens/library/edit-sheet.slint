@@ -12,6 +12,9 @@ import { Button, ButtonVariant } from "../../components/button.slint";
 import { StatusChip, StatusTone } from "../../components/indicators.slint";
 import { Lib } from "../../state/library-state.slint";
 import { DisplaySection } from "display-section.slint";
+import { SponsorList } from "sponsor-list.slint";
+import { LinearProgress } from "../../components/feedback.slint";
+import { Sb } from "../../state/sponsor-state.slint";
 
 export component MediaEditSheet inherits SideSheet {
     open: Lib.edit-open;
@@ -120,6 +123,65 @@ export component MediaEditSheet inherits SideSheet {
         checked <=> Lib.e-enabled;
     }
     DisplaySection { }
+    if Sb.video-id != "": VerticalLayout {
+        spacing: Theme.sp1;
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "YOUTUBE · SPONSORBLOCK";
+                type-style: Theme.label-small;
+                color: Theme.color.on-surface-variant;
+            }
+            Button {
+                text: Sb.video-id;
+                tooltip: "Открыть страницу видео";
+                icon: Icons.link;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                clicked => {
+                    Sb.open-page();
+                }
+            }
+        }
+        if Sb.loading: LinearProgress {
+            indeterminate: true;
+        }
+        Label {
+            text: Sb.status;
+            wrap: word-wrap;
+            type-style: Theme.body-small;
+            color: Sb.status-error ? Theme.color.error : Theme.color.on-surface-variant;
+        }
+        if Sb.rows.length > 0: SponsorList {
+            rows: Sb.rows;
+            read-only: true;
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            alignment: end;
+            Button {
+                text: "Обновить";
+                tooltip: "Заново спросить SponsorBlock о сегментах видео";
+                icon: Icons.refresh;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                enabled: !Sb.loading;
+                clicked => {
+                    Sb.refresh();
+                }
+            }
+            if Sb.cuttable > 0: Button {
+                text: "Вырезать в монтаже";
+                tooltip: "Открыть монтаж: сегменты будут на дорожке видео, нажмите на сегмент, чтобы вырезать его";
+                variant: ButtonVariant.tonal;
+                clicked => {
+                    Sb.cut();
+                }
+            }
+        }
+    }
     if Lib.edit.original != "": VerticalLayout {
         spacing: 2px;
         Label {

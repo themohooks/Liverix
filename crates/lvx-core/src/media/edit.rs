@@ -98,6 +98,10 @@ pub struct EditSpec {
     pub fade_in_ms: Ms,
     #[serde(default)]
     pub fade_out_ms: Ms,
+    /// Parts cut out of the middle (`[start, end]` ms of the source), e.g.
+    /// SponsorBlock segments; the rest is joined.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<[Ms; 2]>,
 }
 
 impl EditSpec {
@@ -113,11 +117,60 @@ impl EditSpec {
         (start, end)
     }
 
+    /// With cuts inside the kept part: the pieces left, in ms from the
+    /// start of the kept part (`None` = no cut falls inside it).
+    pub fn pieces(&self, duration: Ms) -> Option<Vec<(Ms, Ms)>> {
+        let (s, e) = self.range(duration);
+        let cuts: Vec<(Ms, Ms)> = self.cuts.iter().map(|[a, b]| ((*a).max(s) - s, (*b).min(e) - s)).collect();
+        let cuts = super::web::merged(&cuts, e - s);
+        if cuts.is_empty() {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut at = 0;
+        for (a, b) in cuts {
+            if a - at >= 40 {
+                out.push((at, a));
+            }
+            at = b;
+        }
+        if e - s - at >= 40 {
+            out.push((at, e - s));
+        }
+        Some(out)
+    }
+
+    /// Everything of the source left out of the result: the trimmed ends
+    /// and the cuts (source ms, merged).
+    pub fn removed(&self, duration: Ms) -> Vec<(Ms, Ms)> {
+        let (s, e) = self.range(duration);
+        let mut v = vec![(0, s), (e, duration)];
+        v.extend(self.cuts.iter().map(|[a, b]| ((*a).max(s), (*b).min(e))));
+        super::web::merged(&v, duration)
+    }
+
+    /// Length of the result.
+    pub fn output_ms(&self, duration: Ms) -> Ms {
+        match self.pieces(duration) {
+            Some(p) => p.iter().map(|(a, b)| b - a).sum(),
+            None => {
+                let (s, e) = self.range(duration);
+                e - s
+            }
+        }
+    }
+
     /// Problems that make rendering pointless.
     pub fn validate(&self, duration: Ms) -> Result<(), String> {
         let (s, e) = self.range(duration);
         if e - s < 100 {
             return Err("the kept part is too short".into());
+        }
+        if self.output_ms(duration) < 100 {
+            return Err("almost nothing is left after the cuts".into());
+        }
+        if self.cuts.len() > 64 {
+            return Err("too many cuts (64 at most)".into());
         }
         if self.regions.len() > 16 {
             return Err("too many hidden areas (16 at most)".into());
@@ -138,6 +191,23 @@ mod tests {
         let bad = EditSpec { start_ms: 9_990, ..Default::default() };
         assert!(bad.validate(10_000).is_err());
         assert!(EditSpec::default().is_empty());
+    }
+
+    #[test]
+    fn cuts_inside_the_kept_part() {
+        let e = EditSpec {
+            start_ms: 10_000,
+            end_ms: Some(100_000),
+            cuts: vec![[0, 15_000], [50_000, 60_000], [95_000, 200_000]],
+            ..Default::default()
+        };
+        assert_eq!(e.pieces(120_000), Some(vec![(5_000, 40_000), (50_000, 85_000)]));
+        assert_eq!(e.output_ms(120_000), 70_000);
+        assert_eq!(e.removed(120_000), vec![(0, 15_000), (50_000, 60_000), (95_000, 120_000)]);
+        let none = EditSpec { cuts: vec![[200_000, 210_000]], ..Default::default() };
+        assert_eq!(none.pieces(100_000), None);
+        let all = EditSpec { cuts: vec![[0, 100_000]], ..Default::default() };
+        assert!(all.validate(100_000).is_err());
     }
 
     #[test]

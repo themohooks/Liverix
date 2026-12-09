@@ -109,6 +109,19 @@ pub fn render_args(input: &str, output: &str, e: &EditSpec, src: &Source) -> Vec
     }
     a.extend(["-i".into(), input.to_string()]);
     a.extend(["-t".into(), secs(end - start)]);
+    if let Some(pieces) = e.pieces(src.duration_ms) {
+        let (g, sound) = cut_graph(e, src, &pieces);
+        a.extend(["-filter_complex".into(), g, "-map".into(), "[v]".into()]);
+        if sound {
+            a.extend(sv(&["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]));
+        } else {
+            a.push("-an".into());
+        }
+        a.extend(sv(&["-sn", "-dn", "-map_metadata", "-1", "-c:v", "libx264", "-preset", "medium", "-crf", "18"]));
+        a.extend(sv(&["-pix_fmt", "yuv420p", "-movflags", "+faststart"]));
+        a.push(output.to_string());
+        return a;
+    }
     a.extend(["-filter_complex".into(), video_graph(e, src, None), "-map".into(), "[v]".into()]);
     match audio_chain(e, src) {
         Some(af) => {
@@ -124,6 +137,54 @@ pub fn render_args(input: &str, output: &str, e: &EditSpec, src: &Source) -> Vec
     a.extend(sv(&["-pix_fmt", "yuv420p", "-movflags", "+faststart"]));
     a.push(output.to_string());
     a
+}
+
+/// Graph of a render with parts cut out of the middle: the picture and
+/// sound are edited as usual, split into the `pieces` kept (ms from the
+/// start of the kept part), joined, and faded at the ends of the result.
+/// Returns the graph (`[v]`, and `[a]` when there is sound).
+fn cut_graph(e: &EditSpec, src: &Source, pieces: &[(Ms, Ms)]) -> (String, bool) {
+    let flat = EditSpec { fade_in_ms: 0, fade_out_ms: 0, audio_fade_in_ms: Some(0), audio_fade_out_ms: Some(0), ..e.clone() };
+    let video = video_graph(&flat, src, None);
+    let mut g = vec![format!("{}[vx]", video.strip_suffix("[v]").unwrap_or(&video))];
+    let n = pieces.len();
+    let total: Ms = pieces.iter().map(|(a, b)| b - a).sum();
+    let audio = audio_chain(&flat, src);
+    let outs = |p: &str| (0..n).map(|k| format!("[{p}{k}]")).collect::<String>();
+    g.push(format!("[vx]split={n}{}", outs("vs")));
+    if let Some(af) = &audio {
+        let af = if af.is_empty() { "anull" } else { af };
+        g.push(format!("[0:a:{}]{af},asplit={n}{}", src.audio_track, outs("as")));
+    }
+    let mut joined = String::new();
+    for (k, (s, t)) in pieces.iter().enumerate() {
+        let (s, t) = (secs(*s), secs(*t));
+        g.push(format!("[vs{k}]trim=start={s}:end={t},setpts=PTS-STARTPTS[vp{k}]"));
+        joined.push_str(&format!("[vp{k}]"));
+        if audio.is_some() {
+            g.push(format!("[as{k}]atrim=start={s}:end={t},asetpts=PTS-STARTPTS[ap{k}]"));
+            joined.push_str(&format!("[ap{k}]"));
+        }
+    }
+    let sound = audio.is_some();
+    g.push(format!("{joined}concat=n={n}:v=1:a={}[vc]{}", usize::from(sound), if sound { "[ac]" } else { "" }));
+    let fades = |name: &str, fade_in: Ms, fade_out: Ms| {
+        let mut f = Vec::new();
+        if fade_in > 0 {
+            f.push(format!("{name}=t=in:st=0:d={}", secs(fade_in.min(total))));
+        }
+        if fade_out > 0 && total > fade_out {
+            f.push(format!("{name}=t=out:st={}:d={}", secs(total - fade_out), secs(fade_out)));
+        }
+        f
+    };
+    let vf = fades("fade", e.fade_in_ms, e.fade_out_ms);
+    g.push(format!("[vc]{}[v]", if vf.is_empty() { "null".to_string() } else { vf.join(",") }));
+    if sound {
+        let af = fades("afade", e.audio_fade_in_ms.unwrap_or(e.fade_in_ms).max(0), e.audio_fade_out_ms.unwrap_or(e.fade_out_ms).max(0));
+        g.push(format!("[ac]{}[a]", if af.is_empty() { "anull".to_string() } else { af.join(",") }));
+    }
+    (g.join(";"), sound)
 }
 
 /// One JPEG frame at source time `at_ms` with the hidden areas drawn,
@@ -301,6 +362,19 @@ mod tests {
         // unknown size: falls back to a blur
         let g = video_graph(&e, &Source::default(), None);
         assert!(g.contains("gblur"));
+    }
+
+    #[test]
+    fn cutting_parts_out() {
+        let e = EditSpec { start_ms: 2_000, cuts: vec![[7_000, 14_000]], fade_out_ms: 1_000, ..Default::default() };
+        let a = render_args("in.mp4", "out.mp4", &e, &src());
+        let g = &a[a.iter().position(|x| x == "-filter_complex").unwrap() + 1];
+        assert!(g.starts_with("[0:v:0]format=yuv420p[vx];[vx]split=2[vs0][vs1];[0:a:0]anull,asplit=2[as0][as1]"), "{g}");
+        assert!(g.contains("[vs1]trim=start=12.000:end=58.000,setpts=PTS-STARTPTS[vp1]"), "{g}");
+        assert!(g.contains("[vp0][ap0][vp1][ap1]concat=n=2:v=1:a=1[vc][ac]"), "{g}");
+        // the result is 5 + 46 s long
+        assert!(g.ends_with("[vc]fade=t=out:st=50.000:d=1.000[v];[ac]afade=t=out:st=50.000:d=1.000[a]"), "{g}");
+        assert!(a.contains(&"[a]".to_string()) && !a.contains(&"-af".to_string()));
     }
 
     #[test]

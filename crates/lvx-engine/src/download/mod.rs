@@ -5,8 +5,10 @@
 //! * [`info`] — what a link offers: title, qualities (pure, tested)
 //! * [`login`] — signing in to sites (browser cookies or cookies.txt)
 //! * [`job`] — reading a link and the download job
+//! * [`sponsorblock`] — SponsorBlock segments of YouTube videos
 
 pub mod info;
 pub mod job;
 pub mod login;
+pub mod sponsorblock;
 pub mod tool;

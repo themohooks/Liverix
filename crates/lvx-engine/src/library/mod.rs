@@ -4,9 +4,11 @@
 //! * [`storage`] — copying media into the channel's own folder
 //! * [`backgrounds`] — ready-made backgrounds and video loops of a channel
 //! * [`watch`] — folders whose new files are added automatically
+//! * [`sponsor`] — SponsorBlock segments of downloaded videos, cutting them out
 
 pub mod backgrounds;
 pub mod smart;
+pub mod sponsor;
 pub mod storage;
 pub mod watch;
 

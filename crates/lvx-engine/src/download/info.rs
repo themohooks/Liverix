@@ -23,6 +23,9 @@ pub struct Entry {
     pub title: String,
     #[serde(default)]
     pub duration_ms: i64,
+    /// The video id on the site (YouTube: 11 characters).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
 }
 
 /// Summary of a link.
@@ -39,6 +42,12 @@ pub struct LinkInfo {
     /// Videos to download: one for a single video, all of a playlist.
     pub entries: Vec<Entry>,
     pub qualities: Vec<Quality>,
+    /// SponsorBlock segments of a single YouTube video (filled by the probe).
+    #[serde(default)]
+    pub segments: Vec<lvx_core::media::web::SponsorSegment>,
+    /// Why the segments could not be read ("" = fine or not YouTube).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sponsor_error: String,
 }
 
 /// Heights offered when the formats are unknown (playlists).
@@ -141,7 +150,7 @@ pub fn parse(v: &Value, url: &str) -> Result<LinkInfo, String> {
                 a.iter()
                     .filter_map(|e| {
                         let u = [s(e, "webpage_url"), s(e, "url")].into_iter().find(|x| !x.is_empty())?;
-                        Some(Entry { url: u, title: s(e, "title"), duration_ms: ms(e) })
+                        Some(Entry { url: u, title: s(e, "title"), duration_ms: ms(e), id: s(e, "id") })
                     })
                     .collect()
             })
@@ -158,6 +167,8 @@ pub fn parse(v: &Value, url: &str) -> Result<LinkInfo, String> {
             is_live: false,
             entries,
             qualities: standard_qualities(),
+            segments: Vec::new(),
+            sponsor_error: String::new(),
         });
     }
     let formats = v["formats"].as_array().cloned().unwrap_or_default();
@@ -171,8 +182,10 @@ pub fn parse(v: &Value, url: &str) -> Result<LinkInfo, String> {
         duration_ms: ms(v),
         thumbnail: thumbnail(v),
         is_live: v["is_live"].as_bool().unwrap_or(false) || v["live_status"].as_str() == Some("is_live"),
-        entries: vec![Entry { url: page, title, duration_ms: ms(v) }],
+        entries: vec![Entry { url: page, title, duration_ms: ms(v), id: s(v, "id") }],
         qualities,
+        segments: Vec::new(),
+        sponsor_error: String::new(),
     })
 }
 

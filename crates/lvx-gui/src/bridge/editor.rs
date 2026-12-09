@@ -2,6 +2,7 @@
 //! Frames with the areas drawn come from the server; the result is a
 //! render job (new item, or the channel's copy replaced).
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use serde_json::json;
@@ -9,6 +10,7 @@ use slint::{Color, ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer,
 
 use lvx_core::media::display::Crop;
 use lvx_core::media::edit::{EditSpec, Region, RegionMode};
+use lvx_core::media::web::SponsorSegment;
 use lvx_core::media::{MediaItem, MediaKind};
 
 use super::{Ctx, with};
@@ -30,6 +32,10 @@ pub struct EditorState {
     selected: Option<usize>,
     loading: bool,
     load_again: bool,
+    /// SponsorBlock segments still in the file, with times of the file.
+    segments: Vec<SponsorSegment>,
+    /// Those marked for cutting (UUIDs).
+    cut: HashSet<String>,
 }
 
 pub fn connect(ui: &AppWindow) {
@@ -56,6 +62,15 @@ pub fn connect(ui: &AppWindow) {
         })
     });
     g.on_render(|| with(render));
+    g.on_segment_toggle(|i| {
+        with(move |c| {
+            let Some(uuid) = c.ed.segments.get(i.max(0) as usize).map(|s| s.uuid.clone()) else { return };
+            if !c.ed.cut.remove(&uuid) {
+                c.ed.cut.insert(uuid);
+            }
+            show_segments(c);
+        })
+    });
 }
 
 fn item(c: &Ctx, id: &str) -> Option<MediaItem> {
@@ -64,12 +79,29 @@ fn item(c: &Ctx, id: &str) -> Option<MediaItem> {
 
 /// Open the editor for a library item.
 pub fn open(c: &mut Ctx, id: &str) {
+    open_with(c, id, false);
+}
+
+/// Open the editor with the usual SponsorBlock segments (adverts) already
+/// marked for cutting.
+pub fn open_cutting(c: &mut Ctx, id: &str) {
+    open_with(c, id, true);
+}
+
+fn open_with(c: &mut Ctx, id: &str, cutting: bool) {
     let Some(m) = item(c, id) else { return };
     if m.is_url() || m.is_scene() || matches!(m.kind, MediaKind::Image | MediaKind::Stream) || m.probe.video.is_none() {
         c.toast("Монтаж доступен только для видеофайлов медиатеки", true);
         return;
     }
     fill(c, &m);
+    if cutting {
+        c.ed.cut = super::sponsor::default_choice(&c.ed.segments);
+        if c.ed.cut.is_empty() {
+            c.ed.cut = c.ed.segments.iter().map(|s| s.uuid.clone()).collect();
+        }
+        show_segments(c);
+    }
     if let Some(ui) = c.window() {
         ui.global::<Ved>().set_open(true);
     }
@@ -115,6 +147,20 @@ fn fill(c: &mut Ctx, m: &MediaItem) {
     g.set_can_replace(own);
     g.set_replace(false);
     g.set_new_title(format!("{} (ред.)", m.title).into());
+    // SponsorBlock segments with the times they have in the file now
+    c.ed.segments = m
+        .web
+        .as_ref()
+        .and_then(|w| w.sponsor.as_ref())
+        .map(|s| {
+            s.cuttable()
+                .filter_map(|x| s.file_range(x).map(|(a, b)| SponsorSegment { start_ms: a, end_ms: b.min(dur), ..x.clone() }))
+                .filter(|x| x.end_ms > x.start_ms)
+                .collect()
+        })
+        .unwrap_or_default();
+    c.ed.cut.clear();
+    show_segments(c);
     g.set_has_frame(false);
     g.set_frame_error(SharedString::new());
     frame(c);
@@ -285,6 +331,17 @@ fn remove(c: &mut Ctx, i: i32) {
     frame(c);
 }
 
+/// The segments on the video track.
+fn show_segments(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Ved>();
+    let rows = super::sponsor::segment_rows(&c.ed.segments, c.ed.duration, &c.ed.cut);
+    g.set_segments(super::vec_model(rows));
+    let cuts: Vec<(i64, i64)> = c.ed.segments.iter().filter(|s| c.ed.cut.contains(&s.uuid)).map(|s| (s.start_ms, s.end_ms)).collect();
+    let total: i64 = lvx_core::media::web::merged(&cuts, c.ed.duration).iter().map(|(a, b)| b - a).sum();
+    g.set_cut_ms(total as f32);
+}
+
 /// Everything set in the dialog.
 fn spec(c: &Ctx) -> Option<EditSpec> {
     let ui = c.window()?;
@@ -304,6 +361,7 @@ fn spec(c: &Ctx) -> Option<EditSpec> {
         volume_db: (g.get_volume_db() * 10.0).round() / 10.0,
         fade_in_ms: ms(g.get_fade_in() * 1000.0),
         fade_out_ms: ms(g.get_fade_out() * 1000.0),
+        cuts: c.ed.segments.iter().filter(|s| c.ed.cut.contains(&s.uuid)).map(|s| [s.start_ms, s.end_ms]).collect(),
     })
 }
 
@@ -358,8 +416,7 @@ fn render(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Ved>();
     let (Some(media), Some(spec)) = (c.ed.media.clone(), spec(c)) else { return };
-    let (s, e) = spec.range(c.ed.duration);
-    if e - s < 500 {
+    if spec.output_ms(c.ed.duration) < 500 {
         c.toast("Оставьте хотя бы полсекунды ролика", true);
         return;
     }

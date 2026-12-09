@@ -1,5 +1,7 @@
 // Data contract of the video editor (src/bridge/editor.rs).
 
+import { SponsorRow } from "sponsor-state.slint";
+
 // A hidden area; coordinates are fractions of the source picture.
 export struct EditRegion {
     x: float,
@@ -45,6 +47,13 @@ export global Ved {
     in property <bool> has-audio;
     in-out property <float> audio-fade-in;
     in-out property <float> audio-fade-out;
+
+    // SponsorBlock segments on the video track (x, w: fractions of the
+    // file; checked = cut out); a click toggles one
+    in property <[SponsorRow]> segments;
+    callback segment-toggle(int);
+    // length of the parts marked for cutting inside the kept part
+    in property <float> cut-ms;
 
     in property <[EditRegion]> regions;
     in property <int> selected: -1;

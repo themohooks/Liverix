@@ -1,0 +1,37 @@
+// SponsorBlock segments of a downloaded YouTube video: in the edit sheet
+// of a library item (src/bridge/sponsor.rs) and in the download dialog.
+
+export struct SponsorRow {
+    // segment UUID (or a category id where whole categories are chosen)
+    key: string,
+    // category name
+    title: string,
+    // 0:12 – 0:45 · 33 с
+    range: string,
+    tint: color,
+    // position on the bar, fractions of the video
+    x: float,
+    w: float,
+    checked: bool,
+    // already cut out of the file
+    removed: bool,
+    // can be cut (not a point or a label of the whole video)
+    enabled: bool,
+}
+
+export global Sb {
+    // the item came from YouTube (video id; "" = the section is hidden)
+    in property <string> video-id;
+    in property <string> page;
+    // "Сегменты от 09.12.2026 14:30", "Сегментов нет", an error …
+    in property <string> status;
+    in property <bool> status-error;
+    in property <bool> loading;
+    in property <[SponsorRow]> rows;
+    // segments still in the file that can be cut
+    in property <int> cuttable;
+    callback refresh();
+    // open the video editor with the segments on its video track
+    callback cut();
+    callback open-page();
+}

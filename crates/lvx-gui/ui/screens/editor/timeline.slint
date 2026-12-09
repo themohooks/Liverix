@@ -79,6 +79,59 @@ export component EditorTimeline inherits VerticalLayout {
                 pointer-event(e) => { if e.kind == PointerEventKind.down { keys.focus(); root.go(self.mouse-x / self.width * board.span); } }
                 moved => { if self.pressed { root.go(self.mouse-x / self.width * board.span); } }
             }
+            // SponsorBlock segments on the tracks: the coloured strip toggles
+            // cutting; a cut part is darkened on both tracks
+            for seg[i] in Ved.segments: Rectangle {
+                x: lanes.width * seg.x;
+                width: max(3px, lanes.width * seg.w);
+                y: 30px;
+                height: Ved.has-audio ? 156px : 76px;
+                Rectangle {
+                    y: 24px;
+                    height: 52px;
+                    background: seg.tint;
+                    opacity: seg.checked ? 0 : 0.22;
+                    animate opacity { duration: Theme.motion-short; }
+                }
+                Rectangle {
+                    background: #07090dd9;
+                    border-width: 1px;
+                    border-color: seg.tint;
+                    opacity: seg.checked ? 1 : 0;
+                    animate opacity { duration: Theme.motion-short; }
+                    Label {
+                        x: 4px;
+                        y: 30px;
+                        width: max(0px, parent.width - 8px);
+                        height: 20px;
+                        text: "вырезается";
+                        color: #ffffffb0;
+                        type-style: Theme.label-small;
+                        visible: parent.width > 70px;
+                    }
+                }
+                Rectangle {
+                    y: 0px;
+                    height: 24px;
+                    background: seg.tint;
+                    opacity: seg.checked ? 0.6 : (strip-touch.has-hover ? 1 : 0.88);
+                    Label {
+                        x: 4px;
+                        width: max(0px, parent.width - 8px);
+                        height: 24px;
+                        text: (seg.checked ? "✕ " : "") + seg.title;
+                        color: #0d1017;
+                        type-style: Theme.label-small;
+                        visible: parent.width > 18px;
+                    }
+                    strip-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Ved.segment-toggle(i);
+                        }
+                    }
+                }
+            }
             Rectangle {
                 x: clamp(lanes.width * Ved.position-ms / board.span, 0px, lanes.width - 2px);
                 y: 0px; width: 2px; height: board.height - 6px; background: #f5f7ff;
@@ -187,9 +240,16 @@ export component EditorTimeline inherits VerticalLayout {
         }
     }
     Label {
-        text: (Ved.audio-track ? "Звук: " : "Видео: ") + Ved.clock(root.trim-end - root.trim-start) + " · длительность ролика " + Ved.clock(Ved.end-ms - Ved.start-ms);
+        text: (Ved.audio-track ? "Звук: " : "Видео: ") + Ved.clock(root.trim-end - root.trim-start) + " · длительность ролика " + Ved.clock(max(0, Ved.end-ms - Ved.start-ms - Ved.cut-ms)) + (Ved.cut-ms > 0 ? " (вырезается " + Ved.clock(Ved.cut-ms) + ")" : "");
         type-style: Theme.body-small;
         color: Theme.color.on-surface-variant;
         horizontal-alignment: center;
+    }
+    if Ved.segments.length > 0: Label {
+        text: "Цветные полосы на дорожке — сегменты SponsorBlock: нажмите на полосу, чтобы вырезать сегмент или вернуть его.";
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+        horizontal-alignment: center;
+        wrap: word-wrap;
     }
 }
