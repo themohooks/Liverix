@@ -23,7 +23,7 @@ pub fn close_action(hide_to_tray: bool, broadcasting: bool, confirm: bool) -> Cl
 /// Quit from the tray menu or the close button: ask first when the air
 /// would stop (and the operator wants to be asked).
 pub fn quit_requested(c: &mut Ctx) {
-    if c.embedded_engine && c.broadcasting() && c.prefs.confirm_exit {
+    if ((c.embedded_engine && c.broadcasting()) || crate::shell::local_in_background()) && c.prefs.confirm_exit {
         ask_quit(c);
     } else {
         let _ = slint::quit_event_loop();

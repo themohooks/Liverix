@@ -328,7 +328,7 @@ pub fn close_action() -> CloseAction {
     CTX.with(|c| {
         let Ok(g) = c.try_borrow() else { return CloseAction::Ask };
         let Some(c) = g.as_ref() else { return CloseAction::Quit };
-        startup::close_action(c.has_tray && c.prefs.close_to_tray, c.embedded_engine && c.broadcasting(), c.prefs.confirm_exit)
+        startup::close_action(c.has_tray && c.prefs.close_to_tray, (c.embedded_engine && c.broadcasting()) || crate::shell::local_in_background(), c.prefs.confirm_exit)
     })
 }
 

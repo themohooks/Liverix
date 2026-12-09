@@ -70,6 +70,15 @@ thread_local! {
     static CURRENT: std::cell::RefCell<Option<GuiOptions>> = const { std::cell::RefCell::new(None) };
     static WINDOW: std::cell::RefCell<Option<slint::Weak<AppWindow>>> = const { std::cell::RefCell::new(None) };
     static HAS_TRAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The engine of this computer, left broadcasting while the window
+    /// works with another server; "this computer" comes back to it.
+    static BACKGROUND: std::cell::RefCell<Option<GuiOptions>> = const { std::cell::RefCell::new(None) };
+}
+
+/// This process runs an engine whose broadcast goes on while the window
+/// shows another server: quitting stops it.
+pub fn local_in_background() -> bool {
+    BACKGROUND.with(|b| b.borrow().is_some())
 }
 
 /// The program can start the broadcast on this computer.
@@ -82,8 +91,10 @@ pub fn can_local() -> bool {
 /// to what the user chose (unchanged when the screen is closed). `url`
 /// fills in the address, `message` says why the screen is shown.
 pub fn switch_server(url: Option<String>, message: Option<String>) {
-    let Some(ui) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.upgrade())) else { return };
-    let _ = ui.hide();
+    // the window and the broadcast go on while the screen is open
+    if crate::connect::raise_open() {
+        return;
+    }
     let opened = crate::connect::open(url.as_deref(), can_local(), message.as_deref(), |choice| {
         // the choice arrives from a callback of the connection screen
         slint::Timer::single_shot(std::time::Duration::ZERO, move || chosen(choice));
@@ -111,6 +122,7 @@ fn chosen(choice: crate::connect::Choice) {
         })),
         // already on this computer
         Choice::Local if current.project.is_some() => None,
+        Choice::Local if let Some(bg) = BACKGROUND.with(|b| b.borrow_mut().take()) => Some(Ok(bg)),
         Choice::Local => current.hooks.local.as_ref().map(|start| start()),
     };
     match next {
@@ -124,15 +136,14 @@ fn chosen(choice: crate::connect::Choice) {
 }
 
 /// Point the window at `next`: the interface is connected anew, the
-/// engine this process ran for `current` stops.
+/// engine this process ran for `current` keeps broadcasting
+/// (back to it with "this computer").
 fn reconnect(current: GuiOptions, next: GuiOptions) {
     let Some(ui) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.upgrade())) else { return };
     bridge::stop();
-    if current.embedded_engine
-        && !next.embedded_engine
-        && let Some(stop) = &current.hooks.stop_engine
-    {
-        stop();
+    // the broadcast of this computer goes on in the background
+    if current.embedded_engine && next.project.is_none() {
+        BACKGROUND.set(Some(current));
     }
     single::set_url(&next.base_url);
     bridge::start(&ui, &next, crate::prefs::UiPrefs::load());

@@ -169,6 +169,17 @@ thread_local! {
     static OPEN: std::cell::RefCell<Option<(ConnectWindow, Option<Done>)>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The connection screen is already open: bring it to the front.
+pub fn raise_open() -> bool {
+    OPEN.with(|o| {
+        let o = o.borrow();
+        let Some((w, _)) = o.as_ref() else { return false };
+        let _ = w.show();
+        w.window().set_minimized(false);
+        true
+    })
+}
+
 /// Close the screen and report the choice (once).
 fn finish(w: &ConnectWindow, choice: Choice) {
     let _ = w.hide();
