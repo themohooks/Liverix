@@ -379,7 +379,12 @@ mod tests {
         stream.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
         drop(client);
         let stop = AtomicBool::new(false);
-        assert!(write_frame(&mut stream, &vec![0u8; 8 * 1024 * 1024], &stop).is_err());
+        // The OS may take a whole frame into the socket buffer before the
+        // reset arrives (Windows loopback buffers grow to fit 8 MB), so
+        // the error can come on a later frame, but it must come.
+        let frame = vec![0u8; 8 * 1024 * 1024];
+        let failed = (0..16).any(|_| write_frame(&mut stream, &frame, &stop).is_err());
+        assert!(failed, "writes to a closed reader kept succeeding");
     }
 
     struct StopOnDrop<'a>(&'a AtomicBool);
