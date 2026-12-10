@@ -3,6 +3,11 @@ on:
   push:
     tags: ['v[0-9]*']
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: Skip tests and go straight to building packages
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -29,6 +34,7 @@ jobs:
         run: python3 .github/scripts/release.py validate
   checks:
     needs: validate
+    if: ${{ !inputs.skip_tests }}
     uses: ./.github/workflows/ci.yml
     with:
       checks_only: true
@@ -42,15 +48,19 @@ jobs:
     with:
       include_ffmpeg: false
       release_profile: true
+      skip_tests: ${{ inputs.skip_tests == true }}
   build-macos:
     name: macOS packages
     needs: validate
     uses: ./.github/workflows/build-macos.yml
     with:
       release_profile: true
+      skip_tests: ${{ inputs.skip_tests == true }}
   publish:
     name: Publish GitHub Release
     needs: [validate, checks, audit, build, build-macos]
+    # checks is skipped when skip_tests is set; any failure still blocks publishing
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
