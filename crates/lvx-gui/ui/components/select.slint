@@ -133,10 +133,16 @@ export component Select inherits VerticalLayout {
             width: field.width;
             height: min(root.options.length * root.item-height, 320px) + 16px;
             Rectangle {
-                // the popup content is created on every show(): animate from init
+                // the popup content is created on every show(); appear one frame
+                // later: a change made in init lands before the first frame and
+                // is not animated
                 property <bool> appeared;
-                init => {
-                    self.appeared = true;
+                Timer {
+                    interval: 16ms;
+                    running: !parent.appeared;
+                    triggered => {
+                        parent.appeared = true;
+                    }
                 }
                 opacity: appeared ? 1 : 0;
                 y: appeared ? 0 : -6px;

@@ -144,6 +144,9 @@ export component Menu {
 
     // flipped to the left of / above the point when there is no room
     popup := PopupWindow {
+        // the default (close-on-click) would close it on a submenu row too;
+        // choosing an entry closes it explicitly
+        close-policy: close-on-click-outside;
         x: root.absolute-position.x + root.px + root.menu-width + 8px > MenuBounds.width
             ? max(8px - root.absolute-position.x, root.px - root.menu-width) : root.px;
         y: root.absolute-position.y + root.py + main.preferred-height + 8px > MenuBounds.height
@@ -151,12 +154,17 @@ export component Menu {
         width: root.menu-width;
         height: max(main.preferred-height, sub.preferred-height);
         content := Rectangle {
-            // created on every show(): unfold from init (an explicit y and
-            // height: the popup's implicit size would be dropped otherwise)
+            // created on every show(): unfold one frame later (a change made in
+            // init lands before the first frame and is not animated); an
+            // explicit y and height: the popup's implicit size would be dropped
             property <bool> appeared;
             property <length> target: root.page < 0 ? main.preferred-height : sub.preferred-height;
-            init => {
-                self.appeared = true;
+            Timer {
+                interval: 16ms;
+                running: !parent.appeared;
+                triggered => {
+                    parent.appeared = true;
+                }
             }
             width: parent.width;
             height: appeared ? target : target * 0.7;
