@@ -7,6 +7,7 @@
 //! * [`textures`] — ready-made plate textures
 //! * [`layers`] — logical layers: the grouped layer panel and its filter
 //! * [`plate_editor`] — the advanced plate editor (preview, styles)
+//! * [`presets`] — ready-made elements of the "add graphics" dialog
 //! * [`scope`] — the channel graphics or the own graphics of a scene
 
 mod design;
@@ -14,6 +15,7 @@ mod fonts;
 mod layers;
 mod local;
 pub(crate) mod plate_editor;
+pub mod presets;
 pub mod scope;
 mod textures;
 
@@ -213,6 +215,8 @@ pub fn connect(ui: &AppWindow) {
     });
     g.on_pick_image(|| with(pick_image));
     g.on_add(|k| with(move |c| add(c, k.as_str())));
+    g.on_add_dialog_open(|| with(presets::open));
+    g.on_add_category_pick(|i| with(move |c| presets::pick_category(c, i)));
     g.on_duplicate(|| with(duplicate));
     g.on_remove(|| with(remove));
     g.on_toggle_hidden(|i| with(move |c| toggle_flag(c, i as usize, true)));
@@ -984,7 +988,10 @@ fn unique_id(cfg: &GraphicsConfig, base: &str) -> String {
     }
 }
 
-fn add(c: &mut Ctx, kind: &str) {
+/// Add an element: a bare kind (`"clock"`) or a template of the add
+/// dialog (`"clock/seconds"`, see [`presets`]).
+fn add(c: &mut Ctx, id: &str) {
+    let (kind, variant) = presets::split(id);
     let mut cfg = c.gfx.draft.clone().unwrap_or_default();
     let style = TextStyle { size: 40.0, background: Some("#00000099".into()), ..Default::default() };
     let (k, name, anchor, x, y) = match kind {
@@ -1084,10 +1091,7 @@ fn add(c: &mut Ctx, kind: &str) {
         ),
         _ => (ElementKind::Text { text: "{title}".into(), style }, "Текст", lvx_core::graphics::Anchor::BottomLeft, 96.0, 120.0),
     };
-    // the layer of its kind (made when new), not a layer of its own
-    let layer = layers::layer_for_new(c, &mut cfg, &k);
-    let new_layers = cfg.layers.clone();
-    let e = Element {
+    let mut e = Element {
         id: unique_id(&cfg, kind),
         name: name.into(),
         kind: k,
@@ -1109,10 +1113,17 @@ fn add(c: &mut Ctx, kind: &str) {
             },
         },
         opacity: 1.0,
-        layer,
+        layer: 0,
         animation: Animation { anim_in: AnimKind::Fade, anim_out: AnimKind::Fade, duration: Dur(500) },
         profiles: vec![],
     };
+    if let Some(v) = variant {
+        presets::apply(&mut e, v, frame(c));
+    }
+    // the layer of its kind (made when new), not a layer of its own
+    let layer = layers::layer_for_new(c, &mut cfg, &e.kind);
+    e.layer = layer;
+    let new_layers = cfg.layers.clone();
     mutate(c, None, |cfg| {
         cfg.layers = new_layers;
         cfg.elements.push(e);
@@ -1120,6 +1131,7 @@ fn add(c: &mut Ctx, kind: &str) {
     c.gfx.collapsed.remove(&layer);
     c.gfx.selected = c.gfx.draft.as_ref().map(|d| d.elements.len() - 1);
     refresh(c);
+    presets::remember(c, id);
 }
 
 fn duplicate(c: &mut Ctx) {

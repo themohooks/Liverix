@@ -1,6 +1,8 @@
 // Data contract of the on-screen graphics editor (src/bridge/graphics.rs).
 // Canvas coordinates are frame pixels; the canvas scales them to fit.
 
+import { Icons } from "../theme/icons.slint";
+
 export struct CanvasItem {
     index: int,
     name: string,
@@ -100,6 +102,21 @@ export struct TextureRow {
     title: string,
     image: image,
     has-image: bool,
+}
+
+// A category of the "add graphics" dialog; `icon`: see Gfx.preset-icon.
+export struct GfxCategory {
+    id: string,
+    title: string,
+    icon: string,
+}
+
+// A ready-made element of the "add graphics" dialog (id `kind/variant`).
+export struct GfxPreset {
+    id: string,
+    title: string,
+    icon: string,
+    badge: string,
 }
 
 // A Google Fonts family in the download tab.
@@ -405,6 +422,36 @@ export global Gfx {
     // file dialog for the image element
     callback pick-image();
     callback add(string);
+    // "add graphics" dialog: categories on the left, templates on the right
+    in-out property <bool> add-open;
+    in property <[GfxCategory]> add-categories;
+    in-out property <int> add-category;
+    in property <[GfxPreset]> add-presets;
+    callback add-dialog-open();
+    callback add-category-pick(int);
+    public pure function preset-icon(name: string) -> image {
+        if name == "text-fields" { return Icons.text-fields; }
+        if name == "subtitles" { return Icons.subtitles; }
+        if name == "crop-square" { return Icons.crop-square; }
+        if name == "image" { return Icons.image; }
+        if name == "schedule" { return Icons.schedule; }
+        if name == "linear-scale" { return Icons.linear-scale; }
+        if name == "view-timeline" { return Icons.view-timeline; }
+        if name == "monitoring" { return Icons.monitoring; }
+        if name == "animation" { return Icons.animation; }
+        if name == "history" { return Icons.history; }
+        if name == "skip-next" { return Icons.skip-next; }
+        if name == "format-size" { return Icons.format-size; }
+        if name == "live-tv" { return Icons.live-tv; }
+        if name == "person" { return Icons.person; }
+        if name == "branding-watermark" { return Icons.branding-watermark; }
+        if name == "vertical-align-top" { return Icons.vertical-align-top; }
+        if name == "radio-button-checked" { return Icons.radio-button-checked; }
+        if name == "account-circle" { return Icons.account-circle; }
+        if name == "timer" { return Icons.timer; }
+        if name == "today" { return Icons.today; }
+        return Icons.add;
+    }
     callback duplicate();
     callback remove();
     // element index, +1 to the layer above / -1 below

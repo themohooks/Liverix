@@ -74,8 +74,10 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
     ui.set_section(
         if name == "theme-transition" {
             "settings"
-        } else if name == "graphics-delete" {
+        } else if name == "graphics-delete" || name == "graphics-add" {
             "graphics"
+        } else if name == "air-details" {
+            "air"
         } else {
             name
         }
@@ -299,6 +301,53 @@ fn demo_overlay(ui: &AppWindow, name: &str) {
     c.set_rows(model(vec![r("main", "Основной канал", true, true, true), r("kids", "Детский", false, false, false)]));
     match name {
         "channels" => c.set_open(true),
+        "graphics-add" => {
+            let g = ui.global::<crate::shell::Gfx>();
+            g.set_add_category(1);
+            crate::bridge::graphics::presets::fill(&g, &["clock/seconds".into(), "plate/lower-third".into(), "rect/bar".into()]);
+            g.set_add_open(true);
+            return;
+        }
+        "air-details" => {
+            use crate::shell::{DetailField, DetailSection, ItemDetail};
+            let f = |k: &str, v: &str, mono: bool| DetailField { key: k.into(), value: v.into(), mono };
+            ui.global::<Air>().set_detail(ItemDetail {
+                uid: "1".into(),
+                media: "scene-clock".into(),
+                title: "Эфирные часы".into(),
+                kind: "filler".into(),
+                state: 3,
+                state_text: "Через 21 мин".into(),
+                start: "23:12:28".into(),
+                end: "23:13:28".into(),
+                duration: "00:01:00".into(),
+                reason: "сцена по правилу «Сцена»".into(),
+                sections: model(vec![
+                    DetailSection {
+                        title: "В плане".into(),
+                        fields: model(vec![
+                            f("Блок", "Новый блок", false),
+                            f("Необязательный", "может выпасть при нехватке времени", false),
+                            f("Ручной режим", "пропускается", false),
+                        ]),
+                    },
+                    DetailSection {
+                        title: "Файл".into(),
+                        fields: model(vec![
+                            f("ID", "scene-clock", true),
+                            f("Папка", "Сцены", false),
+                            f("Полная длительность", "00:01:00", true),
+                            f("Добавлен", "09.12.2026 22:40", false),
+                        ]),
+                    },
+                ]),
+                editable: true,
+                queueable: true,
+                ..Default::default()
+            });
+            ui.global::<Air>().set_detail_open(true);
+            return;
+        }
         "graphics-delete" => {
             let a = ui.global::<App>();
             a.set_confirm_title("Удалить элемент?".into());

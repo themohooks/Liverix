@@ -7,7 +7,6 @@ import { Label } from "../../components/label.slint";
 import { IconButton, IconButtonVariant } from "../../components/icon-button.slint";
 import { Button, ButtonVariant } from "../../components/button.slint";
 import { Select } from "../../components/select.slint";
-import { Menu } from "../../components/menu.slint";
 import { CircularProgress } from "../../components/feedback.slint";
 import { Gfx } from "../../state/graphics-state.slint";
 import { App } from "../../state/app-state.slint";
@@ -61,33 +60,14 @@ component LiveTools inherits HorizontalLayout {
 component ToolRow inherits HorizontalLayout {
     spacing: Theme.sp1;
 
-    add := Button {
-        text: "Добавить";
+    Button {
+        text: "Добавить…";
         icon: Icons.add;
         has-icon: true;
         variant: ButtonVariant.tonal;
+        tooltip: "Добавить элемент из готовых шаблонов";
         clicked => {
-            menu.open-at(0, add.height);
-        }
-        menu := Menu {
-            menu-width: 320px;
-            entries: [
-                { id: "text", text: "Текст", icon: Icons.text-fields, has-icon: true, enabled: true },
-                { id: "plate", text: "Плашка с текстом", icon: Icons.subtitles, has-icon: true, enabled: true },
-                { id: "rect", text: "Фигура", icon: Icons.crop-square, has-icon: true, enabled: true },
-                { id: "image", text: "Изображение", icon: Icons.image, has-icon: true, enabled: true },
-                { id: "web", text: "HTML / SWF анимация", icon: Icons.animation, has-icon: true, enabled: true, badge: "НЕСТАБИЛЬНО" },
-                { id: "avatar", text: "Аватар канала", icon: Icons.image, has-icon: true, enabled: true },
-                { id: "clock", text: "Часы", icon: Icons.schedule, has-icon: true, enabled: true },
-                { id: "countdown", text: "Таймер", icon: Icons.timer, has-icon: true, enabled: true },
-                { id: "program-left", text: "До конца передачи", icon: Icons.timer, has-icon: true, enabled: true },
-                { id: "progress", text: "Прогресс передачи", icon: Icons.linear-scale, has-icon: true, enabled: true },
-                { id: "stats", text: "Статистика эфира", icon: Icons.monitoring, has-icon: true, enabled: true },
-                { id: "ticker", text: "Бегущая строка", icon: Icons.subtitles, has-icon: true, enabled: true },
-            ];
-            activated(id) => {
-                Gfx.add(id);
-            }
+            Gfx.add-dialog-open();
         }
     }
     IconButton {

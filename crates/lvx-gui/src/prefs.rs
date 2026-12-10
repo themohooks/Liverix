@@ -180,6 +180,8 @@ pub struct UiPrefs {
     pub plate_styles: Vec<lvx_core::graphics::PlateStyle>,
     /// Ask before deleting a graphic element (cleared by "don't remind").
     pub confirm_graphic_delete: bool,
+    /// Templates of the "add graphics" dialog added lately (newest first).
+    pub recent_graphics: Vec<String>,
     pub updates: UpdatePrefs,
     /// Volume of listening to the air (0.0 … 1.0).
     pub listen_volume: f32,
@@ -209,6 +211,7 @@ impl Default for UiPrefs {
             notify: NotifyPrefs::default(),
             plate_styles: Vec::new(),
             confirm_graphic_delete: true,
+            recent_graphics: Vec::new(),
             updates: UpdatePrefs::default(),
             listen_volume: 0.8,
             persist: true,

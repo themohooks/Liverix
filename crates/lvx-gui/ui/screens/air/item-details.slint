@@ -9,6 +9,7 @@ import { Label } from "../../components/label.slint";
 import { Icon } from "../../components/icon.slint";
 import { Dialog, DialogActions } from "../../components/dialog.slint";
 import { Button, ButtonVariant } from "../../components/button.slint";
+import { IconButton } from "../../components/icon-button.slint";
 import { KindTag, StatusChip, StatusTone } from "../../components/indicators.slint";
 import { Thumbnail } from "../../components/thumbnail.slint";
 import { LinearProgress } from "../../components/feedback.slint";
@@ -59,7 +60,7 @@ component Section inherits VerticalLayout {
             padding-bottom: 6px;
             spacing: Theme.sp3;
             Label {
-                width: 168px;
+                width: 152px;
                 text: f.key;
                 type-style: Theme.body-medium;
                 color: Theme.color.on-surface-variant;
@@ -81,7 +82,7 @@ export component ItemDetails inherits Dialog {
 
     open: Air.detail-open;
     title: "";
-    dialog-width: 700px;
+    dialog-width: 720px;
     dismissed => {
         Air.detail-open = false;
     }
@@ -135,15 +136,17 @@ export component ItemDetails inherits Dialog {
             }
             if Air.detail.reason != "": HorizontalLayout {
                 spacing: Theme.sp1;
-                alignment: start;
-                Icon {
-                    source: Icons.schedule;
-                    width: 16px;
-                    height: 16px;
-                    tint: Theme.color.on-surface-variant;
-                    y: 2px;
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 1px;
+                    Icon {
+                        source: Icons.schedule;
+                        size: 16px;
+                        tint: Theme.color.on-surface-variant;
+                    }
                 }
                 Label {
+                    horizontal-stretch: 1;
                     text: "Почему здесь: " + Air.detail.reason;
                     type-style: Theme.body-small;
                     color: Theme.color.on-surface-variant;
@@ -255,6 +258,8 @@ export component ItemDetails inherits Dialog {
         }
     }
 
+    // the main action as a button, the rest as icons: the row always fits
+    // the card (wide buttons would stretch the whole dialog past its edge)
     DialogActions {
         alignment: stretch;
         if root.live: Button {
@@ -275,20 +280,16 @@ export component ItemDetails inherits Dialog {
                 root.act("play-item");
             }
         }
-        if Air.detail.queueable: Button {
-            text: "Повторить после текущего";
-            variant: ButtonVariant.text;
+        if Air.detail.queueable: IconButton {
             icon: Icons.queue-music;
-            has-icon: true;
+            tooltip: "Повторить после текущего";
             clicked => {
                 root.act("queue-again");
             }
         }
-        if Air.detail.editable: Button {
-            text: "Монтаж…";
-            variant: ButtonVariant.text;
+        if Air.detail.editable: IconButton {
             icon: Icons.movie;
-            has-icon: true;
+            tooltip: "Монтаж…";
             clicked => {
                 root.act("video-edit");
             }
@@ -298,6 +299,7 @@ export component ItemDetails inherits Dialog {
         }
         Button {
             text: "Закрыть";
+            variant: ButtonVariant.text;
             clicked => {
                 Air.detail-open = false;
             }

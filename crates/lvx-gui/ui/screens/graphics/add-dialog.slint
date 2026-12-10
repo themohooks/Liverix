@@ -1,0 +1,176 @@
+// "Добавить графику": the categories of elements on the left (the recently
+// added templates first), the ready-made templates of the chosen one on the
+// right; every category starts with an empty element. A click on a template
+// adds it to the design and closes the dialog.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Dialog, DialogActions } from "../../components/dialog.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { Interactive } from "../../components/interactive.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { Gfx, GfxCategory, GfxPreset } from "../../state/graphics-state.slint";
+
+component CategoryRow inherits Interactive {
+    in property <GfxCategory> cat;
+    in property <bool> selected;
+    height: 40px;
+    radius: Theme.radius-s;
+    state-tint: Theme.color.on-surface;
+    background: selected ? Theme.color.secondary-container : transparent;
+    animate background { duration: Theme.motion-short; }
+    accessible-role: list-item;
+    accessible-label: cat.title;
+    accessible-item-selectable: true;
+    accessible-item-selected: selected;
+    HorizontalLayout {
+        padding-left: Theme.sp3;
+        padding-right: Theme.sp3;
+        spacing: Theme.sp3;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Gfx.preset-icon(root.cat.icon);
+                size: 20px;
+                tint: root.selected ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: root.cat.title;
+            type-style: Theme.label-large;
+            color: root.selected ? Theme.color.on-secondary-container : Theme.color.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PresetTile inherits Interactive {
+    in property <GfxPreset> preset;
+    radius: Theme.radius-m;
+    height: 128px;
+    background: Theme.color.surface-container;
+    border-width: 1px;
+    border-color: Theme.color.outline-variant;
+    accessible-role: button;
+    accessible-label: preset.title;
+    clicked => {
+        Gfx.add-open = false;
+        Gfx.add(root.preset.id);
+    }
+    VerticalLayout {
+        padding: Theme.sp1;
+        spacing: Theme.sp1;
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.radius-s;
+            background: Theme.color.surface-container-highest;
+            Icon {
+                source: Gfx.preset-icon(root.preset.icon);
+                size: 40px;
+                tint: Theme.color.on-surface;
+            }
+            if root.preset.badge != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                height: 18px;
+                width: badge-text.preferred-width + 12px;
+                border-radius: 9px;
+                background: Theme.color.error-container;
+                badge-text := Label {
+                    text: root.preset.badge;
+                    type-style: Theme.label-small;
+                    color: Theme.color.on-error-container;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        Label {
+            height: 32px;
+            text: root.preset.title;
+            type-style: Theme.label-large;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-alignment: left;
+        }
+    }
+}
+
+export component AddGraphicDialog inherits Dialog {
+    open: Gfx.add-open;
+    dialog-width: 880px;
+    title: "Добавить графику";
+    text: "Выберите шаблон: элемент появится в текущем оформлении, его можно сразу настроить.";
+    dismissed => {
+        Gfx.add-open = false;
+    }
+    HorizontalLayout {
+        height: 440px;
+        spacing: Theme.sp3;
+        // categories
+        Rectangle {
+            width: 220px;
+            border-radius: Theme.radius-m;
+            background: Theme.color.surface-container-low;
+            Flickable {
+                VerticalLayout {
+                    alignment: start;
+                    padding: Theme.sp1;
+                    spacing: 2px;
+                    for c[i] in Gfx.add-categories: CategoryRow {
+                        cat: c;
+                        selected: i == Gfx.add-category;
+                        clicked => {
+                            Gfx.add-category-pick(i);
+                        }
+                    }
+                }
+            }
+        }
+        // templates of the chosen category
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-m;
+            background: Theme.color.surface-container-low;
+            VerticalLayout {
+                padding: Theme.sp3;
+                spacing: Theme.sp3;
+                Label {
+                    text: Gfx.add-category >= 0 && Gfx.add-category < Gfx.add-categories.length
+                        ? Gfx.add-categories[Gfx.add-category].title : "";
+                    type-style: Theme.title-medium;
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.sp2;
+                        // three per row, equal columns whatever the titles are
+                        for r in ceil(Gfx.add-presets.length / 3): HorizontalLayout {
+                            spacing: Theme.sp2;
+                            for k in 3: Rectangle {
+                                horizontal-stretch: 1;
+                                preferred-width: 1px;
+                                height: 128px;
+                                if r * 3 + k < Gfx.add-presets.length: PresetTile {
+                                    width: parent.width;
+                                    preset: Gfx.add-presets[r * 3 + k];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    DialogActions {
+        Button {
+            text: "Закрыть";
+            variant: ButtonVariant.text;
+            clicked => {
+                Gfx.add-open = false;
+            }
+        }
+    }
+}
