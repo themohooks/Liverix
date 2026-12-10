@@ -63,13 +63,20 @@ def copy_tools(destination, frameworks=None, notices=None):
         run("codesign", "--verify", "--strict", target)
         return target
 
+    notices = notices or destination.parent / "Resources/licenses/ffmpeg"
+    if bundle := os.environ.get("LVX_FFMPEG_DIR"):
+        # Pinned static build from fetch_ffmpeg.py (Intel, without Homebrew bottles).
+        bundle = Path(bundle)
+        for tool in ("ffmpeg", "ffprobe"):
+            install(bundle / tool, destination / tool)
+        shutil.copytree(bundle / "licenses/ffmpeg", notices, dirs_exist_ok=True)
+        return
     for tool in ("ffmpeg", "ffprobe"):
         found = shutil.which(tool)
         if not found:
             raise ValueError(f"Install native {tool} before packaging macOS")
         install(Path(found), destination / tool)
     prefix = Path(run("brew", "--prefix", "ffmpeg", capture_output=True, text=True).stdout.strip())
-    notices = notices or destination.parent / "Resources/licenses/ffmpeg"
     notices.mkdir(parents=True, exist_ok=True)
     docs = prefix / "share/doc/ffmpeg"
     if docs.is_dir():

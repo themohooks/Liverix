@@ -71,6 +71,57 @@ class FetchFfmpegTests(unittest.TestCase):
             self.assertEqual((bundle / "ffprobe").read_bytes(), b"binary")
             self.assertEqual(run.call_count, 2)
 
+    def macos_fixture(self, corrupt=None):
+        archives = {}
+        for tool in ("ffmpeg", "ffprobe"):
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr(tool, f"{tool} binary")
+            archives[tool] = archive.getvalue()
+        spec = {"version": "8.1.2", "base": "https://example.com/build",
+                "sha256": {tool: "0" * 64 if tool == corrupt else hashlib.sha256(data).hexdigest()
+                           for tool, data in archives.items()}}
+        responses = [io.BytesIO(archives["ffmpeg"]), io.BytesIO(archives["ffprobe"]), io.BytesIO(b"versions")]
+        responses += [io.BytesIO(f"{name} text".encode()) for name in fetch_ffmpeg.FFMPEG_NOTICES]
+        return spec, responses
+
+    def test_macos_intel_uses_pinned_static_build(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec, responses = self.macos_fixture()
+            environment = {"RELEASE_TARGET": "x86_64-apple-darwin", "GITHUB_ENV": str(root / "env"),
+                           "GITHUB_PATH": str(root / "path"), "RUNNER_TEMP": str(root)}
+            with mock.patch.dict(os.environ, environment), \
+                    mock.patch.dict(fetch_ffmpeg.MACOS_TARGETS, {"x86_64-apple-darwin": spec}), \
+                    mock.patch.object(fetch_ffmpeg, "request", side_effect=responses) as request, \
+                    mock.patch.object(fetch_ffmpeg.subprocess, "run") as run:
+                fetch_ffmpeg.fetch()
+            bundle = Path((root / "env").read_text().strip().split("=", 1)[1])
+            self.assertEqual((bundle / "ffprobe").read_bytes(), b"ffprobe binary")
+            self.assertEqual(run.call_count, 2)
+            notices = bundle / "licenses/ffmpeg"
+            self.assertEqual((notices / "COPYING.GPLv3").read_text(), "COPYING.GPLv3 text")
+            self.assertEqual((notices / "BUILD.txt").read_text(), "versions")
+            self.assertIn("https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1.2/LICENSE.md",
+                          [call.args[0] for call in request.call_args_list])
+            provenance = json.loads((notices / "provenance.json").read_text())
+            self.assertEqual(provenance["assets"]["ffmpeg"]["sha256"], spec["sha256"]["ffmpeg"])
+            self.assertEqual((root / "path").read_text().strip(), str(bundle))
+
+    def test_macos_checksum_mismatch_prevents_execution_and_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec, responses = self.macos_fixture(corrupt="ffprobe")
+            environment = {"RELEASE_TARGET": "x86_64-apple-darwin", "GITHUB_ENV": str(root / "env"), "RUNNER_TEMP": str(root)}
+            with mock.patch.dict(os.environ, environment), \
+                    mock.patch.dict(fetch_ffmpeg.MACOS_TARGETS, {"x86_64-apple-darwin": spec}), \
+                    mock.patch.object(fetch_ffmpeg, "request", side_effect=responses), \
+                    mock.patch.object(fetch_ffmpeg.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "checksum mismatch for ffprobe.zip"):
+                    fetch_ffmpeg.fetch()
+            self.assertEqual(run.call_count, 1)
+            self.assertFalse((root / "env").exists())
+
     def test_checksum_mismatch_prevents_execution_and_export(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

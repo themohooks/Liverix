@@ -46,6 +46,32 @@ class MacosToolsTests(unittest.TestCase):
                 self.assertLess(commands.index(edit), commands.index(signing))
                 self.assertLess(commands.index(signing), commands.index(verification))
 
+    def test_static_bundle_skips_homebrew(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "static"
+            (bundle / "licenses/ffmpeg").mkdir(parents=True)
+            (bundle / "licenses/ffmpeg/COPYING.GPLv3").write_text("gpl")
+            for tool in ("ffmpeg", "ffprobe"):
+                (bundle / tool).write_bytes(b"static executable")
+            destination = root / "bundle/bin"
+            destination.mkdir(parents=True)
+            commands = []
+
+            def run(*args, **kwargs):
+                args = tuple(map(str, args))
+                commands.append(args)
+                output = f"{args[2]}:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n" if args[:2] == ("otool", "-L") else ""
+                return subprocess.CompletedProcess(args, 0, stdout=output, stderr="")
+
+            with mock.patch.object(macos, "run", side_effect=run), \
+                    mock.patch.dict(os.environ, {"LVX_FFMPEG_DIR": str(bundle)}):
+                macos.copy_tools(destination, notices=root / "notices")
+            self.assertFalse(any(command[0] in ("brew", "install_name_tool") for command in commands))
+            self.assertEqual((destination / "ffprobe").read_bytes(), b"static executable")
+            self.assertEqual((root / "notices/COPYING.GPLv3").read_text(), "gpl")
+            self.assertTrue(any(c[:2] == ("codesign", "--force") and c[-1] == str(destination / "ffmpeg") for c in commands))
+
     @unittest.skipUnless(os.sys.platform == "darwin", "requires native Apple tools")
     def test_native_signed_dylib_relocation(self):
         with tempfile.TemporaryDirectory() as temp:

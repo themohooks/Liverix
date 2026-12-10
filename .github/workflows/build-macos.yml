@@ -72,7 +72,16 @@ jobs:
           cache-key: native-build
           fast-release: 'true'
       - name: Install native FFmpeg
+        if: matrix.arch == 'arm64'
         run: brew install ffmpeg
+      # Homebrew has no Intel bottles, so brew would compile FFmpeg and every
+      # dependency from source. Use the pinned static build instead.
+      - name: Prepare static FFmpeg
+        if: matrix.arch == 'x64'
+        timeout-minutes: 10
+        env:
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: python .github/scripts/fetch_ffmpeg.py
       - uses: ./.github/actions/test-native
         if: ${{ !inputs.skip_tests }}
       - name: Build installers and portable archives
