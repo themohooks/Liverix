@@ -1,0 +1,174 @@
+// Connection screen: sign in to a Liverix server (or work on this
+// computer). Shown before the main window when the interface is started
+// for a server without a valid session (src/connect.rs).
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { TextField } from "../components/text-field.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { Label } from "../components/label.slint";
+import { Interactive } from "../components/interactive.slint";
+import { LinearProgress } from "../components/feedback.slint";
+import { WindowChrome, DragArea, CaptionButtons, ResizeEdges } from "../components/window-chrome.slint";
+
+export struct SavedServer {
+    url: string,
+    user: string,
+}
+
+export component ConnectWindow inherits Window {
+    in-out property <string> url;
+    in-out property <string> username;
+    in-out property <string> password;
+    in property <string> error;
+    in property <bool> busy;
+    // the program may also run the broadcast on this computer
+    in property <bool> can-local: true;
+    in property <[SavedServer]> servers;
+    callback connect();
+    callback use-local();
+    callback pick(int);
+    callback forget(int);
+
+    // passwords over plain HTTP to another computer
+    property <string> lower: root.url.to-lowercase();
+    property <bool> plain: root.url != "" && !lower.starts-with("https://") && !lower.starts-with("http://localhost")
+        && !lower.starts-with("http://127.") && !lower.starts-with("localhost") && !lower.starts-with("127.");
+
+    title: "Liverix — подключение к серверу";
+    icon: @image-url("../../assets/app/liverix.svg");
+    no-frame: WindowChrome.custom;
+    preferred-width: 520px;
+    preferred-height: 640px;
+    min-width: 420px;
+    min-height: 520px;
+    background: Theme.color.surface-container;
+    default-font-family: Theme.font;
+
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.sp6;
+        Rectangle {
+            background: Theme.color.surface;
+            border-radius: Theme.radius-l;
+            VerticalLayout {
+                padding: Theme.sp6;
+                spacing: Theme.sp4;
+                Label { text: "Подключение к серверу"; type-style: Theme.headline-small; }
+                Label {
+                    text: "Эфир, медиатека и графика хранятся на сервере. Все действия выполняются от имени вашей учётной записи.";
+                    type-style: Theme.body-medium;
+                    color: Theme.color.on-surface-variant;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                if root.servers.length > 0: VerticalLayout {
+                    spacing: Theme.sp1;
+                    Label { text: "Недавние"; type-style: Theme.label-medium; color: Theme.color.on-surface-variant; }
+                    for s[i] in root.servers: Interactive {
+                        height: 40px;
+                        border-radius: Theme.radius-s;
+                        clicked => { root.pick(i); }
+                        HorizontalLayout {
+                            padding-left: Theme.sp3;
+                            padding-right: Theme.sp1;
+                            spacing: Theme.sp2;
+                            Label { text: s.user + " @ " + s.url; horizontal-stretch: 1; }
+                            Interactive {
+                                width: 32px;
+                                border-radius: Theme.radius-full;
+                                clicked => { root.forget(i); }
+                                accessible-role: button;
+                                accessible-label: "Забыть сервер";
+                                Label { text: "✕"; horizontal-alignment: center; color: Theme.color.on-surface-variant; }
+                            }
+                        }
+                    }
+                }
+                url-field := TextField {
+                    label: "Адрес сервера";
+                    placeholder: "https://liverix.example.ru";
+                    mono: true;
+                    text <=> root.url;
+                    supporting: root.plain ? "Соединение не зашифровано: пароль передаётся открыто" : "";
+                    accepted => { user-field.focus-input(); }
+                }
+                user-field := TextField {
+                    label: "Логин";
+                    text <=> root.username;
+                    accepted => { pass-field.focus-input(); }
+                }
+                pass-field := TextField {
+                    label: "Пароль";
+                    input-type: InputType.password;
+                    text <=> root.password;
+                    accepted => { if !root.busy { root.connect(); } }
+                }
+                if root.error != "": Label {
+                    text: root.error;
+                    color: Theme.color.error;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                if root.busy: LinearProgress { indeterminate: true; }
+                HorizontalLayout {
+                    spacing: Theme.sp2;
+                    if root.can-local: Button {
+                        text: "Этот компьютер";
+                        variant: ButtonVariant.text;
+                        enabled: !root.busy;
+                        clicked => { root.use-local(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: "Войти";
+                        enabled: !root.busy && root.url != "" && root.username != "";
+                        clicked => { root.connect(); }
+                    }
+                }
+            }
+        }
+    }
+
+    changed width => { WindowChrome.resized(); }
+    changed height => { WindowChrome.resized(); }
+
+    // the window's own title bar
+    if WindowChrome.custom: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 44px;
+        DragArea { }
+        HorizontalLayout {
+            padding-left: Theme.sp4;
+            padding-right: Theme.sp2;
+            spacing: Theme.sp2;
+            VerticalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("../../assets/app/liverix.svg");
+                    width: 20px;
+                    height: 20px;
+                }
+            }
+            Label {
+                text: "Liverix";
+                type-style: Theme.title-small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            CaptionButtons { can-maximize: false; }
+        }
+    }
+    ResizeEdges {
+        width: 100%;
+        height: 100%;
+    }
+
+    init => {
+        if root.url == "" { url-field.focus-input(); }
+        else if root.username == "" { user-field.focus-input(); }
+        else { pass-field.focus-input(); }
+    }
+}

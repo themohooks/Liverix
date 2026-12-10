@@ -1,0 +1,70 @@
+import { NameIdFields } from "../components/name-id-fields.slint";
+// "New channel" dialog: id (inline validation), name, copy settings of
+// the current channel (video, encoder, … — never its outputs).
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Dialog, DialogActions } from "../components/dialog.slint";
+import { TextField } from "../components/text-field.slint";
+import { Checkbox } from "../components/checkbox.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { App } from "../state/app-state.slint";
+import { Chan } from "../state/channels-state.slint";
+import { Label } from "../components/label.slint";
+
+export component NewChannelDialog inherits Dialog {
+    open: App.new-channel-open;
+    title: "Новый канал";
+    text: "Канал появится сразу, без перезапуска. Эфир не запускается сам — настройте выходы в «Источниках и сценах» и нажмите «Старт».";
+    has-icon: true;
+    icon: Icons.live-tv;
+    dismissed => {
+        App.new-channel-open = false;
+    }
+
+    NameIdFields {
+        name <=> App.new-channel-name;
+        identifier <=> App.new-channel-id;
+        error: App.new-channel-error;
+        reset: App.new-channel-open;
+
+        id-edited(t) => { App.validate-new-channel(t); }
+        accepted => { if App.new-channel-id != "" && App.new-channel-error == "" { App.create-channel(); } }
+    }
+    if App.channel-index >= 0: Checkbox {
+        text: "Скопировать настройки текущего канала (кроме выходов)";
+        checked <=> App.new-channel-copy;
+    }
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        TextField {
+            horizontal-stretch: 1;
+            label: "Папка для канала";
+            placeholder: "По умолчанию — папка channels проекта";
+            text <=> App.new-channel-directory;
+        }
+        if Chan.can-browse: Button { text: "Обзор…"; variant: ButtonVariant.tonal; clicked => { App.browse-channel-directory(); } }
+    }
+    Label {
+        text: "В выбранной папке будет создана подпапка «" + App.new-channel-id + "». Пустое поле — расположение по умолчанию.";
+        wrap: word-wrap;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+    }
+    DialogActions {
+        Button {
+            text: "Отмена";
+            variant: ButtonVariant.text;
+            clicked => {
+                App.new-channel-open = false;
+            }
+        }
+        Button {
+            text: "Создать";
+            enabled: App.new-channel-id != "" && App.new-channel-error == "";
+            clicked => {
+                App.create-channel();
+            }
+        }
+    }
+}

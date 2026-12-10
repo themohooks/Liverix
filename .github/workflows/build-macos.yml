@@ -12,6 +12,10 @@ on:
       release_profile:
         type: boolean
         default: false
+      skip_tests:
+        description: Build packages without running the native tests first
+        type: boolean
+        default: false
 concurrency:
   group: macos-${{ github.workflow }}-${{ github.ref }}-${{ inputs.architecture || 'all' }}
   cancel-in-progress: ${{ !inputs.release_profile }}
@@ -70,6 +74,7 @@ jobs:
       - name: Install native FFmpeg
         run: brew install ffmpeg
       - uses: ./.github/actions/test-native
+        if: ${{ !inputs.skip_tests }}
       - name: Build installers and portable archives
         env:
           RELEASE_TARGET: ${{ matrix.target }}

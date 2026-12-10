@@ -1,0 +1,165 @@
+// Top app bar of the main window: project, channel switcher, on-air
+// state, manual mode, encoder health, plan warnings, clock, refresh and
+// the window buttons: it is the window's title bar.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Label } from "../components/label.slint";
+import { TopAppBar } from "../components/top-app-bar.slint";
+import { Select } from "../components/select.slint";
+import { StatusChip, StatusTone } from "../components/indicators.slint";
+import { IconButton } from "../components/icon-button.slint";
+import { TimeDisplay } from "../components/monitor.slint";
+import { App } from "../state/app-state.slint";
+import { Chan } from "../state/channels-state.slint";
+import { Jobs } from "../state/jobs-state.slint";
+import { Upd } from "../state/update-state.slint";
+import { JobsIndicator } from "jobs-dialog.slint";
+import { Avatar } from "../components/avatar.slint";
+import { CaptionButtons } from "../components/window-chrome.slint";
+
+export global StateTone {
+    public pure function of(state: string) -> StatusTone {
+        return state == "on_air" ? StatusTone.live
+            : state == "starting" ? StatusTone.info
+            : state == "reconnecting" ? StatusTone.warning
+            : state == "error" || state == "offline" ? StatusTone.error
+            : StatusTone.idle;
+    }
+}
+
+export component AppBar inherits TopAppBar {
+    in property <bool> narrow: false;
+    // very narrow: the channel switcher stays in the channels dialog (the
+    // tune button); the status chips are cut off on the right, the clock
+    // and the window buttons always stay
+    in property <bool> tight: false;
+    gap: root.narrow ? Theme.sp2 : Theme.sp4;
+    title: App.project;
+    subtitle: App.channel-name;
+    logo: @image-url("../../assets/app/liverix.svg");
+
+    if !App.no-channels: VerticalLayout {
+        alignment: center;
+        Avatar {
+            size: 36px;
+            source: App.channel-avatar;
+            has-image: App.has-channel-avatar;
+            initial: App.channel-initial;
+        }
+    }
+    if App.channels.length > 1 && !root.tight: VerticalLayout {
+        alignment: center;
+        Select {
+            width: 200px;
+            label: "Канал";
+            options: App.channels;
+            current-index: App.channel-index;
+            container-color: Theme.color.surface-container-low;
+            selected(i, _) => {
+                App.select-channel(i);
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.tune;
+            tooltip: "Каналы: переименование, копия, удаление, экспорт";
+            enabled: App.online;
+            clicked => {
+                Chan.open = true;
+                Chan.opened();
+            }
+        }
+    }
+
+    // the chips give way first: cut off rather than push the clock and the
+    // window buttons out of the window
+    chips := Rectangle {
+        horizontal-stretch: 1;
+        min-width: 0;
+        clip: true;
+        HorizontalLayout {
+        x: 0;
+        width: max(self.preferred-width, chips.width);
+        spacing: Theme.sp2;
+        alignment: start;
+        if !App.no-channels: VerticalLayout {
+            alignment: center;
+            StatusChip {
+                text: App.status.state-text;
+                tone: StateTone.of(App.status.state);
+                strong: App.status.state == "on_air";
+            }
+        }
+        if App.status.manual && !App.no-channels: VerticalLayout {
+            alignment: center;
+            StatusChip {
+                text: "Ручной режим";
+                tone: StatusTone.info;
+                icon: Icons.front-hand;
+            }
+        }
+        if App.online && !root.narrow && !App.no-channels: VerticalLayout {
+            alignment: center;
+            StatusChip {
+                text: App.status.encoder-text;
+                tone: App.status.encoder-ok ? StatusTone.success : StatusTone.error;
+                icon: App.status.encoder-ok ? Icons.speed : Icons.error;
+            }
+        }
+        if Jobs.running > 0: VerticalLayout {
+            alignment: center;
+            JobsIndicator { }
+        }
+        if App.status.plan-warnings > 0 && !App.no-channels: VerticalLayout {
+            alignment: center;
+            StatusChip {
+                text: "План: " + App.status.plan-warnings;
+                tone: StatusTone.warning;
+            }
+        }
+        }
+    }
+
+    if App.status.to-next-program != "" && !root.narrow && !App.no-channels: VerticalLayout {
+        alignment: center;
+        TimeDisplay {
+            label: "ДО СЛЕД. ПЕРЕДАЧИ";
+            value: App.status.to-next-program;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Label {
+            text: App.status.clock;
+            type-style: Theme.title-large;
+            mono: true;
+            min-width: self.preferred-width;
+        }
+    }
+    // a new version is out: a quiet mark, details in Settings
+    if Upd.badge: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.upgrade;
+            icon-tint: Theme.color.primary;
+            tooltip: "Вышла версия " + Upd.latest + " — подробности в настройках";
+            clicked => {
+                Upd.show();
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.refresh;
+            tooltip: "Обновить данные (F5)";
+            clicked => {
+                App.refresh();
+            }
+        }
+    }
+    CaptionButtons { }
+}

@@ -1,0 +1,255 @@
+// Video and audio share one source-time coordinate system.
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { IconButton } from "../../components/icon-button.slint";
+import { Ved } from "../../state/editor-state.slint";
+
+export component EditorTimeline inherits VerticalLayout {
+    spacing: Theme.sp1;
+    property <float> trim-start: Ved.audio-track ? Ved.audio-start-ms : Ved.start-ms;
+    property <float> trim-end: Ved.audio-track ? Ved.audio-end-ms : Ved.end-ms;
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        Button { text: "V1 · Видео"; variant: Ved.audio-track ? ButtonVariant.text : ButtonVariant.tonal; clicked => { Ved.audio-track = false; } }
+        // a video without sound has no A1 track at all
+        if Ved.has-audio: Button { text: "A1 · Звук"; variant: Ved.audio-track ? ButtonVariant.tonal : ButtonVariant.text; clicked => { Ved.audio-track = true; } }
+    }
+    function go(ms: float) {
+        Ved.position-ms = clamp(ms, 0, Ved.duration-ms);
+        Ved.seek(Ved.position-ms);
+    }
+    board := Rectangle {
+        height: Ved.has-audio ? 192px : 112px;
+        background: #24272e;
+        border-width: 1px; border-color: #444a57;
+        clip: true;
+        property <length> usable: max(1px, self.width - 60px);
+        property <float> span: max(1, Ved.duration-ms);
+        property <int> ticks: max(2, floor(self.usable / 110px));
+        keys := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow { root.go(Ved.position-ms - 1000); return accept; }
+                if e.text == Key.RightArrow { root.go(Ved.position-ms + 1000); return accept; }
+                if e.text == Key.Home { root.go(0); return accept; }
+                if e.text == Key.End { root.go(Ved.duration-ms); return accept; }
+                return reject;
+            }
+        }
+        Label { x: 6px; y: 32px; width: 40px; height: 70px; text: "V1"; mono: true; color: #b9cfff; }
+        if Ved.has-audio: Label { x: 6px; y: 110px; width: 40px; height: 70px; text: "A1"; mono: true; color: #ffc0c8; }
+        lanes := Rectangle {
+            x: 48px; width: board.usable; height: board.height; clip: true;
+            Rectangle { y: 30px; height: 76px; background: #3e5785;
+                Rectangle { x: 0px; y: 0px; height: 24px; background: #536fa1;
+                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.media-title; color: #eef3ff; type-style: Theme.label-small; }
+                }
+                for thumb[i] in Ved.thumbnails: Image {
+                    x: i * lanes.width / 8; y: 25px; width: lanes.width / 8; height: 50px;
+                    source: thumb; image-fit: cover;
+                }
+                if Ved.thumbnails.length == 0: Label { x: 8px; y: 25px; height: 50px; text: "Загрузка кадров…"; color: #cbd8f0; type-style: Theme.label-small; }
+            }
+            if Ved.has-audio: Rectangle { y: 110px; height: 76px; background: #743b49;
+                Rectangle { x: 0px; y: 0px; height: 24px; background: #914453;
+                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.mute ? "Звук выключен" : "Звук · " + Ved.media-title; color: #ffe6eb; type-style: Theme.label-small; }
+                }
+                if Ved.has-waveform: Image { y: 26px; height: 48px; width: lanes.width; source: Ved.waveform; image-fit: fill; opacity: Ved.mute ? 0.25 : 1; }
+                if !Ved.has-waveform: Label { x: 8px; y: 26px; height: 48px; text: Ved.audio-status; color: #edbbc4; type-style: Theme.label-small; }
+            }
+            for i in (board.ticks * 5 + 1): Rectangle {
+                x: lanes.width * i / (board.ticks * 5);
+                y: mod(i, 5) == 0 ? 22px : 26px;
+                width: 1px; height: mod(i, 5) == 0 ? board.height - 28px : 4px; background: #ffffff18;
+            }
+            for i in (board.ticks + 1): Label {
+                x: clamp(lanes.width * i / board.ticks - 32px, 0px, lanes.width - 68px);
+                y: 0px; width: 68px; height: 22px;
+                text: Ved.clock(board.span * i / board.ticks);
+                mono: true; type-style: Theme.label-small; color: #bfc5d1;
+            }
+            for track in Ved.has-audio ? [0, 1] : [0]: Rectangle {
+                y: track == 0 ? 30px : 110px; height: 76px;
+                Rectangle { x: 0px; width: lanes.width * (track == 0 ? Ved.start-ms : Ved.audio-start-ms) / board.span; height: 76px; background: #11141dcc; }
+                Rectangle { x: lanes.width * (track == 0 ? Ved.end-ms : Ved.audio-end-ms) / board.span; width: lanes.width - self.x; height: 76px; background: #11141dcc; }
+            }
+            TouchArea {
+                mouse-cursor: crosshair;
+                pointer-event(e) => { if e.kind == PointerEventKind.down { keys.focus(); root.go(self.mouse-x / self.width * board.span); } }
+                moved => { if self.pressed { root.go(self.mouse-x / self.width * board.span); } }
+            }
+            // SponsorBlock segments on the tracks: the coloured strip toggles
+            // cutting; a cut part is darkened on both tracks
+            for seg[i] in Ved.segments: Rectangle {
+                x: lanes.width * seg.x;
+                width: max(3px, lanes.width * seg.w);
+                y: 30px;
+                height: Ved.has-audio ? 156px : 76px;
+                Rectangle {
+                    y: 24px;
+                    height: 52px;
+                    background: seg.tint;
+                    opacity: seg.checked ? 0 : 0.22;
+                    animate opacity { duration: Theme.motion-short; }
+                }
+                Rectangle {
+                    background: #07090dd9;
+                    border-width: 1px;
+                    border-color: seg.tint;
+                    opacity: seg.checked ? 1 : 0;
+                    animate opacity { duration: Theme.motion-short; }
+                    Label {
+                        x: 4px;
+                        y: 30px;
+                        width: max(0px, parent.width - 8px);
+                        height: 20px;
+                        text: "вырезается";
+                        color: #ffffffb0;
+                        type-style: Theme.label-small;
+                        visible: parent.width > 70px;
+                    }
+                }
+                Rectangle {
+                    y: 0px;
+                    height: 24px;
+                    background: seg.tint;
+                    opacity: seg.checked ? 0.6 : (strip-touch.has-hover ? 1 : 0.88);
+                    Label {
+                        x: 4px;
+                        width: max(0px, parent.width - 8px);
+                        height: 24px;
+                        text: (seg.checked ? "✕ " : "") + seg.title;
+                        color: #0d1017;
+                        type-style: Theme.label-small;
+                        visible: parent.width > 18px;
+                    }
+                    strip-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Ved.segment-toggle(i);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                x: clamp(lanes.width * Ved.position-ms / board.span, 0px, lanes.width - 2px);
+                y: 0px; width: 2px; height: board.height - 6px; background: #f5f7ff;
+                Rectangle { x: -4px; y: 0px; width: 10px; height: 12px; background: #f5f7ff; border-radius: 2px; }
+            }
+            for handle in [0, 1, 2, 3]: Rectangle {
+                property <bool> audio: handle >= 2;
+                property <bool> first: mod(handle, 2) == 0;
+                property <float> start: audio ? Ved.audio-start-ms : Ved.start-ms;
+                property <float> end: audio ? Ved.audio-end-ms : Ved.end-ms;
+                x: clamp(lanes.width * (first ? start : end) / board.span - 5px, 0px, lanes.width - 10px);
+                y: audio ? 110px : 30px; width: 10px; height: 76px; background: audio ? #ff9eac : #f1cb5a;
+                visible: !audio || Ved.has-audio;
+                Rectangle { x: 4px; y: 26px; width: 2px; height: 24px; background: #54451a; }
+                TouchArea {
+                    property <float> initial;
+                    property <length> anchor;
+                    mouse-cursor: ew-resize;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            Ved.audio-track = parent.audio;
+                            self.initial = parent.first ? parent.start : parent.end;
+                            self.anchor = self.mouse-x + parent.x;
+                        }
+                    }
+                    moved => {
+                        if self.pressed {
+                            let ms = self.initial + (self.mouse-x + parent.x - self.anchor) / lanes.width * board.span;
+                            if parent.first {
+                                let value = clamp(ms, 0, max(0, parent.end - min(500, Ved.duration-ms)));
+                                if parent.audio { Ved.audio-start-ms = value; } else { Ved.start-ms = value; }
+                            } else {
+                                let value = clamp(ms, min(Ved.duration-ms, parent.start + min(500, Ved.duration-ms)), Ved.duration-ms);
+                                if parent.audio { Ved.audio-end-ms = value; } else { Ved.end-ms = value; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp1;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: Theme.sp1;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Начало здесь";
+                    variant: ButtonVariant.text;
+                    tooltip: "Отрезать всё до текущего кадра";
+                    clicked => {
+                        let value = max(0, min(Ved.position-ms, root.trim-end - min(500, Ved.duration-ms)));
+                        if Ved.audio-track { Ved.audio-start-ms = value; } else { Ved.start-ms = value; }
+                    }
+                }
+            }
+            Label {
+                text: Ved.clock(root.trim-start);
+                mono: true;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp1;
+            IconButton {
+                icon: Icons.chevron-left;
+                tooltip: "Назад на 1 с";
+                clicked => {
+                    root.go(Ved.position-ms - 1000);
+                }
+            }
+            Label {
+                text: Ved.clock(Ved.position-ms) + " / " + Ved.clock(Ved.duration-ms);
+                mono: true;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.chevron-right;
+                tooltip: "Вперёд на 1 с";
+                clicked => {
+                    root.go(Ved.position-ms + 1000);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.sp1;
+            Label {
+                text: Ved.clock(root.trim-end);
+                mono: true;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Конец здесь";
+                    variant: ButtonVariant.text;
+                    tooltip: "Отрезать всё после текущего кадра";
+                    clicked => {
+                        let value = min(Ved.duration-ms, max(Ved.position-ms, root.trim-start + min(500, Ved.duration-ms)));
+                        if Ved.audio-track { Ved.audio-end-ms = value; } else { Ved.end-ms = value; }
+                    }
+                }
+            }
+        }
+    }
+    Label {
+        text: (Ved.audio-track ? "Звук: " : "Видео: ") + Ved.clock(root.trim-end - root.trim-start) + " · длительность ролика " + Ved.clock(max(0, Ved.end-ms - Ved.start-ms - Ved.cut-ms)) + (Ved.cut-ms > 0 ? " (вырезается " + Ved.clock(Ved.cut-ms) + ")" : "");
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+        horizontal-alignment: center;
+    }
+    if Ved.segments.length > 0: Label {
+        text: "Цветные полосы на дорожке — сегменты SponsorBlock: нажмите на полосу, чтобы вырезать сегмент или вернуть его.";
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}

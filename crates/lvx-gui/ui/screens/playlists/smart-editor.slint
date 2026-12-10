@@ -1,0 +1,151 @@
+// Smart playlist: library filters and the media that match them now.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { TextField } from "../../components/text-field.slint";
+import { Select } from "../../components/select.slint";
+import { FilterChip } from "../../components/chips.slint";
+import { CategoryMultiSelect } from "../../components/category-select.slint";
+import { ListHeader } from "../../components/list-row.slint";
+import { EmptyState } from "../../components/feedback.slint";
+import { Pl } from "../../state/playlists-state.slint";
+
+component Matches inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.color.surface-container-low;
+    clip: true;
+    VerticalLayout {
+        ListHeader {
+            Label { horizontal-stretch: 1; text: "ПОДХОДЯТ СЕЙЧАС"; type-style: Theme.label-small; color: Theme.color.on-surface-variant; }
+            Label { width: 72px; text: "ДЛИТ."; type-style: Theme.label-small; horizontal-alignment: right; color: Theme.color.on-surface-variant; }
+        }
+        if Pl.smart-matches.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.filter-list;
+            title: "Ничего не подходит";
+            text: "Ослабьте условия слева: новые ролики попадут сюда сами, как только подойдут.";
+        }
+        if Pl.smart-matches.length > 0: ListView {
+            vertical-stretch: 1;
+            for m in Pl.smart-matches: HorizontalLayout {
+                height: Theme.dense(36px, 44px);
+                padding-left: Theme.sp4;
+                padding-right: Theme.sp4;
+                spacing: Theme.sp3;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Label { text: m.title; overflow: elide; }
+                    Label { text: m.meta; overflow: elide; type-style: Theme.body-small; color: Theme.color.on-surface-variant; }
+                }
+                Label { width: 72px; text: m.duration; horizontal-alignment: right; vertical-alignment: center; color: Theme.color.on-surface-variant; }
+            }
+        }
+    }
+}
+
+export component SmartEditor inherits HorizontalLayout {
+    spacing: Theme.sp4;
+
+    ScrollView {
+        width: 360px;
+        VerticalLayout {
+            spacing: Theme.sp3;
+            padding-right: Theme.sp3;
+            Label { text: "Ролики подбираются из медиатеки при каждом расчёте эфира. Пустое поле — без ограничения."; wrap: word-wrap; color: Theme.color.on-surface-variant; }
+            Label { text: "Типы"; type-style: Theme.label-medium; }
+            HorizontalLayout {
+                spacing: Theme.sp1;
+                for name[i] in ["Передачи", "Заставки", "Реклама", "Анонсы"]: FilterChip {
+                    text: name;
+                    selected: Pl.smart-kinds[i];
+                    toggled(v) => { Pl.smart-kind-toggled(i, v); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.sp1;
+                for name[i] in ["Заполнение", "Изображения", "Потоки"]: FilterChip {
+                    text: name;
+                    selected: Pl.smart-kinds[i + 4];
+                    toggled(v) => { Pl.smart-kind-toggled(i + 4, v); }
+                }
+            }
+            CategoryMultiSelect {
+                label: "Категории (любая из)";
+                text <=> Pl.smart-categories;
+                edited => { Pl.smart-edited(); }
+            }
+            TextField {
+                label: "Теги: хотя бы один из";
+                placeholder: "через запятую";
+                text <=> Pl.smart-tags-any;
+                edited => { Pl.smart-edited(); }
+            }
+            TextField {
+                label: "Теги: все сразу";
+                placeholder: "через запятую";
+                text <=> Pl.smart-tags-all;
+                edited => { Pl.smart-edited(); }
+            }
+            Select {
+                label: "Папка медиатеки (с вложенными)";
+                options: Pl.smart-folder-options;
+                current-index <=> Pl.smart-folder;
+                selected => { Pl.smart-edited(); }
+            }
+            TextField {
+                label: "Слова в названии";
+                text <=> Pl.smart-text;
+                edited => { Pl.smart-edited(); }
+            }
+            HorizontalLayout {
+                spacing: Theme.sp2;
+                TextField {
+                    label: "Длительность от, мин";
+                    input-type: number;
+                    text <=> Pl.smart-min;
+                    edited => { Pl.smart-edited(); }
+                }
+                TextField {
+                    label: "до, мин";
+                    input-type: number;
+                    text <=> Pl.smart-max;
+                    edited => { Pl.smart-edited(); }
+                }
+            }
+            TextField {
+                label: "Добавлены за последние, дней";
+                input-type: number;
+                supporting: "Ролики, добавленные до этой версии, дату не знают и сюда не попадают";
+                text <=> Pl.smart-added-days;
+                edited => { Pl.smart-edited(); }
+            }
+            TextField {
+                label: "Не повторять в течение, часов";
+                input-type: number;
+                text <=> Pl.smart-recent-hours;
+                edited => { Pl.smart-edited(); }
+            }
+            Select {
+                label: "Порядок";
+                options: ["Случайный (перемешивается каждый круг)", "Сначала новые", "Сначала старые", "Давно не выходившие", "По названию"];
+                current-index <=> Pl.smart-order;
+                selected => { Pl.smart-edited(); }
+            }
+            TextField {
+                label: "Не больше роликов";
+                input-type: number;
+                text <=> Pl.smart-limit;
+                edited => { Pl.smart-edited(); }
+            }
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Theme.sp2;
+        Label { text: Pl.smart-summary; color: Theme.color.on-surface-variant; }
+        Matches { vertical-stretch: 1; }
+    }
+}

@@ -1,5 +1,5 @@
 //! `cargo xtask backgrounds`: render the ready-made backgrounds once into
-//! `crates/lb-engine/assets/backgrounds/` (committed; the engine embeds
+//! `crates/lvx-engine/assets/backgrounds/` (committed; the engine embeds
 //! them, so a new channel gets them at once, without FFmpeg work).
 //!
 //! * `stills/<stem>.jpg` — full-frame pictures, 1920×1080
@@ -11,15 +11,15 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lb_gfx::backdrops::{plates, stills};
-use lb_media::args::loops::{self, LOOPS};
+use lvx_gfx::backdrops::{plates, stills};
+use lvx_media::args::loops::{self, LOOPS};
 
 const SIZE: (u32, u32) = (1920, 1080);
 const FPS: f64 = 25.0;
 const JPEG_QUALITY: u8 = 90;
 
 pub fn out_dir() -> PathBuf {
-    crate::root().join("crates/lb-engine/assets/backgrounds")
+    crate::root().join("crates/lvx-engine/assets/backgrounds")
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

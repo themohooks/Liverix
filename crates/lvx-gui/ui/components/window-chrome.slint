@@ -1,0 +1,189 @@
+// The program's own window frame: the top bar is the title bar (drag to
+// move, double-click to maximize), caption buttons in the app's style and
+// invisible edges to resize. src/chrome.rs carries out the actions.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Interactive } from "interactive.slint";
+import { Icon } from "icon.slint";
+import { Tooltip } from "tooltip.slint";
+import { StateLayer } from "state-layer.slint";
+
+export global WindowChrome {
+    // drawn by the program (false: the system's frame, as on macOS)
+    in-out property <bool> custom: true;
+    in-out property <bool> maximized: false;
+    in-out property <bool> fullscreen: false;
+    callback drag();
+    callback resize(string);
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    // the window changed size (maybe maximized or restored)
+    callback resized();
+    // Windows 11: the system tracks the mouse over the maximize button (so
+    // it can open its snap layouts), the button shows that state
+    in-out property <bool> max-hovered: false;
+    in-out property <bool> max-pressed: false;
+    // where the maximize button is, in logical pixels of the window
+    callback max-rect(length, length, length, length);
+}
+
+// Empty parts of a title bar: moves the window.
+export component DragArea inherits TouchArea {
+    enabled: WindowChrome.custom && !WindowChrome.fullscreen;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            WindowChrome.drag();
+        }
+    }
+}
+
+component CaptionButton inherits Interactive {
+    in property <image> icon;
+    in property <string> tooltip;
+    in property <bool> danger: false;
+
+    width: 44px;
+    height: 32px;
+    radius: Theme.radius-s;
+    focusable: false;
+    cursor: MouseCursor.default;
+    state-tint: Theme.color.on-surface;
+    background: root.danger && root.hovered ? (root.pressed ? Theme.color.error.darker(0.15) : Theme.color.error) : transparent;
+    accessible-role: button;
+    accessible-label: tooltip;
+    accessible-action-default => {
+        self.clicked();
+    }
+
+    Icon {
+        source: root.icon;
+        size: 18px;
+        tint: root.danger && root.hovered ? Theme.color.on-error : Theme.color.on-surface-variant;
+    }
+
+    Tooltip {
+        text: root.tooltip;
+        hovered: root.hovered;
+        anchor-height: root.height;
+    }
+}
+
+// Maximize / restore. On Windows 11 the system answers for this button
+// (src/chrome/snap.rs) and opens its snap layouts on hover; the hover and
+// press it reports come back as WindowChrome.max-hovered / max-pressed.
+component MaximizeButton inherits Rectangle {
+    property <bool> hovered: touch.has-hover || WindowChrome.max-hovered;
+    property <bool> pressed: touch.pressed || WindowChrome.max-pressed;
+    width: 44px;
+    height: 32px;
+    border-radius: Theme.radius-s;
+    accessible-role: button;
+    accessible-label: WindowChrome.maximized ? "Восстановить" : "Развернуть";
+    accessible-action-default => {
+        WindowChrome.toggle-maximize();
+    }
+    function report() {
+        WindowChrome.max-rect(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+    }
+    init => {
+        self.report();
+    }
+    changed absolute-position => {
+        self.report();
+    }
+
+    StateLayer {
+        tint: Theme.color.on-surface;
+        hovered: root.hovered;
+        pressed: root.pressed;
+        border-radius: root.border-radius;
+    }
+    Icon {
+        source: WindowChrome.maximized ? Icons.window-restore : Icons.window-maximize;
+        size: 18px;
+        tint: Theme.color.on-surface-variant;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.default;
+        clicked => {
+            WindowChrome.toggle-maximize();
+        }
+    }
+    Tooltip {
+        text: WindowChrome.maximized ? "Восстановить" : "Развернуть";
+        hovered: touch.has-hover;
+        anchor-height: root.height;
+    }
+}
+
+// Minimize, maximize / restore, close.
+export component CaptionButtons inherits HorizontalLayout {
+    spacing: 2px;
+    alignment: end;
+    visible: WindowChrome.custom && !WindowChrome.fullscreen;
+    in property <bool> can-maximize: true;
+
+    VerticalLayout {
+        alignment: center;
+        CaptionButton {
+            icon: Icons.window-minimize;
+            tooltip: "Свернуть";
+            clicked => {
+                WindowChrome.minimize();
+            }
+        }
+    }
+    if root.can-maximize: VerticalLayout {
+        alignment: center;
+        MaximizeButton { }
+    }
+    VerticalLayout {
+        alignment: center;
+        CaptionButton {
+            icon: Icons.window-close;
+            tooltip: "Закрыть";
+            danger: true;
+            clicked => {
+                WindowChrome.close();
+            }
+        }
+    }
+}
+
+component Edge inherits TouchArea {
+    in property <string> side;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            WindowChrome.resize(root.side);
+        }
+    }
+}
+
+// Resize handles along the window's edges and the window's thin frame;
+// put last, over the content.
+export component ResizeEdges {
+    property <length> t: 5px;
+    property <length> c: 12px;
+    property <bool> on: WindowChrome.custom && !WindowChrome.maximized && !WindowChrome.fullscreen;
+
+    // a frame, so the window stands apart from what is behind it (the
+    // corners follow the system's rounding on Windows 11)
+    if on: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-width: 1px;
+        border-radius: 8px;
+        border-color: Theme.color.outline-variant;
+    }
+
+    if on: Edge { side: "n"; x: c; y: 0; width: parent.width - 2 * c; height: t; mouse-cursor: MouseCursor.ns-resize; }
+    if on: Edge { side: "s"; x: c; y: parent.height - t; width: parent.width - 2 * c; height: t; mouse-cursor: MouseCursor.ns-resize; }
+    if on: Edge { side: "w"; x: 0; y: c; width: t; height: parent.height - 2 * c; mouse-cursor: MouseCursor.ew-resize; }
+    if on: Edge { side: "e"; x: parent.width - t; y: c; width: t; height: parent.height - 2 * c; mouse-cursor: MouseCursor.ew-resize; }
+    if on: Edge { side: "nw"; x: 0; y: 0; width: c; height: c; mouse-cursor: MouseCursor.nwse-resize; }
+    if on: Edge { side: "ne"; x: parent.width - c; y: 0; width: c; height: c; mouse-cursor: MouseCursor.nesw-resize; }
+    if on: Edge { side: "sw"; x: 0; y: parent.height - c; width: c; height: c; mouse-cursor: MouseCursor.nesw-resize; }
+    if on: Edge { side: "se"; x: parent.width - c; y: parent.height - c; width: c; height: c; mouse-cursor: MouseCursor.nwse-resize; }
+}

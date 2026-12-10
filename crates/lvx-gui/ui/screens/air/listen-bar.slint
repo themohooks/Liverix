@@ -1,0 +1,71 @@
+// Listening to the air: the channel's outgoing audio on this computer,
+// with volume and a level meter (src/bridge/listen.rs).
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { IconButton, IconButtonVariant } from "../../components/icon-button.slint";
+import { Slider } from "../../components/slider.slint";
+import { App } from "../../state/app-state.slint";
+import { Air } from "../../state/air-state.slint";
+
+export component ListenBar inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.color.surface-container;
+    min-height: 48px;
+
+    HorizontalLayout {
+        padding-left: Theme.sp2;
+        padding-right: Theme.sp3;
+        spacing: Theme.sp2;
+        alignment: stretch;
+
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.headphones;
+            variant: Air.listening ? IconButtonVariant.filled : IconButtonVariant.standard;
+            toggle: true;
+            selected: Air.listening;
+            enabled: App.online;
+            tooltip: Air.listening ? "Не слушать эфир" : "Слушать эфир на этом компьютере";
+            clicked => {
+                Air.listen-toggle();
+            }
+        }
+        Label {
+            vertical-alignment: center;
+            text: !Air.listening ? "Слушать эфир" : Air.listen-waiting ? "Подключение…" : "Эфир";
+            type-style: Theme.label-large;
+            color: Air.listening ? Theme.color.on-surface : Theme.color.on-surface-variant;
+            min-width: 110px;
+        }
+        // level meter: green, then amber above −12 dBFS, red above −3 dBFS
+        meter := Rectangle {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.color.surface-container-highest;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(Air.listen-level, 0, 1);
+                height: parent.height;
+                background: Air.listen-level > 0.95 ? Theme.color.error : Air.listen-level > 0.8 ? #e0a000 : #3fae5a;
+                animate width { duration: 60ms; }
+            }
+        }
+        Slider {
+            y: (parent.height - self.height) / 2;
+            width: 140px;
+            minimum: 0;
+            maximum: 1;
+            value <=> Air.listen-volume;
+            value-text: round(self.value * 100) + " %";
+            changed(v) => {
+                Air.listen-volume-changed(v);
+            }
+        }
+    }
+}

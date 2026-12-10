@@ -55,7 +55,7 @@ class FetchFfmpegTests(unittest.TestCase):
             self.assertEqual((bundle / "licenses/ffmpeg/LICENSE.txt").read_text(), "upstream notice")
             provenance = json.loads((bundle / "licenses/ffmpeg/provenance.json").read_text())
             self.assertEqual(provenance["sha256"], checksum)
-            self.assertIn(f"LB_FFMPEG_DIR={bundle}", (root / "env").read_text())
+            self.assertIn(f"LVX_FFMPEG_DIR={bundle}", (root / "env").read_text())
 
     def test_linux_arm64_tarball_stages_native_tools(self):
         with tempfile.TemporaryDirectory() as temp:

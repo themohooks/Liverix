@@ -40,7 +40,7 @@ class TestPatterns(unittest.TestCase):
 
     def test_native_macos_bundle_metadata(self):
         info = macos.info("1.2.3-rc.1")
-        self.assertEqual(info["CFBundleExecutable"], "lauraboard")
+        self.assertEqual(info["CFBundleExecutable"], "liverix")
         self.assertEqual(info["CFBundlePackageType"], "APPL")
         self.assertEqual(info["CFBundleShortVersionString"], "1.2.3")
         self.assertTrue(info["NSHighResolutionCapable"])

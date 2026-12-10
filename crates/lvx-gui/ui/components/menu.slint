@@ -1,0 +1,234 @@
+// M3 menu used for overflow (⋮) and context menus. Entries come from a
+// model; `open-at(x, y)` shows it at a point relative to the Menu element
+// (place the Menu in the element that receives the click).
+//
+// An entry with `submenu: n` opens page n (1-based) of `submenus` in the same
+// popup: it slides in from the right, with a back row at the top.
+// Choosing in a submenu calls `sub-activated(page, id)`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Icon } from "icon.slint";
+import { Label } from "label.slint";
+import { Interactive } from "interactive.slint";
+
+export struct MenuEntry {
+    id: string,
+    text: string,
+    icon: image,
+    has-icon: bool,
+    shortcut: string,
+    danger: bool,
+    enabled: bool,
+    // thin divider above this entry
+    divider: bool,
+    // small chip after the text ("НЕСТАБИЛЬНО")
+    badge: string,
+    // 1-based number of a page in the menu's `submenus` (0 = none):
+    // opens it instead of choosing
+    submenu: int,
+}
+
+// A page of a menu reached from an entry with `submenu: key`.
+export struct MenuPage {
+    key: string,
+    title: string,
+    entries: [MenuEntry],
+}
+
+// Size of the window, set by the app: menus stay inside it.
+export global MenuBounds {
+    in-out property <length> width: 100000px;
+    in-out property <length> height: 100000px;
+}
+
+component MenuRow inherits Interactive {
+    in property <MenuEntry> entry;
+    in property <bool> back;
+    in property <length> item-height;
+    height: root.item-height;
+    radius: 0;
+    focusable: false;
+    enabled: root.entry.enabled;
+    accessible-role: button;
+    accessible-label: root.entry.text;
+    HorizontalLayout {
+        padding-left: Theme.sp3;
+        padding-right: Theme.sp3;
+        spacing: Theme.sp3;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.back ? Icons.chevron-left : root.entry.icon;
+                opacity: root.back || root.entry.has-icon ? 1 : 0;
+                tint: !root.entry.enabled ? Theme.color.on-surface.with-alpha(Theme.disabled-content)
+                    : root.entry.danger ? Theme.color.error : Theme.color.on-surface-variant;
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: root.entry.text;
+            type-style: root.back ? Theme.title-small : Theme.label-large;
+            color: !root.entry.enabled ? Theme.color.on-surface.with-alpha(Theme.disabled-content)
+                : root.entry.danger ? Theme.color.error : Theme.color.on-surface;
+        }
+        if root.entry.badge != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: badge-text.preferred-width + 12px;
+                border-radius: 9px;
+                background: Theme.color.error-container;
+                badge-text := Label {
+                    text: root.entry.badge;
+                    type-style: Theme.label-small;
+                    color: Theme.color.on-error-container;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if root.entry.shortcut != "": Label {
+            text: root.entry.shortcut;
+            type-style: Theme.label-medium;
+            color: Theme.color.on-surface-variant;
+        }
+        if root.entry.submenu > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-right;
+                tint: Theme.color.on-surface-variant;
+            }
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        height: 1px;
+        background: Theme.color.outline-variant;
+    }
+}
+
+export component Menu {
+    in property <[MenuEntry]> entries;
+    in property <[MenuPage]> submenus;
+    in property <length> menu-width: 240px;
+    callback activated(string);
+    callback sub-activated(string, string);
+
+    property <length> px;
+    property <length> py;
+    property <length> item-height: Theme.dense(36px, 44px);
+    // the open submenu (index in `submenus`, -1 = the main page)
+    property <int> page: -1;
+    // the last submenu shown: stays drawn while sliding back
+    property <int> shown: 0;
+
+    public function open-at(x: length, y: length) {
+        root.px = x;
+        root.py = y;
+        root.page = -1;
+        popup.show();
+    }
+
+    function open-sub(n: int) {
+        if n >= 1 && n <= root.submenus.length {
+            root.shown = n - 1;
+            root.page = n - 1;
+        }
+    }
+
+    width: 0;
+    height: 0;
+
+    // flipped to the left of / above the point when there is no room
+    popup := PopupWindow {
+        x: root.absolute-position.x + root.px + root.menu-width + 8px > MenuBounds.width
+            ? max(8px - root.absolute-position.x, root.px - root.menu-width) : root.px;
+        y: root.absolute-position.y + root.py + main.preferred-height + 8px > MenuBounds.height
+            ? max(8px - root.absolute-position.y, root.py - main.preferred-height) : root.py;
+        width: root.menu-width;
+        height: max(main.preferred-height, sub.preferred-height);
+        content := Rectangle {
+            // created on every show(): unfold from init (an explicit y and
+            // height: the popup's implicit size would be dropped otherwise)
+            property <bool> appeared;
+            property <length> target: root.page < 0 ? main.preferred-height : sub.preferred-height;
+            init => {
+                self.appeared = true;
+            }
+            width: parent.width;
+            height: appeared ? target : target * 0.7;
+            y: appeared ? 0 : -4px;
+            opacity: appeared ? 1 : 0;
+            animate opacity, y { duration: Theme.motion-medium; easing: ease-out; }
+            animate height { duration: Theme.motion-medium; easing: ease-out-quart; }
+            clip: true;
+            background: Theme.color.surface-container;
+            border-radius: Theme.radius-xs;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: Theme.color.shadow.with-alpha(Theme.dark ? 0.5 : 0.2);
+            main := VerticalLayout {
+                x: root.page < 0 ? 0 : -parent.width * 0.3;
+                y: 0;
+                width: parent.width;
+                opacity: root.page < 0 ? 1 : 0;
+                animate x, opacity { duration: Theme.motion-long; easing: ease-in-out-quart; }
+                padding-top: Theme.sp2;
+                padding-bottom: Theme.sp2;
+                for e in root.entries: VerticalLayout {
+                    if e.divider: Divider { }
+                    MenuRow {
+                        entry: e;
+                        item-height: root.item-height;
+                        clicked => {
+                            if e.submenu > 0 {
+                                root.open-sub(e.submenu);
+                                return;
+                            }
+                            // before close(): closing destroys this row and `e`
+                            root.activated(e.id);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+            sub := VerticalLayout {
+                x: root.page < 0 ? parent.width : 0;
+                y: 0;
+                width: parent.width;
+                opacity: root.page < 0 ? 0 : 1;
+                animate x, opacity { duration: Theme.motion-long; easing: ease-in-out-quart; }
+                padding-top: Theme.sp2;
+                padding-bottom: Theme.sp2;
+                visible: root.submenus.length > 0;
+                MenuRow {
+                    entry: {
+                        text: root.submenus.length > 0 ? root.submenus[root.shown].title : "",
+                        enabled: true,
+                    };
+                    back: true;
+                    item-height: root.item-height;
+                    accessible-label: "Назад";
+                    clicked => {
+                        root.page = -1;
+                    }
+                }
+                Divider { }
+                for e in root.submenus.length > 0 ? root.submenus[root.shown].entries : []: VerticalLayout {
+                    if e.divider: Divider { }
+                    MenuRow {
+                        entry: e;
+                        item-height: root.item-height;
+                        clicked => {
+                            root.sub-activated(root.submenus[root.shown].key, e.id);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

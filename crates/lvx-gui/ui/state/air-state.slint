@@ -1,0 +1,170 @@
+// Data contract of the Home and On-Air screens (filled by src/bridge/air.rs).
+
+import { MenuEntry } from "../components/menu.slint";
+
+export struct NowInfo {
+    has-item: bool,
+    title: string,
+    kind: string,
+    block: string,
+    elapsed: string,
+    remaining: string,
+    duration: string,
+    progress: float,
+    deviation: string,
+    deviation-warn: bool,
+    started: string,
+    ends: string,
+    // can be rewound (not a stream / still image / slate)
+    seekable: bool,
+    duration-s: int,
+}
+
+export struct NextInfo {
+    has-item: bool,
+    title: string,
+    kind: string,
+    start: string,
+    duration: string,
+    media: string,
+    program-title: string,
+    program-start: string,
+    program-in: string,
+}
+
+// Details of a queue item (the "Подробности" window).
+export struct DetailField {
+    key: string,
+    value: string,
+    mono: bool,
+}
+
+export struct DetailSection {
+    title: string,
+    fields: [DetailField],
+}
+
+export struct ItemDetail {
+    uid: string,
+    media: string,
+    title: string,
+    kind: string,
+    // 0 already aired, 1 on air, 2 next, 3 later
+    state: int,
+    // "В эфире", "Следующий", "Через 12 мин" …
+    state-text: string,
+    start: string,
+    end: string,
+    duration: string,
+    // why the planner put it here (rule, scene, filler)
+    reason: string,
+    // warnings: cut by a rule, missing file, probe error
+    warning: string,
+    sections: [DetailSection],
+    tags: [string],
+    thumb: image,
+    has-thumb: bool,
+    // can be edited / queued again (a real media item)
+    editable: bool,
+    queueable: bool,
+}
+
+// One row of the queue / rundown.
+export struct QueueRow {
+    uid: string,
+    // library media id ("" for gaps / slates)
+    media: string,
+    start: string,
+    end: string,
+    duration: string,
+    title: string,
+    kind: string,
+    block: string,
+    note: string,
+    // block boundary: first item of a new block
+    block-start: bool,
+    current: bool,
+    next: bool,
+    main: bool,
+}
+
+export struct MediaPick {
+    id: string,
+    title: string,
+    kind: string,
+    duration: string,
+    // preview frame (filled when it arrives)
+    thumb: image,
+    has-thumb: bool,
+}
+
+export struct GfxRow {
+    id: string,
+    name: string,
+    kind: string,
+    layer: string,
+    on: bool,
+}
+
+export struct LogRow {
+    at: string,
+    // info / warning / critical
+    level: string,
+    text: string,
+}
+
+export global Air {
+    in-out property <bool> detail-open;
+    in property <ItemDetail> detail;
+    callback inspect-queue(string);
+    // queue row context menu: uid, action (play-item, queue-again, skip, restart, video-edit, details)
+    callback queue-action(string, string);
+    in property <NowInfo> now;
+    in property <NextInfo> next;
+    in property <image> next-thumb;
+    in property <bool> has-next-thumb;
+    in property <[QueueRow]> queue;
+    in property <string> queue-summary;
+    in property <[string]> warnings;
+
+    // quick actions
+    in-out property <string> media-filter;
+    in property <[MediaPick]> media-results;
+    in property <[string]> ad-breaks;
+    in property <[string]> schedules;
+    in property <int> schedule-index;
+    in property <[GfxRow]> graphics;
+    in-out property <string> ticker;
+    in-out property <int> quick-tab: 0;
+    // ⋮ menu dialog: 0 closed, 1 ad break, 2 graphics, 3 ticker
+    in-out property <int> action-dialog: 0;
+
+    // home
+    in property <[LogRow]> recent-events;
+
+    // layout
+    in-out property <length> side-width: 420px;
+
+    // "start", "stop", "skip", "restart", "manual-on", "manual-off", "clear-queue"
+    callback transport(string);
+    // rewind the item on air: to a fraction of it, or by seconds
+    callback seek-to(float);
+    callback seek-by(int);
+    // seconds → "ЧЧ:ММ:СС"
+    pure callback time-of(float) -> string;
+    callback search-media(string);
+    callback play-now(string);
+    callback queue-media(string);
+    callback ad-break(int, bool);
+    callback switch-schedule(int);
+    // element id, "show" / "hide" / "auto"
+    callback graphic(string, string);
+    callback apply-ticker(string);
+    // listening to the air (src/bridge/listen.rs): on, volume 0 … 1, level 0 … 1
+    in property <bool> listening;
+    in property <bool> listen-waiting;
+    in-out property <float> listen-volume: 0.8;
+    in property <float> listen-level;
+    callback listen-toggle();
+    callback listen-volume-changed(float);
+}

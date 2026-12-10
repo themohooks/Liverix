@@ -1,0 +1,241 @@
+import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
+// Side sheet for editing media metadata, with inline validation.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { SideSheet } from "../../components/side-sheet.slint";
+import { TextField } from "../../components/text-field.slint";
+import { Select } from "../../components/select.slint";
+import { Switch } from "../../components/switch.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { StatusChip, StatusTone } from "../../components/indicators.slint";
+import { Lib } from "../../state/library-state.slint";
+import { DisplaySection } from "display-section.slint";
+import { SponsorList } from "sponsor-list.slint";
+import { LinearProgress } from "../../components/feedback.slint";
+import { Sb } from "../../state/sponsor-state.slint";
+
+export component MediaEditSheet inherits SideSheet {
+    open: Lib.edit-open;
+    title: "Свойства ролика";
+    sheet-width: 420px;
+    close => {
+        Lib.edit-open = false;
+    }
+
+    Label {
+        text: Lib.edit.id;
+        mono: true;
+        color: Theme.color.on-surface-variant;
+    }
+    if Lib.edit.problem != "": StatusChip {
+        text: Lib.edit.problem;
+        tone: StatusTone.error;
+    }
+    TextField {
+        label: "Название";
+        text <=> Lib.e-title;
+        container-color: Theme.color.surface-container-low;
+    }
+    Select {
+        label: "Тип";
+        options: ["Передача", "Заставка", "Реклама", "Анонс", "Заполнение", "Изображение", "Поток"];
+        current-index <=> Lib.e-kind;
+        container-color: Theme.color.surface-container-low;
+    }
+    CategorySelect {
+        label: "Категория";
+        text <=> Lib.e-category;
+        placeholder: "news, idents…";
+        container-color: Theme.color.surface-container-low;
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        TextField {
+            label: "Громкость";
+            suffix: "дБ";
+            text <=> Lib.e-volume;
+            error: Lib.e-volume-error;
+            supporting: "от −30 до +20";
+            container-color: Theme.color.surface-container-low;
+            edited => {
+                Lib.validate-edit();
+            }
+        }
+        TextField {
+            label: "Вес";
+            text <=> Lib.e-weight;
+            error: Lib.e-weight-error;
+            supporting: "для случайного выбора";
+            container-color: Theme.color.surface-container-low;
+            edited => {
+                Lib.validate-edit();
+            }
+        }
+    }
+    if Lib.e-audio-options.length > 2: Select {
+        label: "Звуковая дорожка";
+        options: Lib.e-audio-options;
+        current-index <=> Lib.e-audio;
+        supporting: "«Автоматически» — по языку звука канала, иначе основная дорожка файла";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-subs-options.length > 2: Select {
+        label: "Субтитры";
+        options: Lib.e-subs-options;
+        current-index <=> Lib.e-subs;
+        supporting: "Файлы .srt / .vtt / .ass рядом с медиа и текстовые субтитры внутри файла";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-stream: TextField {
+        label: "Резервные адреса";
+        text <=> Lib.e-backups;
+        placeholder: "srt://… rtmp://…";
+        supporting: "Через пробел, по порядку. Если поток пропал, канал переходит на следующий адрес и возвращается к основному, когда тот снова доступен";
+        container-color: Theme.color.surface-container-low;
+    }
+    if Lib.e-audio-unknown: HorizontalLayout {
+        spacing: Theme.sp2;
+        alignment: start;
+        Label {
+            vertical-alignment: center;
+            text: "Дорожки файла ещё не определены";
+            color: Theme.color.on-surface-variant;
+        }
+        Button {
+            text: "Перепроверить";
+            variant: ButtonVariant.text;
+            enabled: !Lib.checking;
+            clicked => {
+                Lib.check-files();
+            }
+        }
+    }
+    Select {
+        label: "Папка";
+        options: Lib.folder-options;
+        current-index <=> Lib.e-folder;
+        container-color: Theme.color.surface-container-low;
+    }
+    Switch {
+        text: "Используется в эфире";
+        checked <=> Lib.e-enabled;
+    }
+    DisplaySection { }
+    if Sb.video-id != "": VerticalLayout {
+        spacing: Theme.sp1;
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: "YOUTUBE · SPONSORBLOCK";
+                type-style: Theme.label-small;
+                color: Theme.color.on-surface-variant;
+            }
+            Button {
+                text: Sb.video-id;
+                tooltip: "Открыть страницу видео";
+                icon: Icons.link;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                clicked => {
+                    Sb.open-page();
+                }
+            }
+        }
+        if Sb.loading: LinearProgress {
+            indeterminate: true;
+        }
+        Label {
+            text: Sb.status;
+            wrap: word-wrap;
+            type-style: Theme.body-small;
+            color: Sb.status-error ? Theme.color.error : Theme.color.on-surface-variant;
+        }
+        if Sb.rows.length > 0: SponsorList {
+            rows: Sb.rows;
+            read-only: true;
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            alignment: end;
+            Button {
+                text: "Обновить";
+                tooltip: "Заново спросить SponsorBlock о сегментах видео";
+                icon: Icons.refresh;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                enabled: !Sb.loading;
+                clicked => {
+                    Sb.refresh();
+                }
+            }
+            if Sb.cuttable > 0: Button {
+                text: "Вырезать в монтаже";
+                tooltip: "Открыть монтаж: сегменты будут на дорожке видео, нажмите на сегмент, чтобы вырезать его";
+                variant: ButtonVariant.tonal;
+                clicked => {
+                    Sb.cut();
+                }
+            }
+        }
+    }
+    if Lib.edit.original != "": VerticalLayout {
+        spacing: 2px;
+        Label {
+            text: "ИСХОДНЫЙ ФАЙЛ";
+            type-style: Theme.label-small;
+            color: Theme.color.on-surface-variant;
+        }
+        Label {
+            text: Lib.edit.original;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Label {
+            text: Lib.edit.own ? "КОПИЯ В ХРАНИЛИЩЕ КАНАЛА" : "ФАЙЛ";
+            type-style: Theme.label-small;
+            color: Theme.color.on-surface-variant;
+        }
+        Label {
+            text: Lib.edit.path;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Label {
+            text: "ТЕХНИЧЕСКИЕ ДАННЫЕ";
+            type-style: Theme.label-small;
+            color: Theme.color.on-surface-variant;
+        }
+        Label {
+            text: Lib.edit.info;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        alignment: end;
+        Button {
+            text: "Отмена";
+            variant: ButtonVariant.text;
+            clicked => {
+                Lib.edit-open = false;
+            }
+        }
+        Button {
+            text: "Сохранить";
+            icon: Icons.save;
+            has-icon: true;
+            enabled: Lib.e-volume-error == "" && Lib.e-weight-error == "";
+            clicked => {
+                Lib.save-edit();
+            }
+        }
+    }
+}

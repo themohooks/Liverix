@@ -1,0 +1,117 @@
+// Telegram messages of the selected channel (settings → Telegram): the
+// bot, its chats, the rules that send messages and the picture of a rule.
+// Rust keeps a draft of the settings; "Сохранить" writes it to the channel.
+
+export struct TgChat {
+    id: string,
+    name: string,
+}
+
+export struct TgRuleRow {
+    title: string,
+    detail: string,
+    on: bool,
+}
+
+// A layer of the picture (the list shows the top layer first). x, y, w, h:
+// the box the layer covers, in pixels of the card.
+export struct TgLayerRow {
+    title: string,
+    // 0 text, 1 image, 2 rectangle, 3 broadcast frame
+    kind: int,
+    hidden: bool,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+export global Tg {
+    // settings could be read (admin) and a channel is selected
+    in property <bool> available;
+    in property <bool> dirty;
+    in property <bool> busy;
+    in property <string> error;
+    in-out property <bool> enabled;
+    in-out property <string> token;
+    // "@bot_name" after a check, or the check's error
+    in property <string> bot;
+    in property <bool> bot-ok;
+    in property <[TgChat]> chats;
+    // chats the bot saw lately (getUpdates), to add with one click
+    in property <[TgChat]> found;
+    in-out property <string> new-chat-id;
+    in-out property <string> new-chat-name;
+
+    in property <[TgRuleRow]> rules;
+    in property <int> rule: -1;
+    // TelegramTrigger::ALL labels
+    in property <[string]> triggers;
+    in-out property <bool> r-on;
+    in-out property <int> r-trigger;
+    in-out property <string> r-lead;
+    // one per chat: the rule sends there (none chosen = every chat)
+    in property <[bool]> r-chats;
+    in-out property <string> r-text;
+    in-out property <bool> r-html;
+    in-out property <bool> r-silent;
+    in-out property <string> r-cooldown;
+    in-out property <bool> r-card;
+
+    // picture of the selected rule
+    in-out property <string> c-w;
+    in-out property <string> c-h;
+    in-out property <string> c-bg;
+    in property <[TgLayerRow]> layers;
+    in property <int> layer: -1;
+    // 0 text, 1 image, 2 rectangle, 3 broadcast frame
+    in-out property <int> l-kind;
+    in-out property <string> l-text;
+    in-out property <string> l-path;
+    in-out property <string> l-x;
+    in-out property <string> l-y;
+    in-out property <string> l-w;
+    in-out property <string> l-h;
+    in-out property <string> l-size;
+    in-out property <string> l-color;
+    in-out property <bool> l-bold;
+    // 0 left, 1 centre, 2 right
+    in-out property <int> l-align;
+    in-out property <string> l-radius;
+    // 0 … 100 %
+    in-out property <float> l-opacity: 100;
+    in property <image> preview;
+    in property <bool> has-preview;
+    in property <bool> previewing;
+
+    callback open();
+    callback check-bot();
+    callback find-chats();
+    callback add-chat();
+    callback add-found(int);
+    callback remove-chat(int);
+    callback rule-add();
+    callback rule-select(int);
+    callback rule-remove();
+    callback rule-toggle(int, bool);
+    callback rule-toggle-chat(int);
+    // any field of the bot or the selected rule was edited
+    callback changed();
+    callback insert-var(string);
+    callback test();
+    callback layer-add(int);
+    callback layer-select(int);
+    callback layer-move(int);
+    callback layer-remove();
+    callback layer-duplicate();
+    // show / hide the layer of row i
+    callback layer-visible(int);
+    // the layer of row i was dragged by dx, dy (pixels of the card)
+    callback layer-drag(int, float, float);
+    // its bottom right corner was dragged by dw, dh
+    callback layer-resize(int, float, float);
+    callback layer-browse();
+    callback refresh-preview();
+    callback save();
+    callback revert();
+}

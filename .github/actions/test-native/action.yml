@@ -1,4 +1,4 @@
-name: Test native LauraBoard
+name: Test native Liverix
 description: Test desktop, server and system WebView on the current runner
 runs:
   using: composite
@@ -10,14 +10,14 @@ runs:
       shell: bash
       run: >-
         cargo test --locked --no-default-features
-        -p lauraboard -p lb-core -p lb-engine -p lb-api -p lb-media -p lb-gfx -p lb-winres -p xtask
+        -p liverix -p lvx-core -p lvx-engine -p lvx-api -p lvx-media -p lvx-gfx -p lvx-winres -p xtask
     - name: Test signed Mach-O dependency relocation
       if: runner.os == 'macOS'
       shell: bash
       run: python3 .github/scripts/test_macos.py -v
     - name: Build native WebView host
       shell: bash
-      run: cargo build --locked -p lb-webview
+      run: cargo build --locked -p lvx-webview
     - name: Prepare offline SWF player
       shell: bash
       run: python .github/scripts/fetch_web_runtime.py --output target/debug/runtime
@@ -29,8 +29,8 @@ runs:
       if: runner.os != 'Linux'
       shell: bash
       run: |
-        cargo test --locked -p lb-webview --test native -- --ignored --test-threads=1
-        cargo test --locked -p lb-gfx web::tests -- --ignored --test-threads=1
+        cargo test --locked -p lvx-webview --test native -- --ignored --test-threads=1
+        cargo test --locked -p lvx-gfx web::tests -- --ignored --test-threads=1
     - name: Test WebKitGTK on virtual display
       if: runner.os == 'Linux'
       shell: bash
@@ -38,5 +38,5 @@ runs:
         LC_ALL: C
         GDK_BACKEND: x11
       run: |
-        xvfb-run -a cargo test --locked -p lb-webview --test native -- --ignored --test-threads=1
-        xvfb-run -a cargo test --locked -p lb-gfx web::tests -- --ignored --test-threads=1
+        xvfb-run -a cargo test --locked -p lvx-webview --test native -- --ignored --test-threads=1
+        xvfb-run -a cargo test --locked -p lvx-gfx web::tests -- --ignored --test-threads=1

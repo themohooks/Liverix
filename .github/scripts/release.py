@@ -37,7 +37,7 @@ def version(root=ROOT):
     workspace = tomllib.loads((root / "Cargo.toml").read_text("utf-8"))["workspace"]["package"]["version"]
     if not isinstance(workspace, str) or not VERSION.fullmatch(workspace):
         raise ValueError(f"Unsupported workspace version: {workspace}")
-    declared = tomllib.loads((root / "crates/lauraboard/Cargo.toml").read_text("utf-8"))["package"]["version"]
+    declared = tomllib.loads((root / "crates/liverix/Cargo.toml").read_text("utf-8"))["package"]["version"]
     app = workspace if isinstance(declared, dict) and declared.get("workspace") is True else declared
     if not isinstance(app, str) or not VERSION.fullmatch(app):
         raise ValueError(f"Unsupported release version: {app}")
@@ -60,14 +60,14 @@ def validate():
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"version={release_version}\n")
-    print(f"Validated LauraBoard {release_version}", flush=True)
+    print(f"Validated Liverix {release_version}", flush=True)
 
 
 def expected_assets(release_version):
     result = set()
     for target, (system, arch) in TARGETS.items():
         extension = ".zip" if system == "windows" else ".tar.gz"
-        prefix = f"lauraboard-{release_version}"
+        prefix = f"liverix-{release_version}"
         if system == "linux":
             if arch != "x86":
                 for extension in ("AppImage", "deb", "rpm"):
@@ -88,7 +88,7 @@ def download_table(repository, release_version, server_url="https://github.com")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError(f"Expected owner/repository, got {repository!r}")
     base = f"{server_url.rstrip('/')}/{repository}/releases/download/{quote('v' + release_version, safe='')}"
-    prefix = f"lauraboard-{release_version}"
+    prefix = f"liverix-{release_version}"
     linked = set()
 
     def button(name, label, arch, color, system):
@@ -197,7 +197,7 @@ def archive(source, destination):
         def permissions(entry):
             # Apply POSIX modes explicitly, including when packaging is tested
             # on Windows where chmod cannot set executable bits.
-            entry.mode = 0o755 if entry.isdir() or entry.mode & 0o111 or Path(entry.name).name in {"lauraboard", "uninstall", "ffmpeg", "ffprobe"} else 0o644
+            entry.mode = 0o755 if entry.isdir() or entry.mode & 0o111 or Path(entry.name).name in {"liverix", "uninstall", "ffmpeg", "ffprobe"} else 0o644
             entry.uid = entry.gid = 0
             entry.uname = entry.gname = "root"
             return entry
@@ -209,21 +209,21 @@ def archive(source, destination):
 def build_info(directory, release_version, target, kind):
     revision = run("git", "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
     compiler = run("rustc", "--version", capture_output=True, text=True).stdout.strip()
-    info = {"name": "LauraBoard", "version": release_version, "target": target,
+    info = {"name": "Liverix", "version": release_version, "target": target,
             "kind": kind, "commit": revision, "compiler": compiler}
     (directory / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
 
 def smoke(binary, release_version):
     output = run(str(binary), "--version", capture_output=True, text=True).stdout.strip()
-    if output != f"lauraboard {release_version}":
+    if output != f"liverix {release_version}":
         raise ValueError(f"Unexpected CLI version: {output!r}")
     run(str(binary), "--help", stdout=subprocess.DEVNULL)
     run(str(binary), "-p", str(ROOT / "examples/demo"), "validate", "--no-media")
 
 
 def bundle_ffmpeg(stage):
-    if bundle := os.environ.get("LB_FFMPEG_DIR"):
+    if bundle := os.environ.get("LVX_FFMPEG_DIR"):
         directory = Path(bundle)
         suffix = ".exe" if os.name == "nt" else ""
         for tool in ("ffmpeg", "ffprobe"):
@@ -248,10 +248,10 @@ def build():
         raise ValueError(f"Release output must be empty: {ASSETS}")
     suffix = ".exe" if system == "windows" else ""
     extension = ".zip" if system == "windows" else ".tar.gz"
-    prefix = f"lauraboard-{release_version}"
+    prefix = f"liverix-{release_version}"
     if system != "macos":
         run("cargo", "run", "--locked", "-p", "xtask", "--", "dist")
-        smoke(ROOT / f"target/release/lauraboard{suffix}", release_version)
+        smoke(ROOT / f"target/release/liverix{suffix}", release_version)
         setup = f"{prefix}-{system}-{arch}-setup{suffix}"
         shutil.copy2(ROOT / "target/dist" / setup, ASSETS / setup)
         stage = ROOT / "target/dist/stage"
@@ -262,23 +262,23 @@ def build():
     else:
         import macos
         stage = macos.desktop(ROOT, ASSETS, release_version, target)
-        smoke(stage / "LauraBoard.app/Contents/MacOS/lauraboard", release_version)
+        smoke(stage / "Liverix.app/Contents/MacOS/liverix", release_version)
         build_info(stage, release_version, target, "desktop")
         archive(stage, ASSETS / f"{prefix}-{target}-desktop{extension}")
         macos.dmg(stage, ASSETS / f"{prefix}-{target}.dmg")
 
     # A separate target directory keeps the desktop binary and embedded
     # installer payload from being overwritten by the headless build.
-    run("cargo", "build", "--release", "--locked", "-p", "lauraboard",
+    run("cargo", "build", "--release", "--locked", "-p", "liverix",
         "--no-default-features", "--target-dir", "target/server")
-    binary = ROOT / f"target/server/release/lauraboard{suffix}"
+    binary = ROOT / f"target/server/release/liverix{suffix}"
     smoke(binary, release_version)
     # Keep staging outside Cargo's cache, which may restore empty directories
     # after pruning the non-dependency files from a previous build.
-    with tempfile.TemporaryDirectory(prefix="lauraboard-server-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="liverix-server-") as temporary:
         stage = Path(temporary)
         shutil.copy2(binary, stage / binary.name)
-        shutil.copy2(ROOT / f"target/release/lauraboard-webview{suffix}", stage / f"lauraboard-webview{suffix}")
+        shutil.copy2(ROOT / f"target/release/liverix-webview{suffix}", stage / f"liverix-webview{suffix}")
         shutil.copy2(ROOT / "README.md", stage / "README.md")
         shutil.copytree(ROOT / "docs", stage / "docs", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copytree(ROOT / "examples", stage / "examples")

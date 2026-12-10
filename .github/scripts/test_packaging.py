@@ -56,9 +56,9 @@ class PackageTests(unittest.TestCase):
             assets = root / "target/release-assets"
             assets.mkdir(parents=True)
             names = {
-                "setup": "lauraboard-1.2.3-windows-aarch64-setup.exe",
-                "portable": "lauraboard-1.2.3-aarch64-pc-windows-msvc-desktop.zip",
-                "server": "lauraboard-1.2.3-aarch64-pc-windows-msvc-server.zip",
+                "setup": "liverix-1.2.3-windows-aarch64-setup.exe",
+                "portable": "liverix-1.2.3-aarch64-pc-windows-msvc-desktop.zip",
+                "server": "liverix-1.2.3-aarch64-pc-windows-msvc-server.zip",
             }
             for fmt, name in names.items():
                 (assets / name).write_bytes(fmt.encode())
@@ -92,9 +92,9 @@ class PackageTests(unittest.TestCase):
     def stage(self, root):
         stage = root / "stage"
         stage.mkdir()
-        for name in ("lauraboard", "ffmpeg", "ffprobe", "uninstall"):
+        for name in ("liverix", "ffmpeg", "ffprobe", "uninstall"):
             (stage / name).write_bytes(b"binary")
-        (stage / "lauraboard.svg").write_text("<svg/>")
+        (stage / "liverix.svg").write_text("<svg/>")
         return stage
 
     def test_os_packages_remove_per_user_uninstaller_and_keep_modes(self):
@@ -106,10 +106,10 @@ class PackageTests(unittest.TestCase):
             extracted = package.unpack(portable, root / "unpacked")
             self.assertFalse((extracted / "uninstall").exists())
             package.installed_tree(extracted, root / "installed")
-            self.assertEqual((root / "installed/opt/lauraboard/ffprobe").read_bytes(), b"binary")
-            launcher = (root / "installed/usr/bin/lauraboard").read_text()
-            self.assertIn('exec /opt/lauraboard/lauraboard "$@"', launcher)
-            self.assertIn("Exec=lauraboard", (root / "installed/usr/share/applications/lauraboard.desktop").read_text())
+            self.assertEqual((root / "installed/opt/liverix/ffprobe").read_bytes(), b"binary")
+            launcher = (root / "installed/usr/bin/liverix").read_text()
+            self.assertIn('exec /opt/liverix/liverix "$@"', launcher)
+            self.assertIn("Exec=liverix", (root / "installed/usr/share/applications/liverix.desktop").read_text())
 
     def test_aur_sources_are_self_contained_and_checksummed_for_each_arch(self):
         for arch, expected in [("x86_64", "x86_64"), ("x86", "i686"), ("aarch64", "aarch64")]:
@@ -121,16 +121,16 @@ class PackageTests(unittest.TestCase):
                 package.aur(stage, destination, "1.2.3-rc.1", arch, root)
                 with tarfile.open(destination) as archive:
                     names = {Path(name).name for name in archive.getnames()}
-                    self.assertTrue({"PKGBUILD", ".SRCINFO", "lauraboard-payload.tar.gz", "lauraboard.desktop"} <= names)
+                    self.assertTrue({"PKGBUILD", ".SRCINFO", "liverix-payload.tar.gz", "liverix.desktop"} <= names)
                 aur = root / "aur"
-                digest = hashlib.sha256((aur / "lauraboard-payload.tar.gz").read_bytes()).hexdigest()
+                digest = hashlib.sha256((aur / "liverix-payload.tar.gz").read_bytes()).hexdigest()
                 for name in ("PKGBUILD", ".SRCINFO"):
                     text = (aur / name).read_text()
                     self.assertIn(digest, text)
                     self.assertIn(expected, text)
                     self.assertIn("1.2.3_rc.1", text)
-                with tarfile.open(aur / "lauraboard-payload.tar.gz") as payload:
-                    self.assertEqual(payload.getmember("lauraboard-payload/lauraboard").mode, 0o755)
+                with tarfile.open(aur / "liverix-payload.tar.gz") as payload:
+                    self.assertEqual(payload.getmember("liverix-payload/liverix").mode, 0o755)
                     self.assertFalse(any(name.endswith("/uninstall") for name in payload.getnames()))
 
     def test_setup_and_portable_are_emitted_as_separate_single_file_outputs(self):
@@ -145,8 +145,8 @@ class PackageTests(unittest.TestCase):
                     inputs, assets = root / "input", root / "assets"
                     inputs.mkdir()
                     extension = ".zip" if system == "windows" else ".tar.gz"
-                    name = (f"lauraboard-1.2.3-{system}-{arch}-setup" + (".exe" if system == "windows" else "")) if fmt == "setup" else (
-                        f"lauraboard-1.2.3-{target}-{'desktop' if fmt == 'portable' else 'server'}{extension}")
+                    name = (f"liverix-1.2.3-{system}-{arch}-setup" + (".exe" if system == "windows" else "")) if fmt == "setup" else (
+                        f"liverix-1.2.3-{target}-{'desktop' if fmt == 'portable' else 'server'}{extension}")
                     (inputs / name).write_bytes(b"asset")
                     with mock.patch.object(package, "INPUT", inputs), mock.patch.object(release, "ASSETS", assets), \
                             mock.patch.object(release, "version", return_value="1.2.3"), \

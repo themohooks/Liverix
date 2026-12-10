@@ -1,0 +1,10 @@
+[package]
+name = "lvx-winres"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Build-script helper: Windows icon + manifest resources without rc.exe"
+
+[dependencies]

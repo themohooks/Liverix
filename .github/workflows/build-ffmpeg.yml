@@ -39,6 +39,10 @@ on:
         description: Publish only AppImage, DEB and RPM for Linux x64 and ARM64
         type: boolean
         default: false
+      skip_tests:
+        description: Build packages without running the native tests first
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -101,7 +105,10 @@ jobs:
         run: |
           sudo apt-get install --no-install-recommends -y rpm cpio dpkg-dev patchelf file desktop-file-utils
       - uses: ./.github/actions/test-native
+        if: ${{ !inputs.skip_tests }}
       - name: Reuse the tested offline SWF runtime
+        # release.py build fetches the runtime itself when tests were skipped
+        if: ${{ !inputs.skip_tests }}
         shell: bash
         run: python -c "import shutil; shutil.copytree('target/debug/runtime', 'target/release/runtime', dirs_exist_ok=True)"
       - name: Build and smoke-test installers and portable archives

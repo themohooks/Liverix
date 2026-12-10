@@ -21,7 +21,7 @@ TARGETS = {
 
 
 def request(url, authenticated=False):
-    headers = {"User-Agent": "LauraBoard-build"}
+    headers = {"User-Agent": "Liverix-build"}
     if authenticated and (token := os.environ.get("GH_TOKEN")):
         headers["Authorization"] = f"Bearer {token}"
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120)
@@ -42,8 +42,8 @@ def fetch():
     expected = next(line.split()[0] for line in checksums.splitlines()
                     if line.split()[-1].lstrip("*") == name)
     # Keep tools outside Cargo's cache, which can restore partial directories.
-    bundle = Path(tempfile.mkdtemp(prefix="lauraboard-ffmpeg-bundle-", dir=os.environ.get("RUNNER_TEMP")))
-    with tempfile.TemporaryDirectory(prefix="lauraboard-ffmpeg-") as temp:
+    bundle = Path(tempfile.mkdtemp(prefix="liverix-ffmpeg-bundle-", dir=os.environ.get("RUNNER_TEMP")))
+    with tempfile.TemporaryDirectory(prefix="liverix-ffmpeg-") as temp:
         archive = Path(temp) / name
         with request(asset["browser_download_url"]) as response, archive.open("wb") as output:
             shutil.copyfileobj(response, output)
@@ -72,7 +72,7 @@ def fetch():
                       "asset": asset["browser_download_url"], "sha256": digest}
         (notices / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-        output.write(f"LB_FFMPEG_DIR={bundle}\n")
+        output.write(f"LVX_FFMPEG_DIR={bundle}\n")
     print(f"Bundled FFmpeg tools: {bundle}", flush=True)
 
 

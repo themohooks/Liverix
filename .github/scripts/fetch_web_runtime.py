@@ -1,4 +1,4 @@
-"""Prepare LauraBoard's offline SWF player (Python 3.11+).
+"""Prepare Liverix's offline SWF player (Python 3.11+).
 
 HTML and sign-in use the native system WebView. Only Ruffle and its licenses
 are shipped; no Chromium or other browser is downloaded.
@@ -47,7 +47,7 @@ def prepare(output, system, arch):
     if marker.is_file() and json.loads(marker.read_text()) == version and (output / "ruffle/ruffle.js").is_file():
         return
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="lb-web-", dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix="lvx-web-", dir=output.parent) as temporary:
         stage = Path(temporary)
         with urllib.request.urlopen(f"https://registry.npmjs.org/@ruffle-rs/ruffle/{RUFFLE_VERSION}", timeout=120) as response:
             metadata = json.load(response)

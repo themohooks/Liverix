@@ -1,0 +1,178 @@
+// Watched folders: new files appear in the library (and a playlist) by themselves.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Dialog, DialogActions } from "../../components/dialog.slint";
+import { TextField } from "../../components/text-field.slint";
+import { Select } from "../../components/select.slint";
+import { Switch } from "../../components/switch.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { IconButton, IconButtonVariant } from "../../components/icon-button.slint";
+import { CategorySelect } from "../../components/category-select.slint";
+import { ListRow } from "../../components/list-row.slint";
+import { Label } from "../../components/label.slint";
+import { Lib } from "../../state/library-state.slint";
+
+export component WatchDialog inherits Dialog {
+    open: Lib.watch-open;
+    title: "Отслеживаемые папки";
+    text: "Новые ролики из этих папок сами попадают в медиатеку, а по желанию — в конец плейлиста. Файлы остаются на месте; папки проверяются каждые 15 секунд. Пути — на сервере вещания.";
+    has-icon: true;
+    icon: Icons.folder-open;
+    dialog-width: 600px;
+    dismissed => {
+        Lib.watch-open = false;
+    }
+
+    if Lib.watch-rows.length > 0: Rectangle {
+        height: min(Lib.watch-rows.length, 4) * Theme.row-height + 2px;
+        border-radius: Theme.radius-m;
+        border-width: 1px;
+        border-color: Theme.color.outline-variant;
+        clip: true;
+        ListView {
+            for r[i] in Lib.watch-rows: ListRow {
+                selected: Lib.watch-index == i;
+                divider: i < Lib.watch-rows.length - 1;
+                clicked => {
+                    Lib.watch-select(i);
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Label { text: r.path; overflow: elide; color: r.enabled ? Theme.color.on-surface : Theme.color.on-surface-variant; }
+                    Label { text: r.meta; overflow: elide; type-style: Theme.body-small; color: Theme.color.on-surface-variant; }
+                }
+                Switch {
+                    checked: r.enabled;
+                    toggled(v) => {
+                        Lib.watch-toggle(i, v);
+                    }
+                }
+            }
+        }
+    }
+    if Lib.watch-rows.length == 0: Label {
+        text: "Папок пока нет — укажите первую ниже.";
+        color: Theme.color.on-surface-variant;
+    }
+
+    Label {
+        text: Lib.watch-index < 0 ? "Новая папка" : "Изменить папку";
+        type-style: Theme.title-small;
+    }
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        TextField {
+            horizontal-stretch: 1;
+            label: "Папка на сервере";
+            placeholder: "D:/inbox или /srv/inbox";
+            text <=> Lib.watch-path;
+            has-leading: true;
+            leading-icon: Icons.folder-open;
+            container-color: Theme.color.surface-container-high;
+        }
+        if Lib.watch-can-browse: VerticalLayout {
+            alignment: start;
+            padding-top: 4px;
+            IconButton {
+                icon: Icons.folder-open;
+                variant: IconButtonVariant.tonal;
+                tooltip: "Выбрать папку";
+                clicked => {
+                    Lib.watch-browse();
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Select {
+            horizontal-stretch: 1;
+            label: "Тип новых роликов";
+            options: ["Определить автоматически", "Передача", "Заставка", "Реклама", "Анонс", "Заполнение", "Изображение", "Поток"];
+            current-index <=> Lib.watch-kind;
+            container-color: Theme.color.surface-container-high;
+        }
+        CategorySelect {
+            horizontal-stretch: 1;
+            label: "Категория";
+            text <=> Lib.watch-category;
+            container-color: Theme.color.surface-container-high;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Select {
+            horizontal-stretch: 1;
+            label: "Папка медиатеки";
+            options: Lib.folder-options;
+            current-index <=> Lib.watch-folder;
+            container-color: Theme.color.surface-container-high;
+        }
+        Select {
+            horizontal-stretch: 1;
+            label: "Добавлять в плейлист";
+            options: Lib.watch-playlists;
+            current-index <=> Lib.watch-playlist;
+            container-color: Theme.color.surface-container-high;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        TextField {
+            width: 200px;
+            label: "Ждать окончания записи, сек";
+            input-type: number;
+            supporting: "Файл берётся, когда его размер не меняется";
+            text <=> Lib.watch-settle;
+            container-color: Theme.color.surface-container-high;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Switch {
+                text: "Включая вложенные папки";
+                checked <=> Lib.watch-recursive;
+            }
+            Switch {
+                text: "Отслеживать";
+                checked <=> Lib.watch-enabled;
+            }
+        }
+    }
+
+    DialogActions {
+        if Lib.watch-index >= 0: Button {
+            text: "Удалить";
+            variant: ButtonVariant.text;
+            clicked => {
+                Lib.watch-delete();
+            }
+        }
+        if Lib.watch-index >= 0: Button {
+            text: "Новая папка";
+            variant: ButtonVariant.text;
+            clicked => {
+                Lib.watch-new();
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: "Закрыть";
+            variant: ButtonVariant.text;
+            clicked => {
+                Lib.watch-open = false;
+            }
+        }
+        Button {
+            text: Lib.watch-index < 0 ? "Добавить" : "Сохранить";
+            enabled: Lib.watch-path != "";
+            clicked => {
+                Lib.watch-save();
+            }
+        }
+    }
+}
