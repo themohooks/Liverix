@@ -323,7 +323,10 @@ fn inspect_queue(c: &mut Ctx, uid: &str) {
         plan.push(mono("Начало с позиции", hms(it.seek_ms)));
     }
     if it.fade_in_ms > 0 || it.fade_out_ms > 0 {
-        plan.push(field("Затемнение", format!("вход {:.1} с · выход {:.1} с", it.fade_in_ms as f64 / 1000.0, it.fade_out_ms as f64 / 1000.0)));
+        plan.push(field(
+            "Затемнение",
+            format!("вход {:.1} с · выход {:.1} с", it.fade_in_ms as f64 / 1000.0, it.fade_out_ms as f64 / 1000.0),
+        ));
     }
     if it.optional {
         plan.push(field("Необязательный", "может выпасть при нехватке времени"));
@@ -380,7 +383,13 @@ fn inspect_queue(c: &mut Ctx, uid: &str) {
         if p.audio_streams.len() > 1 {
             for a in &p.audio_streams {
                 let lang = if a.lang.is_empty() { "?".to_string() } else { a.lang.clone() };
-                let mark = if m.audio_track == Some(a.index) { " · в эфире" } else if a.default { " · по умолчанию" } else { "" };
+                let mark = if m.audio_track == Some(a.index) {
+                    " · в эфире"
+                } else if a.default {
+                    " · по умолчанию"
+                } else {
+                    ""
+                };
                 stream.push(mono(&format!("Звук {}", a.index + 1), format!("{lang} · {} · {} кан.{mark}", a.codec, a.channels)));
             }
         } else if p.has_audio {
@@ -389,7 +398,8 @@ fn inspect_queue(c: &mut Ctx, uid: &str) {
             stream.push(field("Звук", "нет"));
         }
         if !p.subtitle_streams.is_empty() || !m.subtitles.is_empty() {
-            let langs: Vec<_> = p.subtitle_streams.iter().map(|s| if s.lang.is_empty() { "?".to_string() } else { s.lang.clone() }).collect();
+            let langs: Vec<_> =
+                p.subtitle_streams.iter().map(|s| if s.lang.is_empty() { "?".to_string() } else { s.lang.clone() }).collect();
             let mut v = langs.join(", ");
             if !m.subtitles.is_empty() {
                 if !v.is_empty() {

@@ -146,8 +146,9 @@ fn run() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let builder = {
         use wry::WebViewBuilderExtDarwin;
-        // Stable app-specific sign-in store; capture views remain ephemeral.
-        builder.with_data_store_identifier(*b"Liverix-login")
+        // Stable app-specific sign-in store (wry wants exactly 16 bytes, used
+        // as the store's UUID); capture views remain ephemeral.
+        builder.with_data_store_identifier(*b"Liverix.login.v1")
     };
     #[cfg(not(target_os = "linux"))]
     let view = builder.build_as_child(&window).map_err(|e| format!("System WebView: {e}"))?;

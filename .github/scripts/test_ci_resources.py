@@ -5,7 +5,7 @@ from ci_resources import GIB, settings
 
 class ResourceTests(unittest.TestCase):
     def test_standard_runner_sizes(self):
-        for cpus, gib, expected in [(4, 16, "2"), (4, 14, "2"), (3, 7, "1"), (2, 8, "1")]:
+        for cpus, gib, expected in [(4, 16, "1"), (4, 14, "1"), (3, 7, "1"), (2, 8, "1"), (8, 32, "2")]:
             with self.subTest(cpus=cpus, gib=gib):
                 self.assertEqual(settings(cpus, gib * GIB)["CARGO_BUILD_JOBS"], expected)
 

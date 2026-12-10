@@ -30,8 +30,10 @@ def memory_bytes():
 
 
 def settings(cpus, memory, desktop=True, x86=False, fast_release=False):
-    # Slint's generated Rust can consume several GiB in one compiler process.
-    per_job = 6 * GIB if desktop else 2 * GIB
+    # Slint's generated Rust can consume several GiB in one compiler process,
+    # and `cargo test` builds lvx-gui twice (lib and lib test) side by side:
+    # two such processes no longer fit a 16 GiB runner.
+    per_job = 10 * GIB if desktop else 2 * GIB
     jobs = 1 if x86 else max(1, min(cpus, memory // per_job, 2 if desktop else 4))
     result = {
         "CARGO_BUILD_JOBS": str(jobs),

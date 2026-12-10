@@ -328,7 +328,11 @@ pub fn close_action() -> CloseAction {
     CTX.with(|c| {
         let Ok(g) = c.try_borrow() else { return CloseAction::Ask };
         let Some(c) = g.as_ref() else { return CloseAction::Quit };
-        startup::close_action(c.has_tray && c.prefs.close_to_tray, (c.embedded_engine && c.broadcasting()) || crate::shell::local_in_background(), c.prefs.confirm_exit)
+        startup::close_action(
+            c.has_tray && c.prefs.close_to_tray,
+            (c.embedded_engine && c.broadcasting()) || crate::shell::local_in_background(),
+            c.prefs.confirm_exit,
+        )
     })
 }
 
@@ -794,9 +798,10 @@ mod tests {
 
     #[test]
     fn channel_switch_discards_old_frames_and_graphic_rows_update_live() {
-        // the whole window is built here: a debug build needs more than
-        // the 2 MB stack of a test thread
-        std::thread::Builder::new().stack_size(16 << 20).spawn(channel_switch).unwrap().join().unwrap();
+        // the whole window is built here: a debug build needs far more than
+        // the 2 MB stack of a test thread, and 16 MB overflowed on Linux once
+        // the window grew; the stack is only reserved, not committed
+        std::thread::Builder::new().stack_size(64 << 20).spawn(channel_switch).unwrap().join().unwrap();
     }
 
     fn channel_switch() {
