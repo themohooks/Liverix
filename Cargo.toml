@@ -20,6 +20,14 @@ lvx-media = { path = "crates/lvx-media" }
 lvx-webview = { path = "crates/lvx-webview" }
 lvx-winres = { path = "crates/lvx-winres" }
 
+# Faster dev builds: line numbers in our own backtraces, no debug info for
+# dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

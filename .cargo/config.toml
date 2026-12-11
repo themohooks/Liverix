@@ -4,3 +4,8 @@
 [alias]
 xtask = "run -q -p xtask --"
 dist = "run -q -p xtask -- dist"
+
+# rust-lld (ships with rustup) links much faster than MSVC link.exe; most of
+# a rebuild after a small change is linking.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
