@@ -36,12 +36,55 @@ pub struct EditorState {
     segments: Vec<SponsorSegment>,
     /// Those marked for cutting (UUIDs).
     cut: HashSet<String>,
+    /// Plain frames of the source over its whole length, by time: shown at
+    /// once while scrubbing, until the exact frame comes from the server.
+    scrub: Vec<(i64, Image)>,
+    /// The item they are of, times still to fetch (next last) and fetches
+    /// running.
+    scrub_media: Option<String>,
+    scrub_queue: Vec<i64>,
+    scrub_running: usize,
+}
+
+/// Width of the scrubbing frames and how many fetch at a time.
+const SCRUB_WIDTH: u32 = 480;
+const SCRUB_PARALLEL: usize = 2;
+
+/// Times of the scrubbing frames, coarse to fine: each pass fills the
+/// middles of the gaps the previous ones left, down to about half a second
+/// apart and at most 248 frames.
+fn scrub_times(duration: i64) -> Vec<i64> {
+    let mut out = Vec::new();
+    if duration <= 0 {
+        return out;
+    }
+    let mut n = 8;
+    while n <= 128 {
+        if n > 8 && duration / n < 500 {
+            break;
+        }
+        out.extend((0..n).map(|k| duration * (2 * k + 1) / (2 * n)));
+        n *= 2;
+    }
+    out
+}
+
+/// The entry nearest to `at` in a list sorted by time.
+fn nearest<T>(frames: &[(i64, T)], at: i64) -> Option<&T> {
+    let i = frames.partition_point(|(t, _)| *t < at);
+    let after = frames.get(i);
+    let before = i.checked_sub(1).and_then(|i| frames.get(i));
+    match (before, after) {
+        (Some(b), Some(a)) => Some(if at - b.0 <= a.0 - at { &b.1 } else { &a.1 }),
+        (Some(x), None) | (None, Some(x)) => Some(&x.1),
+        (None, None) => None,
+    }
 }
 
 pub fn connect(ui: &AppWindow) {
     let g = ui.global::<Ved>();
     g.on_select(|i| with(move |c| select(c, usize::try_from(i).ok())));
-    g.on_seek(|_| with(frame));
+    g.on_seek(|_| with(seek));
     g.on_add_region(|x, y, w, h| with(move |c| add(c, x, y, w, h)));
     g.on_region_move(|i, x, y, w, h| {
         with(move |c| {
@@ -105,6 +148,7 @@ fn open_with(c: &mut Ctx, id: &str, cutting: bool) {
     if let Some(ui) = c.window() {
         ui.global::<Ved>().set_open(true);
     }
+    scrub_start(c);
 }
 
 /// Start from the item as it is (also "Сбросить").
@@ -165,6 +209,65 @@ fn fill(c: &mut Ctx, m: &MediaItem) {
     g.set_frame_error(SharedString::new());
     frame(c);
     timeline_media(c, m.probe.has_audio);
+    if c.ed.scrub_media.as_deref() != Some(m.id.as_str()) {
+        c.ed.scrub_media = Some(m.id.clone());
+        c.ed.scrub.clear();
+        c.ed.scrub_queue = scrub_times(dur);
+        c.ed.scrub_queue.reverse();
+    }
+}
+
+/// Start fetching the scrubbing frames still missing (the editor is open).
+fn scrub_start(c: &mut Ctx) {
+    while c.ed.scrub_running < SCRUB_PARALLEL && !c.ed.scrub_queue.is_empty() {
+        c.ed.scrub_running += 1;
+        scrub_fetch(c);
+    }
+}
+
+/// Fetch the next scrubbing frame; each one done starts the next. A closed
+/// editor stops fetching; opening it again carries on.
+fn scrub_fetch(c: &mut Ctx) {
+    let open = c.window().is_some_and(|ui| ui.global::<Ved>().get_open());
+    let next = if open { c.ed.scrub_queue.pop() } else { None };
+    let (Some(media), Some(at)) = (c.ed.scrub_media.clone(), next) else {
+        c.ed.scrub_running = c.ed.scrub_running.saturating_sub(1);
+        return;
+    };
+    let ch = c.model.ch();
+    let api = c.worker.api().patient(40);
+    c.worker.spawn(move |_| {
+        let img = api
+            .post_bytes(&format!("/channels/{ch}/media/{media}/edit/frame.jpg?at={at}&w={SCRUB_WIDTH}"), &EditSpec::default())
+            .ok()
+            .and_then(|b| decode_jpeg(&b));
+        Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
+            // another item opened meanwhile: this fetch goes on with its frames
+            if c.ed.scrub_media.as_deref() == Some(media.as_str())
+                && let Some(f) = img.filter(|f| f.rgba.len() == (f.width * f.height * 4) as usize)
+            {
+                let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.rgba, f.width, f.height));
+                let i = c.ed.scrub.partition_point(|(t, _)| *t < at);
+                c.ed.scrub.insert(i, (at, image));
+            }
+            scrub_fetch(c);
+        })))
+    });
+}
+
+/// The cursor moved: the nearest scrubbing frame at once, the exact frame
+/// with the areas drawn as soon as the server has it.
+fn seek(c: &mut Ctx) {
+    if let Some(ui) = c.window() {
+        let g = ui.global::<Ved>();
+        let at = g.get_position_ms().round() as i64;
+        if let Some(img) = nearest(&c.ed.scrub, at) {
+            g.set_frame(img.clone());
+            g.set_has_frame(true);
+            g.set_frame_error(SharedString::new());
+        }
+    }
+    frame(c);
 }
 
 /// Fetch source thumbnails independently of edited preview frames.
@@ -393,7 +496,11 @@ fn frame(c: &mut Ctx) {
             let Some(ui) = c.window() else { return };
             let g = ui.global::<Ved>();
             g.set_loading_frame(false);
+            // the cursor moved on and a scrubbing frame already shows its
+            // place: an exact frame of where it was would jump back
+            let passed = again && g.get_position_ms().round() as i64 != at && nearest(&c.ed.scrub, at).is_some();
             match img.filter(|f| f.rgba.len() == (f.width * f.height * 4) as usize) {
+                Some(_) if passed => {}
                 Some(f) => {
                     g.set_frame(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.rgba, f.width, f.height)));
                     g.set_has_frame(true);
@@ -465,6 +572,24 @@ fn start(c: &mut Ctx, media: String, body: serde_json::Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrubbing_frames_go_coarse_to_fine_and_the_nearest_is_found() {
+        let times = scrub_times(80_000);
+        assert_eq!(&times[..2], &[5_000, 15_000]);
+        assert_eq!(times.len(), 8 + 16 + 32 + 64 + 128);
+        assert!(times.iter().all(|t| (0..80_000).contains(t)));
+        // short clips stop at about half a second apart
+        assert_eq!(scrub_times(10_000).len(), 8 + 16);
+        assert!(scrub_times(0).is_empty());
+        let frames = [(1_000, 'a'), (2_000, 'b'), (4_000, 'c')];
+        assert_eq!(nearest(&frames, 0), Some(&'a'));
+        assert_eq!(nearest(&frames, 1_400), Some(&'a'));
+        assert_eq!(nearest(&frames, 1_600), Some(&'b'));
+        assert_eq!(nearest(&frames, 3_500), Some(&'c'));
+        assert_eq!(nearest(&frames, 9_000), Some(&'c'));
+        assert_eq!(nearest::<char>(&[], 5), None);
+    }
 
     #[test]
     fn colours_round_trip() {

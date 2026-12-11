@@ -1,6 +1,7 @@
 // Quick on-air actions in tabs: put a clip on air / in the queue, ad
 // break, live graphics, ticker text.
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
@@ -270,17 +271,21 @@ export component QuickActions inherits Rectangle {
             ];
             selected <=> Air.quick-tab;
         }
-        if Air.quick-tab == 0: ClipTab {
+        if Air.quick-tab == 0: TabFade {
             vertical-stretch: 1;
+            ClipTab { }
         }
-        if Air.quick-tab == 1: AdTab {
+        if Air.quick-tab == 1: TabFade {
             vertical-stretch: 1;
+            AdTab { }
         }
-        if Air.quick-tab == 2: GraphicsTab {
+        if Air.quick-tab == 2: TabFade {
             vertical-stretch: 1;
+            GraphicsTab { }
         }
-        if Air.quick-tab == 3: TickerTab {
+        if Air.quick-tab == 3: TabFade {
             vertical-stretch: 1;
+            TickerTab { }
         }
     }
 }

@@ -6,6 +6,7 @@ import { Icons } from "../theme/icons.slint";
 import { Icon } from "icon.slint";
 import { Label } from "label.slint";
 import { StateLayer } from "state-layer.slint";
+import { Ripple } from "ripple.slint";
 
 export component Checkbox inherits Rectangle {
     in-out property <bool> checked;
@@ -42,6 +43,13 @@ export component Checkbox inherits Rectangle {
                 pressed: touch.pressed;
                 focused: focus.has-focus;
                 enabled: root.enabled;
+            }
+            ripple-a := Ripple {
+                width: 40px;
+                height: 40px;
+                radius: 20px;
+                tint: root.on ? root.accent : Theme.color.on-surface;
+                held: touch.pressed;
             }
             Rectangle {
                 width: 18px;
@@ -80,6 +88,11 @@ export component Checkbox inherits Rectangle {
 
     touch := TouchArea {
         enabled: root.enabled;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                ripple-a.trigger-center();
+            }
+        }
         clicked => {
             focus.focus();
             root.flip();
@@ -124,6 +137,13 @@ export component Radio inherits Rectangle {
                 focused: focus.has-focus;
                 enabled: root.enabled;
             }
+            ripple-b := Ripple {
+                width: 40px;
+                height: 40px;
+                radius: 20px;
+                tint: root.checked ? Theme.color.primary : Theme.color.on-surface;
+                held: touch.pressed;
+            }
             Rectangle {
                 width: 20px;
                 height: 20px;
@@ -156,6 +176,11 @@ export component Radio inherits Rectangle {
 
     touch := TouchArea {
         enabled: root.enabled;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                ripple-b.trigger-center();
+            }
+        }
         clicked => {
             focus.focus();
             root.clicked();

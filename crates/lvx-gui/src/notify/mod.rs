@@ -139,6 +139,7 @@ fn create() -> Result<Popup, String> {
     let model = Rc::new(VecModel::<NoticeRow>::default());
     let g = win.global::<Popups>();
     g.set_items(model.clone().into());
+    g.set_clipped(place::CLIPPED);
     g.on_close(close);
     g.on_open(|id| {
         close(id);
@@ -235,11 +236,14 @@ fn layout(p: &mut Popup) {
     let size = slint::LogicalSize::new(380.0, n as f32 * card + (n as f32 - 1.0) * gap + 2.0 * margin);
     p.win.window().set_size(size);
     place::corner(&p.win, size);
+    let shape = place::Shape { count: n, width: size.width, card, gap, margin, radius: g.get_radius() };
+    place::clip(&p.win, shape);
     if !p.visible {
         p.visible = true;
         place::show(&p.win, !p.shown_once);
         p.shown_once = true;
         // first show: the platform window exists only now
         place::corner(&p.win, size);
+        place::clip(&p.win, shape);
     }
 }

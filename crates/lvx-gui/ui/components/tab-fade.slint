@@ -1,0 +1,29 @@
+// Content of a tab: fades in and rises a little when the tab opens. Use as
+// the element under `if tab == n:`; layout constraints come from the
+// children (put stretch properties on TabFade itself). Driven by the frame
+// clock, since an `animate` skips a value set while the element is created.
+
+import { Theme } from "../theme/tokens.slint";
+
+export component TabFade inherits Rectangle {
+    property <duration> started;
+    property <bool> entering: Theme.animations;
+    init => {
+        self.started = animation-tick();
+    }
+    Timer {
+        interval: 260ms;
+        running: root.entering;
+        triggered => {
+            root.entering = false;
+        }
+    }
+    property <float> t: root.entering ? clamp((animation-tick() - root.started) / 240ms, 0, 1) : 1;
+    property <float> e: 1 - (1 - root.t) * (1 - root.t) * (1 - root.t);
+    opacity: root.e;
+
+    VerticalLayout {
+        y: (1 - root.e) * 8px;
+        @children
+    }
+}

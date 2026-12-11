@@ -64,6 +64,10 @@ pub struct GraphicsState {
     render_scheduled: u64,
     render_ticket: u64,
     preview_layer: Option<String>,
+    /// The draft the edit planes were drawn from, the selected element at
+    /// full opacity: the canvas applies its opacity itself, so a change of
+    /// opacity alone needs no new render.
+    layered: Option<GraphicsConfig>,
     pending_web: bool,
     force_render: bool,
     /// A server render is running; `render_again`: the draft changed meanwhile.
@@ -1227,6 +1231,7 @@ fn live(c: &mut Ctx, action: &str) {
 
 fn invalidate_layers(c: &mut Ctx) {
     c.gfx.preview_layer = None;
+    c.gfx.layered = None;
     if let Some(ui) = c.window() {
         ui.global::<Gfx>().set_edit_layered(false);
     }
@@ -1323,6 +1328,24 @@ pub fn render(c: &mut Ctx) {
     if c.gfx.drag.is_some() && has_edit_layer(c) && !c.gfx.pending_web && !c.gfx.force_render {
         return;
     }
+    let (fw, fh) = frame(c);
+    let requested_geometry = selected_geometry(c);
+    // Off-frame pixels are absent from the atlas. Request full renders while
+    // moving such an element so returning it to the frame restores its content.
+    let selected = requested_geometry.clone().filter(|(_, rect)| crate::logic::graphics_preview::can_transform_locally(*rect, fw, fh));
+    // The selected element is drawn opaque on its own plane and the canvas
+    // fades it: dragging the opacity slider never waits for the server.
+    let mut opacity = 1.0;
+    let mut cfg = cfg;
+    if let Some((id, _)) = &selected
+        && let Some(e) = cfg.elements.iter_mut().find(|e| &e.id == id)
+    {
+        opacity = e.opacity.clamp(0.0, 1.0);
+        e.opacity = 1.0;
+    }
+    if has_edit_layer(c) && !c.gfx.force_render && !c.gfx.pending_web && c.gfx.layered.as_ref() == Some(&cfg) {
+        return;
+    }
     if c.gfx.rendering {
         c.gfx.render_again = true;
         return;
@@ -1337,12 +1360,8 @@ pub fn render(c: &mut Ctx) {
     let refresh = std::mem::take(&mut c.gfx.force_render);
     let width = if c.gfx.drag.is_some() { 640 } else { 1280 };
     let scope = c.gfx.scope.clone();
-    let (fw, fh) = frame(c);
-    let requested_geometry = selected_geometry(c);
-    // Off-frame pixels are absent from the atlas. Request full renders while
-    // moving such an element so returning it to the frame restores its content.
-    let selected = requested_geometry.clone().filter(|(_, rect)| crate::logic::graphics_preview::can_transform_locally(*rect, fw, fh));
     let atlas_height = if selected.is_some() { (fh * (width as f32).min(fw) / fw).round().max(1.0) as u32 * 3 } else { 0 };
+    let layered = selected.is_some().then(|| cfg.clone());
     c.worker.spawn(move |api| {
         let r = api.post_bytes_header(
             &format!("/channels/{ch}/graphics/render"),
@@ -1351,7 +1370,7 @@ pub fn render(c: &mut Ctx) {
             "x-lvx-preview-pending",
         );
         let pending = r.as_ref().ok().is_some_and(|(_, header)| header.as_deref() == Some("1"));
-        let frame = r.as_ref().ok().and_then(|(b, _)| edit_preview(b, atlas_height));
+        let frame = r.as_ref().ok().and_then(|(b, _)| edit_preview(b, atlas_height, opacity));
         let err = r.err();
         Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
             if c.gfx.render_ticket != ticket {
@@ -1396,6 +1415,7 @@ pub fn render(c: &mut Ctx) {
                                 })
                             }));
                             c.gfx.preview_layer = Some(id.clone());
+                            c.gfx.layered = layered;
                             update_preview_target(c);
                             g.set_edit_layered(true);
                         }

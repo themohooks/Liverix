@@ -22,6 +22,32 @@ struct Draft {
     layer: Option<usize>,
     /// Ticket of the newest preview request (older answers are dropped).
     ticket: u64,
+    /// The card (selected layer opaque) and layer the shown planes are of.
+    planes: Option<(TelegramCard, usize)>,
+}
+
+/// The card with layer `layer` opaque: equal before and after an edit that
+/// only changed that layer's opacity.
+fn opaque(card: &TelegramCard, layer: usize) -> TelegramCard {
+    let mut c = card.clone();
+    if let Some(l) = c.layers.get_mut(layer) {
+        l.opacity = 1.0;
+    }
+    c
+}
+
+/// Three cards whose pictures stacked give `card`: the background and the
+/// layers under `layer`, the layer itself opaque on a clear card, and the
+/// layers over it on a clear card.
+fn plane_cards(card: &TelegramCard, layer: usize) -> Option<[TelegramCard; 3]> {
+    let mut own = card.layers.get(layer)?.clone();
+    own.opacity = 1.0;
+    let clear = "#00000000".to_string();
+    Some([
+        TelegramCard { layers: card.layers[..layer].to_vec(), ..card.clone() },
+        TelegramCard { layers: vec![own], background: clear.clone(), ..card.clone() },
+        TelegramCard { layers: card.layers[layer + 1..].to_vec(), background: clear, ..card.clone() },
+    ])
 }
 
 thread_local! {
@@ -271,6 +297,10 @@ pub fn connect(ui: &AppWindow) {
                 d.layer = (i as usize).lt(&n).then(|| n - 1 - i as usize);
             });
             show(c);
+            // the whole picture was not drawn since the opacity changed
+            if draft(|d| d.planes.as_ref().is_some_and(|(_, l)| Some(*l) != d.layer)) {
+                preview(c);
+            }
         })
     });
     g.on_layer_move(|dir| {
@@ -560,8 +590,68 @@ fn read_fields(c: &mut Ctx) {
         } else if let Some(card) = &card_after {
             g.set_layers(layer_rows(card));
         }
-        preview(c);
+        let layer = draft(|d| d.layer);
+        match (&card_before, &card_after, layer) {
+            // only the selected layer's opacity: the canvas fades its plane
+            (Some(before), Some(after), Some(i)) if opaque(before, i) == opaque(after, i) => planes(c),
+            _ => preview(c),
+        }
     }
+}
+
+/// Split the picture around the selected layer (once per card); after that
+/// its opacity is drawn by the canvas alone.
+fn planes(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Tg>();
+    let Some((card, layer)) = draft(|d| Some((d.rule.and_then(|r| d.cfg.rules.get(r)).and_then(|r| r.card.clone())?, d.layer?))) else {
+        return preview(c);
+    };
+    let key = (opaque(&card, layer), layer);
+    if draft(|d| d.planes.as_ref() == Some(&key)) {
+        return;
+    }
+    let Some(cards) = plane_cards(&card, layer) else { return preview(c) };
+    let ch = c.model.ch();
+    if ch.is_empty() {
+        return;
+    }
+    let row = (card.layers.len() - 1 - layer) as i32;
+    let ticket = draft(|d| {
+        d.ticket += 1;
+        d.ticket
+    });
+    g.set_previewing(true);
+    c.worker.spawn(move |api| {
+        let images: Vec<Option<image::RgbaImage>> = cards
+            .iter()
+            .map(|card| {
+                let r = api.post_bytes(&format!("/channels/{ch}/telegram/card.png"), &json!({ "card": card }));
+                r.ok().and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.to_rgba8())
+            })
+            .collect();
+        Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
+            if draft(|d| d.ticket) != ticket {
+                return;
+            }
+            let Some(ui) = c.window() else { return };
+            let g = ui.global::<Tg>();
+            g.set_previewing(false);
+            if images.iter().any(Option::is_none) {
+                preview(c);
+                return;
+            }
+            let images: Vec<Image> = images
+                .into_iter()
+                .flatten()
+                .map(|i| Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(i.as_raw(), i.width(), i.height())))
+                .collect();
+            g.set_planes(vec_model(images));
+            g.set_planes_layer(row);
+            g.set_has_planes(true);
+            draft(|d| d.planes = Some(key));
+        })))
+    });
 }
 
 fn check_bot(c: &mut Ctx) {
@@ -651,6 +741,9 @@ fn preview(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Tg>();
     let ch = c.model.ch();
+    // anything but an opacity change: the split picture is out of date
+    draft(|d| d.planes = None);
+    g.set_has_planes(false);
     let Some((card, ticket)) = draft(|d| {
         let card = d.rule.and_then(|r| d.cfg.rules.get(r)).and_then(|r| r.card.clone())?;
         d.ticket += 1;
@@ -714,4 +807,31 @@ fn save(c: &mut Ctx) {
     g.set_error(SharedString::new());
     c.channel_config = serde_json::to_value(&cfg).ok();
     c.save_doc("/config", cfg, "Настройки Telegram");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn planes_split_the_card_around_the_selected_layer() {
+        let mut card = TelegramCard::default();
+        card.layers.truncate(0);
+        for x in [1.0, 2.0, 3.0] {
+            card.layers.push(CardLayer { x, opacity: 0.5, ..Default::default() });
+        }
+        let [below, own, above] = plane_cards(&card, 1).unwrap();
+        assert_eq!(below.layers.len(), 1);
+        assert_eq!(below.background, card.background);
+        assert_eq!((own.layers[0].x, own.layers[0].opacity), (2.0, 1.0));
+        assert_eq!(own.background, "#00000000");
+        assert_eq!((above.layers.len(), above.layers[0].x), (1, 3.0));
+        assert!(plane_cards(&card, 3).is_none());
+        // an opacity change alone keeps the opaque card the same
+        let mut faded = card.clone();
+        faded.layers[1].opacity = 0.1;
+        assert_eq!(opaque(&card, 1), opaque(&faded, 1));
+        faded.layers[1].x = 9.0;
+        assert_ne!(opaque(&card, 1), opaque(&faded, 1));
+    }
 }

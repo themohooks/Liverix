@@ -2,6 +2,7 @@
 // of the channel and families downloaded from Google Fonts; a font file can
 // be added from this computer, a Google Fonts family downloaded by name.
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
 import { Dialog, DialogActions } from "../../components/dialog.slint";
@@ -205,8 +206,8 @@ export component FontDialog inherits Dialog {
             }
         }
     }
-    if Gfx.font-tab == 0: InstalledTab { }
-    if Gfx.font-tab == 1: GoogleTab { }
+    if Gfx.font-tab == 0: TabFade { InstalledTab { } }
+    if Gfx.font-tab == 1: TabFade { GoogleTab { } }
 
     DialogActions {
         if Gfx.font-tab == 0: Button {

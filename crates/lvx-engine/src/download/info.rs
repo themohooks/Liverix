@@ -219,6 +219,17 @@ pub fn fallback_args(quality: &str) -> Vec<String> {
     a
 }
 
+/// YouTube wants proof the request is not automated ("Sign in to confirm
+/// you're not a bot"): other clients or a signed-in session get through.
+pub fn is_bot_check(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("not a bot")
+}
+
+/// The YouTube clients tried after a bot check.
+pub fn bot_check_args() -> Vec<String> {
+    vec!["--extractor-args".into(), "youtube:player_client=tv_simply,tv,web_safari,mweb".into()]
+}
+
 /// Whether yt-dlp failed because no format matched.
 pub fn is_format_error(message: &str) -> bool {
     message.contains("Requested format is not available")
@@ -292,6 +303,8 @@ mod tests {
     fn quality_arguments() {
         assert_eq!(format_args("audio")[..2], ["-f", "ba/b/bv*"]);
         assert!(is_format_error("ERROR: Requested format is not available. Use --list-formats"));
+        assert!(is_bot_check("[youtube] x: Sign in to confirm you\u{2019}re not a bot. This helps protect our community."));
+        assert!(!is_bot_check("[youtube] x: Sign in to confirm your age"));
         let a = format_args("h720");
         assert!(a.contains(&"res:720,fps,vcodec:h264,acodec:aac".to_string()));
         assert!(is_quality("h1080") && is_quality("best") && is_quality("audio"));

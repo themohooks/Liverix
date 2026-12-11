@@ -2,6 +2,7 @@
 // settings on the right; the result is rendered by the server in the
 // background (progress in the app bar).
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
 import { Dialog, DialogActions } from "../../components/dialog.slint";
@@ -61,9 +62,9 @@ export component EditorDialog inherits Dialog {
                 panel := VerticalLayout {
                     width: parent.width - 8px;
                     alignment: start;
-                    if root.tab == 0: RegionPanel { }
-                    if root.tab == 1: PicturePanel { }
-                    if root.tab == 2 && Ved.has-audio: AudioPanel { }
+                    if root.tab == 0: TabFade { RegionPanel { } }
+                    if root.tab == 1: TabFade { PicturePanel { } }
+                    if root.tab == 2 && Ved.has-audio: TabFade { AudioPanel { } }
                 }
             }
         }

@@ -54,18 +54,17 @@ pub async fn probe(ytdlp: &Path, login: &[OsString], url: &str) -> Result<LinkIn
     if !info::is_web_link(url) {
         return Err("not a web link (http:// or https://)".into());
     }
-    let mut cmd = tool::command(ytdlp);
-    base_args(&mut cmd);
-    cmd.args(login);
-    cmd.args(["-J", "--flat-playlist", "--", url.trim()]).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let out = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
-        .await
-        .map_err(|_| "the site did not answer in time".to_string())?
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(last_error(&String::from_utf8_lossy(&out.stderr)));
-    }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("yt-dlp: {e}"))?;
+    let stdout = match probe_once(ytdlp, login, url, &[]).await {
+        Ok(o) => o,
+        // YouTube's "confirm you're not a bot" is often limited to its
+        // default web client: try the others once before asking to sign in
+        Err(e) if info::is_bot_check(&e) => {
+            tracing::info!("YouTube bot check; retrying with other clients");
+            probe_once(ytdlp, login, url, &info::bot_check_args()).await.map_err(|_| e)?
+        }
+        Err(e) => return Err(e),
+    };
+    let v: Value = serde_json::from_slice(&stdout).map_err(|e| format!("yt-dlp: {e}"))?;
     let mut i = info::parse(&v, url)?;
     // a single YouTube video: what SponsorBlock marked in it, to choose the cuts
     if let [e] = i.entries.as_slice()
@@ -77,6 +76,23 @@ pub async fn probe(ytdlp: &Path, login: &[OsString], url: &str) -> Result<LinkIn
         }
     }
     Ok(i)
+}
+
+/// One `yt-dlp -J` run: its JSON, or the error it reported.
+async fn probe_once(ytdlp: &Path, login: &[OsString], url: &str, extra: &[String]) -> Result<Vec<u8>, String> {
+    let mut cmd = tool::command(ytdlp);
+    base_args(&mut cmd);
+    cmd.args(login);
+    cmd.args(extra);
+    cmd.args(["-J", "--flat-playlist", "--", url.trim()]).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| "the site did not answer in time".to_string())?
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(last_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(out.stdout)
 }
 
 /// The YouTube id of an entry (from yt-dlp or from its address).
@@ -260,7 +276,7 @@ async fn fetch(
     progress: impl Fn(f32, &str),
 ) -> Result<Done, String> {
     match fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, false).await {
-        Err(e) if info::is_format_error(&e) => {
+        Err(e) if info::is_format_error(&e) || info::is_bot_check(&e) => {
             remove_partial(dir, stem);
             fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, true).await
         }

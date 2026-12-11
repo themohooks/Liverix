@@ -66,6 +66,9 @@ fn candidates(configured: &str, project_root: &Path) -> Vec<PathBuf> {
 pub fn command(program: &Path) -> tokio::process::Command {
     let mut c = tokio::process::Command::new(program);
     c.kill_on_drop(true).stdin(std::process::Stdio::null());
+    // yt-dlp is Python: without this it writes in the console code page on
+    // Windows and messages like "you’re" arrive broken
+    c.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1");
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;

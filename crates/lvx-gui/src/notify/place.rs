@@ -12,6 +12,61 @@ use crate::shell::NotifyWindow;
 thread_local! {
     /// The next window created is the popup window (see [`select_backend`]).
     static NEXT_IS_POPUP: Cell<bool> = const { Cell::new(false) };
+    /// Card shapes the window is cut to (see [`clip`]).
+    static SHAPE: Cell<Option<Shape>> = const { Cell::new(None) };
+}
+
+/// The cards of the stack, in logical pixels.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    pub count: usize,
+    pub width: f32,
+    pub card: f32,
+    pub gap: f32,
+    pub margin: f32,
+    pub radius: f32,
+}
+
+/// Cut the window to the cards. A transparent window is not see-through
+/// on every GPU / driver (some laptops draw its empty corners black), so
+/// on Windows the empty parts are removed from the window itself.
+pub fn clip(win: &NotifyWindow, shape: Shape) {
+    SHAPE.with(|s| s.set(Some(shape)));
+    #[cfg(windows)]
+    apply_clip(win);
+    #[cfg(not(windows))]
+    let _ = win;
+}
+
+/// Whether the window is cut to the cards (it then paints its own
+/// background in the card colour, so anti-aliased corners stay clean).
+pub const CLIPPED: bool = cfg!(windows);
+
+#[cfg(windows)]
+fn apply_clip(win: &NotifyWindow) {
+    use windows_sys::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn};
+    let (Some(h), Some(s)) = (hwnd(win), SHAPE.with(|s| s.get())) else { return };
+    let scale = win.window().scale_factor();
+    let px = |v: f32| (v * scale).round() as i32;
+    // SAFETY: plain GDI region calls; the window takes ownership of `all`
+    // in SetWindowRgn, every other region is deleted here.
+    unsafe {
+        let all = CreateRectRgn(0, 0, 0, 0);
+        for i in 0..s.count {
+            let top = s.margin + i as f32 * (s.card + s.gap);
+            let r = CreateRoundRectRgn(
+                px(s.margin),
+                px(top),
+                px(s.width - s.margin) + 1,
+                px(top + s.card) + 1,
+                px(2.0 * s.radius),
+                px(2.0 * s.radius),
+            );
+            CombineRgn(all, all, r, RGN_OR);
+            DeleteObject(r);
+        }
+        SetWindowRgn(h, all, 1);
+    }
 }
 
 /// Pick the winit backend with a hook that creates the popup window
@@ -127,6 +182,7 @@ pub fn show(win: &NotifyWindow, first: bool) {
         slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
             if let Some(w) = weak.upgrade() {
                 style(&w);
+                apply_clip(&w);
             }
         });
     }

@@ -11,7 +11,9 @@ pub struct EditPreview {
     pub planes: Vec<crate::net::Frame>,
 }
 
-pub fn edit_preview(bytes: &[u8], atlas_height: u32) -> Option<EditPreview> {
+/// `opacity`: of the selected element, drawn opaque on the middle plane; the
+/// canvas fades that plane itself, the composed fallback is faded here.
+pub fn edit_preview(bytes: &[u8], atlas_height: u32, opacity: f32) -> Option<EditPreview> {
     let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = rgba.dimensions();
     let as_frame = |rgba: image::RgbaImage| crate::net::Frame { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() };
@@ -21,9 +23,18 @@ pub fn edit_preview(bytes: &[u8], atlas_height: u32) -> Option<EditPreview> {
     let height = h / 3;
     let mut full = image::RgbaImage::new(w, height);
     let mut planes = Vec::new();
+    let opacity = opacity.clamp(0.0, 1.0);
     for i in 0..3 {
         let plane = image::imageops::crop_imm(&rgba, 0, height * i, w, height).to_image();
-        image::imageops::overlay(&mut full, &plane, 0, 0);
+        if i == 1 && opacity < 1.0 {
+            let mut faded = plane.clone();
+            for p in faded.pixels_mut() {
+                p.0[3] = (p.0[3] as f32 * opacity).round() as u8;
+            }
+            image::imageops::overlay(&mut full, &faded, 0, 0);
+        } else {
+            image::imageops::overlay(&mut full, &plane, 0, 0);
+        }
         planes.push(as_frame(plane));
     }
     Some(EditPreview { full: as_frame(full), planes })
@@ -58,18 +69,23 @@ mod tests {
             }
         }
         atlas.put_pixel(0, 4, image::Rgba([0, 0, 255, 255]));
-        let preview = edit_preview(&png(atlas), 6).unwrap();
+        let preview = edit_preview(&png(atlas.clone()), 6, 1.0).unwrap();
         assert_eq!(preview.planes.len(), 3);
         assert_eq!((preview.full.width, preview.full.height), (2, 2));
         assert_eq!(&preview.full.rgba[..8], &[0, 0, 255, 255, 0, 255, 0, 255]);
         assert_eq!(&preview.planes[0].rgba[..4], &[255, 0, 0, 255]);
         assert_eq!(&preview.planes[1].rgba[..4], &[0, 255, 0, 255]);
+        // a transparent selected element: its plane stays opaque for the
+        // canvas, the fallback shows the red below through it
+        let faded = edit_preview(&png(atlas), 6, 0.0).unwrap();
+        assert_eq!(&faded.planes[1].rgba[..4], &[0, 255, 0, 255]);
+        assert_eq!(&faded.full.rgba[4..8], &[255, 0, 0, 255]);
     }
     #[test]
     fn old_server_single_frame_is_a_valid_fallback_and_invalid_bytes_are_rejected() {
-        let preview = edit_preview(&png(image::RgbaImage::new(2, 2)), 6).unwrap();
+        let preview = edit_preview(&png(image::RgbaImage::new(2, 2)), 6, 1.0).unwrap();
         assert!(preview.planes.is_empty());
         assert_eq!((preview.full.width, preview.full.height), (2, 2));
-        assert!(edit_preview(b"not an image", 6).is_none());
+        assert!(edit_preview(b"not an image", 6, 1.0).is_none());
     }
 }

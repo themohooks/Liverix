@@ -7,6 +7,7 @@ import { Icon } from "icon.slint";
 import { Label } from "label.slint";
 import { StateLayer } from "state-layer.slint";
 import { FocusRing } from "focus-ring.slint";
+import { Ripple } from "ripple.slint";
 
 export component Switch inherits Rectangle {
     in-out property <bool> checked;
@@ -65,6 +66,11 @@ export component Switch inherits Rectangle {
                 focused: focus.has-focus;
                 enabled: root.enabled;
             }
+            ripple := Ripple {
+                radius: 20px;
+                tint: root.checked ? Theme.color.primary : Theme.color.on-surface;
+                held: touch.pressed;
+            }
             animate x { duration: Theme.motion-medium; easing: ease-out; }
         }
 
@@ -107,6 +113,11 @@ export component Switch inherits Rectangle {
     // Whole row is the hit target.
     touch := TouchArea {
         enabled: root.enabled;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                ripple.trigger-center();
+            }
+        }
         clicked => {
             root.flip();
         }

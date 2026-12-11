@@ -1,6 +1,7 @@
 // Automation screens. `scope` "jingles": idents + transitions;
 // "ads": ads / promos rules, ad breaks, policies.
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
 import { Button, ButtonVariant } from "../../components/button.slint";
@@ -112,8 +113,9 @@ export component RulesScreen inherits Page {
             }
         }
         // narrow window: list or the selected rule, one at a time
-        if Rules.tab == 0 && App.narrow && Rules.selected < 0: RuleList {
+        if Rules.tab == 0 && App.narrow && Rules.selected < 0: TabFade {
             vertical-stretch: 1;
+            RuleList { }
         }
         if Rules.tab == 0 && App.narrow && Rules.selected >= 0: VerticalLayout {
             vertical-stretch: 1;
@@ -136,14 +138,17 @@ export component RulesScreen inherits Page {
                 vertical-stretch: 1;
             }
         }
-        if Rules.tab == 1 && root.scope == "ads": AdBreaksEditor {
+        if Rules.tab == 1 && root.scope == "ads": TabFade {
             vertical-stretch: 1;
+            AdBreaksEditor { }
         }
-        if Rules.tab == 1 && root.scope != "ads": TransitionsEditor {
+        if Rules.tab == 1 && root.scope != "ads": TabFade {
             vertical-stretch: 1;
+            TransitionsEditor { }
         }
-        if Rules.tab == 2 && root.scope == "ads": PoliciesEditor {
+        if Rules.tab == 2 && root.scope == "ads": TabFade {
             vertical-stretch: 1;
+            PoliciesEditor { }
         }
     }
 }

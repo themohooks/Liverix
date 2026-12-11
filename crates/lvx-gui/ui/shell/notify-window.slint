@@ -31,6 +31,10 @@ export global Popups {
     out property <length> card-height: 88px;
     out property <length> gap: 8px;
     out property <length> margin: 10px;
+    out property <length> radius: Theme.radius-m;
+    // Windows: the window is cut to the cards by Rust (a transparent window
+    // shows black corners on some GPUs), so no shadow and an opaque fill.
+    in property <bool> clipped;
     callback open(int);
     callback close(int);
     callback hover(int, bool);
@@ -55,8 +59,8 @@ component NoticeCard inherits Rectangle {
     background: Theme.color.surface-container-high;
     border-width: 1px;
     border-color: notice.urgency == 2 ? Theme.color.error.with-alpha(0.6) : Theme.color.outline-variant.with-alpha(0.6);
-    drop-shadow-blur: 8px;
-    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: Popups.clipped ? 0px : 8px;
+    drop-shadow-offset-y: Popups.clipped ? 0px : 2px;
     drop-shadow-color: Theme.color.shadow.with-alpha(0.28);
     accessible-role: AccessibleRole.button;
     accessible-label: notice.title + ". " + notice.body;
@@ -168,14 +172,14 @@ export component NotifyWindow inherits Window {
     title: "Liverix — уведомления";
     no-frame: true;
     always-on-top: true;
-    background: transparent;
+    background: Popups.clipped ? Theme.color.surface-container-high : transparent;
     default-font-family: Theme.font;
     preferred-width: 380px;
     preferred-height: Popups.card-height + 2 * Popups.margin;
 
     for row[i] in Popups.items: NoticeCard {
         notice: row;
-        x: Popups.margin + (self.appeared || !Theme.animations ? 0px : 32px);
+        x: Popups.margin + (self.appeared || !Theme.animations || Popups.clipped ? 0px : 32px);
         animate x { duration: self.appeared ? Theme.motion-long : 0ms; easing: ease-out; }
         width: root.width - 2 * Popups.margin;
         height: Popups.card-height;

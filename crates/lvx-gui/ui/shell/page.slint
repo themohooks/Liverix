@@ -8,14 +8,25 @@ import { Label } from "../components/label.slint";
 import { EmptyState } from "../components/feedback.slint";
 
 export component Page inherits Rectangle {
-    property <bool> appeared: false;
+    // Driven by the frame clock: an `animate` skips a value set while the
+    // element is created, so switching sections used to have no motion.
+    property <duration> started;
+    property <bool> entering: Theme.animations;
     init => {
-        self.appeared = true;
+        self.started = animation-tick();
     }
-    opacity: appeared ? 1 : 0;
-    y: appeared ? 0 : 16px;
-    animate opacity { duration: Theme.motion-long; easing: ease-out; }
-    animate y { duration: Theme.motion-long; easing: cubic-bezier(0.05, 0.7, 0.1, 1.0); }
+    Timer {
+        interval: 340ms;
+        running: root.entering;
+        triggered => {
+            root.entering = false;
+        }
+    }
+    property <float> t: root.entering ? clamp((animation-tick() - root.started) / 320ms, 0, 1) : 1;
+    // emphasized decelerate
+    property <float> e: 1 - (1 - root.t) * (1 - root.t) * (1 - root.t);
+    opacity: root.e;
+    y: (1 - root.e) * 14px;
     @children
 }
 

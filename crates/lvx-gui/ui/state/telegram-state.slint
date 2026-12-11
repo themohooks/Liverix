@@ -83,6 +83,12 @@ export global Tg {
     in property <image> preview;
     in property <bool> has-preview;
     in property <bool> previewing;
+    // the picture split around the layer of row `planes-layer`: what is
+    // under it, the layer itself drawn opaque, what is over it. The canvas
+    // applies l-opacity to the middle one, so the slider needs no server.
+    in property <[image]> planes;
+    in property <int> planes-layer: -1;
+    in property <bool> has-planes;
 
     callback open();
     callback check-bot();

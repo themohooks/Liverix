@@ -117,7 +117,11 @@ pub fn server(msg: &str) -> String {
         .iter()
         .find_map(|(pat, ru)| capture(pat, msg).map(|caps| fill(ru, &caps)))
         .unwrap_or_else(|| msg.to_string())
-        .replace("yt-dlp", "компонент загрузки")
+        .split(' ')
+        // links keep the name (github.com/yt-dlp/yt-dlp/...)
+        .map(|w| if w.contains('/') { w.to_string() } else { w.replace("yt-dlp", "компонент загрузки") })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Text in place of each `{}` of `pat`, if `s` has its shape.

@@ -1,0 +1,65 @@
+// M3 ripple: a circle of the content colour that grows from the press
+// point to the far corner, stays while the pointer is held and fades out
+// after release. Clipped to the parent's shape (`radius`). Off when
+// animations are disabled.
+
+import { Theme } from "../theme/tokens.slint";
+
+export component Ripple inherits Rectangle {
+    in property <color> tint: Theme.color.on-surface;
+    // the pointer / key is still down
+    in property <bool> held;
+    in property <length> radius;
+    in property <float> strength: Theme.pressed-opacity;
+
+    property <bool> active;
+    property <duration> start;
+    property <length> cx;
+    property <length> cy;
+    // 0 → 1 while the circle grows (animation-tick only while active)
+    property <float> t: root.active ? min(1, (animation-tick() - root.start) / 420ms) : 0;
+    property <float> grow: 1 - (1 - root.t) * (1 - root.t) * (1 - root.t);
+    property <float> far-x: max(root.cx, root.width - root.cx) / 1px;
+    property <float> far-y: max(root.cy, root.height - root.cy) / 1px;
+    property <length> max-r: sqrt(root.far-x * root.far-x + root.far-y * root.far-y) * 1px;
+    property <bool> fading: !root.held && root.t >= 1;
+
+    clip: true;
+    border-radius: root.radius;
+
+    // start a ripple at a point of this element
+    public function trigger(x: length, y: length) {
+        if !Theme.animations {
+            return;
+        }
+        root.cx = max(0px, min(root.width, x));
+        root.cy = max(0px, min(root.height, y));
+        root.start = animation-tick();
+        root.active = true;
+    }
+
+    // start a ripple from the centre (keyboard activation)
+    public function trigger-center() {
+        root.trigger(root.width / 2, root.height / 2);
+    }
+
+    Timer {
+        interval: 320ms;
+        running: root.active && root.fading;
+        triggered => {
+            root.active = false;
+        }
+    }
+
+    if root.active: Rectangle {
+        property <length> r: max(1px, root.grow * root.max-r);
+        x: root.cx - self.r;
+        y: root.cy - self.r;
+        width: 2 * self.r;
+        height: 2 * self.r;
+        border-radius: self.r;
+        background: root.tint.with-alpha(root.strength);
+        opacity: root.fading ? 0 : 1;
+        animate opacity { duration: 280ms; easing: ease-out; }
+    }
+}

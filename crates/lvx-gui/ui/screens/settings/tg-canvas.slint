@@ -125,13 +125,24 @@ export component TgCanvas inherits Rectangle {
             Tg.layer-select(-1);
         }
     }
-    if Tg.has-preview: Image {
+    property <bool> layered: Tg.has-planes && Tg.planes-layer == Tg.layer && Tg.planes.length == 3;
+    if Tg.has-preview && !root.layered: Image {
         width: parent.width;
         height: parent.height;
         source: Tg.preview;
         image-fit: fill;
     }
-    if !Tg.has-preview: Label {
+    if root.layered: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        Image { width: parent.width; height: parent.height; source: Tg.planes[0]; image-fit: fill; }
+        Image {
+            width: parent.width; height: parent.height; source: Tg.planes[1]; image-fit: fill;
+            opacity: clamp(Tg.l-opacity / 100, 0, 1);
+        }
+        Image { width: parent.width; height: parent.height; source: Tg.planes[2]; image-fit: fill; }
+    }
+    if !Tg.has-preview && !root.layered: Label {
         text: Tg.previewing ? "Рисуем…" : "Нет предпросмотра";
         horizontal-alignment: center;
         vertical-alignment: center;

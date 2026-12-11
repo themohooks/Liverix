@@ -1,6 +1,7 @@
 // On-screen graphics editor: canvas | layers | properties; tabs for
 // display rules, variables and design templates.
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
 import { Label } from "../../components/label.slint";
@@ -117,8 +118,9 @@ export component GraphicsScreen inherits Page {
             }
         }
 
-        if Gfx.tab == 0: HorizontalLayout {
+        if Gfx.tab == 0: TabFade {
             vertical-stretch: 1;
+            HorizontalLayout {
             spacing: Theme.sp3;
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -141,15 +143,19 @@ export component GraphicsScreen inherits Page {
             PropertiesPanel {
                 width: App.narrow ? 300px : clamp(root.width * 0.3, 300px, 400px);
             }
+            }
         }
-        if Gfx.tab == 1: GfxRulesTab {
+        if Gfx.tab == 1: TabFade {
             vertical-stretch: 1;
+            GfxRulesTab { }
         }
-        if Gfx.tab == 2: GfxVarsTab {
+        if Gfx.tab == 2: TabFade {
             vertical-stretch: 1;
+            GfxVarsTab { }
         }
-        if Gfx.tab == 3: GfxTemplatesTab {
+        if Gfx.tab == 3: TabFade {
             vertical-stretch: 1;
+            GfxTemplatesTab { }
         }
     }
 }

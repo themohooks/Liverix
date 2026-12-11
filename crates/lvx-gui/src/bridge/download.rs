@@ -102,7 +102,27 @@ fn login_web_ended(c: &mut Ctx, r: Result<(String, bool), String>) {
 pub fn needs_login(error: &str) -> bool {
     let e = error.to_ascii_lowercase();
     e.contains("[youtube]")
-        && ["confirm your age", "age-restricted", "inappropriate for some users", "age restricted"].iter().any(|k| e.contains(k))
+        && ["confirm your age", "age-restricted", "inappropriate for some users", "age restricted", "not a bot"].iter().any(|k| e.contains(k))
+}
+
+/// YouTube's "Sign in to confirm you're not a bot" (other clients were
+/// already tried by the server; only a signed-in session helps now).
+pub fn is_bot_check(error: &str) -> bool {
+    error.to_ascii_lowercase().contains("not a bot")
+}
+
+/// The error as shown in the dialog: yt-dlp's long hint about
+/// `--cookies` is replaced with what to do in Liverix.
+fn error_text(error: &str) -> String {
+    if is_bot_check(error) {
+        return "YouTube просит подтвердить, что запрос делает человек, а не бот. \
+                Войдите в аккаунт YouTube ниже (или загрузите cookies.txt) — после входа ссылка откроется."
+            .into();
+    }
+    if needs_login(error) {
+        return "YouTube показывает это видео только после входа в аккаунт (ограничение по возрасту).".into();
+    }
+    crate::ru::server(error)
 }
 
 /// Open the dialog on the sign-in panel (after a failed download).
@@ -300,7 +320,7 @@ fn probe(c: &mut Ctx) {
                 }
                 Ok(info) => show_info(c, &info, thumb),
                 Err(e) => {
-                    g.set_error(crate::ru::server(&e).into());
+                    g.set_error(error_text(&e).into());
                     g.set_step("error".into());
                 }
             }
@@ -456,7 +476,8 @@ mod tests {
     fn sign_in_errors() {
         assert!(needs_login("[youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users."));
         assert!(!needs_login("[youtube] abc: Video unavailable"));
-        assert!(!needs_login("[youtube] Sign in to confirm you are not a bot. Use --cookies"));
+        assert!(needs_login("[youtube] Sign in to confirm you are not a bot. Use --cookies"));
         assert!(!needs_login("[vimeo] age-restricted"));
+        assert!(error_text("[youtube] x: Sign in to confirm you\u{2019}re not a bot. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ").contains("не бот"));
     }
 }

@@ -1,6 +1,7 @@
 // Scenes screen: list of scenes | the selected scene (general, background,
 // music rules, graphics). A narrow window shows one of them at a time.
 
+import { TabFade } from "../../components/tab-fade.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../../theme/tokens.slint";
 import { Icons } from "../../theme/icons.slint";
@@ -207,11 +208,13 @@ export component ScenesScreen inherits Page {
                 horizontal-stretch: 1;
             }
         }
-        if Scenes.tab == 1: SceneRulesTab {
+        if Scenes.tab == 1: TabFade {
             vertical-stretch: 1;
+            SceneRulesTab { }
         }
-        if Scenes.tab == 2: GapScenesTab {
+        if Scenes.tab == 2: TabFade {
             vertical-stretch: 1;
+            GapScenesTab { }
         }
         if Scenes.tab == 0 && !App.narrow: HorizontalLayout {
             vertical-stretch: 1;
@@ -223,8 +226,9 @@ export component ScenesScreen inherits Page {
                 horizontal-stretch: 1;
             }
         }
-        if Scenes.tab == 0 && App.narrow && Scenes.selected < 0: SceneList {
+        if Scenes.tab == 0 && App.narrow && Scenes.selected < 0: TabFade {
             vertical-stretch: 1;
+            SceneList { }
         }
         if Scenes.tab == 0 && App.narrow && Scenes.selected >= 0: VerticalLayout {
             vertical-stretch: 1;

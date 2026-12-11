@@ -4,6 +4,7 @@
 
 import { Theme } from "../theme/tokens.slint";
 import { StateLayer } from "state-layer.slint";
+import { Ripple } from "ripple.slint";
 import { FocusRing } from "focus-ring.slint";
 import { Tip } from "tooltip.slint";
 
@@ -35,6 +36,12 @@ export component Interactive inherits Rectangle {
         border-radius: root.border-radius;
     }
 
+    ripple := Ripple {
+        tint: root.state-tint;
+        held: root.pressed;
+        radius: root.border-radius;
+    }
+
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? root.cursor : MouseCursor.default;
@@ -52,6 +59,9 @@ export component Interactive inherits Rectangle {
             // the element may go away on click and never report hover end
             if e.kind == PointerEventKind.down {
                 Tip.shown = false;
+                if e.button == PointerEventButton.left {
+                    ripple.trigger(self.mouse-x, self.mouse-y);
+                }
             }
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                 root.right-clicked({ x: self.mouse-x, y: self.mouse-y });
@@ -74,6 +84,9 @@ export component Interactive inherits Rectangle {
         }
         key-pressed(e) => {
             if e.text == " " || e.text == Key.Return {
+                if !root.key-pressed {
+                    ripple.trigger-center();
+                }
                 root.key-pressed = true;
                 return accept;
             }

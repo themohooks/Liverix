@@ -199,6 +199,8 @@ export component GfxCanvas inherits Rectangle {
                 y: (Gfx.edit-y - Gfx.edit-base-y * self.sy) * root.scale * 1px;
                 width: frame.width * self.sx; height: frame.height * self.sy;
                 source: Gfx.edit-planes[1]; image-fit: fill;
+                // drawn opaque by the server: the slider fades it here at once
+                opacity: clamp(Gfx.p-opacity, 0, 1);
             }
             Image { x: 0px; y: 0px; width: frame.width; height: frame.height; source: Gfx.edit-planes[2]; image-fit: fill; }
         }
