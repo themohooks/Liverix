@@ -1,16 +1,53 @@
-import { TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "../theme/tokens.slint";
 import { Icons } from "../theme/icons.slint";
 import { IconButton } from "icon-button.slint";
 import { Label } from "label.slint";
 import { MenuBounds } from "menu.slint";
-import { PickerField } from "picker-field.slint";
+import { PickerField, PopoverSurface } from "picker-field.slint";
+import { Button, ButtonVariant } from "button.slint";
+import { TextField } from "text-field.slint";
 
 export struct ClockTime { hour: int, minute: int }
 export global ClockInput {
     pure callback parse(string) -> ClockTime;
     public pure function two(n: int) -> string {
         return (n < 10 ? "0" : "") + n;
+    }
+}
+
+component ClockNumber inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> maximum;
+    in-out property <string> text;
+    out property <int> value: text.to-float();
+    out property <bool> valid: text.is-float() && text.to-float() == value && value >= 0 && value <= maximum;
+    callback accepted();
+
+    public function focus-input() { input.focus-input(); }
+
+    function step(delta: int) {
+        root.text = ClockInput.two(mod((root.valid ? root.value : 0) + delta + root.maximum + 1, root.maximum + 1));
+    }
+
+    spacing: Theme.sp1;
+    input := TextField {
+        min-width: 76px;
+        label: root.label;
+        text <=> root.text;
+        mono: true;
+        input-type: InputType.number;
+        accepted(_) => { root.accepted(); }
+    }
+    VerticalLayout {
+        width: 28px;
+        alignment: center;
+        for delta in [1, -1]: IconButton {
+            width: 28px;
+            height: 24px;
+            icon: delta > 0 ? Icons.expand-less : Icons.expand-more;
+            tooltip: (delta > 0 ? "Увеличить: " : "Уменьшить: ") + root.label;
+            clicked => { root.step(delta); }
+        }
     }
 }
 
@@ -41,15 +78,73 @@ export component TimeField inherits VerticalLayout {
             placeholder: "—:—";
             clicked => { picker.show(); }
 
-            picker := TimePickerPopup {
+            picker := PopupWindow {
+                close-policy: close-on-click-outside;
                 x: min(0px, MenuBounds.width - field.absolute-position.x - self.width - 8px);
                 y: field.absolute-position.y + field.height + self.height + 8px <= MenuBounds.height
                     ? field.height + 4px : max(8px - field.absolute-position.y, -self.height - 4px);
-                title: root.label == "" ? "Выбрать время" : root.label;
-                use-24-hour-format: true;
-                time: { hour: max(0, root.hour), minute: max(0, root.minute), second: 0 };
-                accepted(value) => {
-                    root.picked(ClockInput.two(value.hour) + ":" + ClockInput.two(value.minute));
+                width: 304px;
+                height: contents.preferred-height;
+
+                PopoverSurface {
+                    FocusScope {
+                        init => { hours.focus-input(); }
+                        key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                picker.close();
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        contents := VerticalLayout {
+                            padding: Theme.sp4;
+                            spacing: Theme.sp3;
+
+                            function apply() {
+                                if hours.valid && minutes.valid {
+                                    let time = ClockInput.two(hours.value) + ":" + ClockInput.two(minutes.value);
+                                    root.picked(time);
+                                    picker.close();
+                                }
+                            }
+
+                            Label {
+                                text: root.label == "" ? "Выбрать время" : root.label;
+                                type-style: Theme.title-small;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.sp2;
+                                hours := ClockNumber {
+                                    label: "Часы";
+                                    maximum: 23;
+                                    text: ClockInput.two(max(0, root.hour));
+                                    accepted => { contents.apply(); }
+                                }
+                                Label { text: ":"; }
+                                minutes := ClockNumber {
+                                    label: "Минуты";
+                                    maximum: 59;
+                                    text: ClockInput.two(max(0, root.minute));
+                                    accepted => { contents.apply(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: Theme.sp2;
+                                Button {
+                                    text: "Отмена";
+                                    variant: ButtonVariant.text;
+                                    clicked => { picker.close(); }
+                                }
+                                Button {
+                                    text: "Применить";
+                                    enabled: hours.valid && minutes.valid;
+                                    clicked => { contents.apply(); }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

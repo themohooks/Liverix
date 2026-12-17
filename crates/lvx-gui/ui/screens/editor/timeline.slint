@@ -22,8 +22,9 @@ export component EditorTimeline inherits VerticalLayout {
     }
     board := Rectangle {
         height: Ved.has-audio ? 192px : 112px;
-        background: #16293a;
-        border-width: 1px; border-color: #33495e;
+        background: Theme.color.surface-container-low;
+        border-width: 1px; border-color: Theme.color.outline-variant;
+        border-radius: Theme.radius-xs;
         clip: true;
         property <length> usable: max(1px, self.width - 60px);
         property <float> span: max(1, Ved.duration-ms);
@@ -37,42 +38,42 @@ export component EditorTimeline inherits VerticalLayout {
                 return reject;
             }
         }
-        Label { x: 6px; y: 32px; width: 40px; height: 70px; text: "V1"; mono: true; color: #8fd0f2; }
-        if Ved.has-audio: Label { x: 6px; y: 110px; width: 40px; height: 70px; text: "A1"; mono: true; color: #ffc0c8; }
+        Label { x: 6px; y: 32px; width: 40px; height: 70px; text: "V1"; mono: true; color: Theme.color.primary; }
+        if Ved.has-audio: Label { x: 6px; y: 110px; width: 40px; height: 70px; text: "A1"; mono: true; color: Theme.color.secondary; }
         lanes := Rectangle {
             x: 48px; width: board.usable; height: board.height; clip: true;
-            Rectangle { y: 30px; height: 76px; background: #0a4e76;
-                Rectangle { x: 0px; y: 0px; height: 24px; background: #1580bc;
-                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.media-title; color: #eaf6fd; type-style: Theme.label-small; }
+            Rectangle { y: 30px; height: 76px; background: Theme.color.primary-container;
+                Rectangle { x: 0px; y: 0px; height: 24px; background: Theme.color.primary;
+                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.media-title; color: Theme.color.on-primary; type-style: Theme.label-small; }
                 }
                 for thumb[i] in Ved.thumbnails: Image {
                     x: i * lanes.width / 8; y: 25px; width: lanes.width / 8; height: 50px;
                     source: thumb; image-fit: cover;
                 }
-                if Ved.thumbnails.length == 0: Label { x: 8px; y: 25px; height: 50px; text: "Загрузка кадров…"; color: #cbd8f0; type-style: Theme.label-small; }
+                if Ved.thumbnails.length == 0: Label { x: 8px; y: 25px; height: 50px; text: "Загрузка кадров…"; color: Theme.color.on-primary-container; type-style: Theme.label-small; }
             }
-            if Ved.has-audio: Rectangle { y: 110px; height: 76px; background: #743b49;
-                Rectangle { x: 0px; y: 0px; height: 24px; background: #914453;
-                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.mute ? "Звук выключен" : "Звук · " + Ved.media-title; color: #ffe6eb; type-style: Theme.label-small; }
+            if Ved.has-audio: Rectangle { y: 110px; height: 76px; background: Theme.color.secondary-container;
+                Rectangle { x: 0px; y: 0px; height: 24px; background: Theme.color.secondary;
+                    Label { x: 8px; width: parent.width - 16px; height: 24px; text: Ved.mute ? "Звук выключен" : "Звук · " + Ved.media-title; color: Theme.color.on-secondary; type-style: Theme.label-small; }
                 }
-                if Ved.has-waveform: Image { y: 26px; height: 48px; width: lanes.width; source: Ved.waveform; image-fit: fill; opacity: Ved.mute ? 0.25 : 1; }
-                if !Ved.has-waveform: Label { x: 8px; y: 26px; height: 48px; text: Ved.audio-status; color: #edbbc4; type-style: Theme.label-small; }
+                if Ved.has-waveform: Image { y: 26px; height: 48px; width: lanes.width; source: Ved.waveform; colorize: Theme.color.on-secondary-container; image-fit: fill; opacity: Ved.mute ? 0.25 : 1; }
+                if !Ved.has-waveform: Label { x: 8px; y: 26px; height: 48px; text: Ved.audio-status; color: Theme.color.on-secondary-container; type-style: Theme.label-small; }
             }
             for i in (board.ticks * 5 + 1): Rectangle {
                 x: lanes.width * i / (board.ticks * 5);
                 y: mod(i, 5) == 0 ? 22px : 26px;
-                width: 1px; height: mod(i, 5) == 0 ? board.height - 28px : 4px; background: #ffffff18;
+                width: 1px; height: mod(i, 5) == 0 ? board.height - 28px : 4px; background: Theme.color.on-surface.with-alpha(0.14);
             }
             for i in (board.ticks + 1): Label {
                 x: clamp(lanes.width * i / board.ticks - 32px, 0px, lanes.width - 68px);
                 y: 0px; width: 68px; height: 22px;
                 text: Ved.clock(board.span * i / board.ticks);
-                mono: true; type-style: Theme.label-small; color: #a9b8c6;
+                mono: true; type-style: Theme.label-small; color: Theme.color.on-surface-variant;
             }
             for track in Ved.has-audio ? [0, 1] : [0]: Rectangle {
                 y: track == 0 ? 30px : 110px; height: 76px;
-                Rectangle { x: 0px; width: lanes.width * (track == 0 ? Ved.start-ms : Ved.audio-start-ms) / board.span; height: 76px; background: #11141dcc; }
-                Rectangle { x: lanes.width * (track == 0 ? Ved.end-ms : Ved.audio-end-ms) / board.span; width: lanes.width - self.x; height: 76px; background: #11141dcc; }
+                Rectangle { x: 0px; width: lanes.width * (track == 0 ? Ved.start-ms : Ved.audio-start-ms) / board.span; height: 76px; background: Theme.color.scrim.with-alpha(0.60); }
+                Rectangle { x: lanes.width * (track == 0 ? Ved.end-ms : Ved.audio-end-ms) / board.span; width: lanes.width - self.x; height: 76px; background: Theme.color.scrim.with-alpha(0.60); }
             }
             TouchArea {
                 mouse-cursor: crosshair;
@@ -134,8 +135,8 @@ export component EditorTimeline inherits VerticalLayout {
             }
             Rectangle {
                 x: clamp(lanes.width * Ved.position-ms / board.span, 0px, lanes.width - 2px);
-                y: 0px; width: 2px; height: board.height - 6px; background: #eaf6fd;
-                Rectangle { x: -4px; y: 0px; width: 10px; height: 12px; background: #eaf6fd; border-radius: 2px; }
+                y: 0px; width: 2px; height: board.height - 6px; background: Theme.color.on-surface;
+                Rectangle { x: -4px; y: 0px; width: 10px; height: 12px; background: Theme.color.on-surface; border-radius: 2px; }
             }
             for handle in [0, 1, 2, 3]: Rectangle {
                 property <bool> audio: handle >= 2;
@@ -143,9 +144,9 @@ export component EditorTimeline inherits VerticalLayout {
                 property <float> start: audio ? Ved.audio-start-ms : Ved.start-ms;
                 property <float> end: audio ? Ved.audio-end-ms : Ved.end-ms;
                 x: clamp(lanes.width * (first ? start : end) / board.span - 5px, 0px, lanes.width - 10px);
-                y: audio ? 110px : 30px; width: 10px; height: 76px; background: audio ? #ff9eac : #f1cb5a;
+                y: audio ? 110px : 30px; width: 10px; height: 76px; background: audio ? Theme.color.secondary : Theme.status.warning;
                 visible: !audio || Ved.has-audio;
-                Rectangle { x: 4px; y: 26px; width: 2px; height: 24px; background: #54451a; }
+                Rectangle { x: 4px; y: 26px; width: 2px; height: 24px; background: parent.audio ? Theme.color.on-secondary : Theme.color.surface; }
                 TouchArea {
                     property <float> initial;
                     property <length> anchor;

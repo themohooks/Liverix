@@ -98,6 +98,8 @@ export component PopoverSurface inherits Rectangle {
     opacity: root.appeared ? 1 : 0;
     animate opacity { duration: Theme.motion-medium; easing: ease-out; }
     background: Theme.color.surface-container-high;
+    border-width: 1px;
+    border-color: Theme.color.outline-variant;
     border-radius: Theme.radius-xl;
     drop-shadow-blur: 12px;
     drop-shadow-offset-y: 4px;

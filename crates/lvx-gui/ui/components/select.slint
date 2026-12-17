@@ -143,8 +143,9 @@ export component Select inherits VerticalLayout {
 
         popup := PopupWindow {
             x: min(0px, MenuBounds.width - field.absolute-position.x - self.width - 8px);
-            y: field.height + 2px;
-            width: max(field.width, root.popup-min-width);
+            y: field.absolute-position.y + field.height + self.height + 8px <= MenuBounds.height
+                ? field.height + 2px : max(8px - field.absolute-position.y, -self.height - 2px);
+            width: min(MenuBounds.width - 16px, max(field.width, root.popup-min-width));
             height: min(root.options.length * root.item-height, 320px) + 16px;
             Rectangle {
                 // the popup content is created on every show(); appear one frame
@@ -168,6 +169,8 @@ export component Select inherits VerticalLayout {
                 animate opacity, y { duration: Theme.motion-medium; easing: ease-out; }
                 animate height { duration: Theme.motion-medium; easing: ease-out-quart; }
                 background: Theme.color.surface-container;
+                border-color: Theme.color.outline-variant;
+                border-width: 1px;
                 border-radius: Theme.radius-xs;
                 drop-shadow-blur: 8px;
                 drop-shadow-offset-y: 3px;
