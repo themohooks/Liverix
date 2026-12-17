@@ -122,8 +122,8 @@ export component AppWindow inherits Window {
     in-out property <length> theme-origin-y;
     in-out property <length> theme-radius;
 
-    // below this width the drawer collapses into a rail; updated on resize
-    // (a plain binding would loop through the window's layout constraints)
+    // Responsive content breakpoints. Navigation width is a user preference.
+    // A plain binding here would loop through the window's layout constraints.
     property <bool> narrow: false;
     property <bool> tight: false;
     property <bool> roomy: false;
@@ -190,7 +190,7 @@ export component AppWindow inherits Window {
                 NavRail {
                     items: App.nav-items;
                     current: App.section;
-                    expanded: App.nav-expanded && !root.narrow;
+                    expanded <=> App.nav-expanded;
                     unsaved(id) => {
                         id == "playlists" ? Pl.dirty : id == "schedule" ? Grid.dirty : id == "graphics" ? Gfx.dirty
                             : id == "scenes" ? Scenes.dirty || (Rules.dirty && Rules.scope == "scenes")
@@ -200,7 +200,6 @@ export component AppWindow inherits Window {
                         root.go(id);
                     }
                     expanded-changed(v) => {
-                        App.nav-expanded = v;
                         App.nav-expanded-changed(v);
                     }
                 }
