@@ -197,7 +197,7 @@ pub async fn record(State(state): State<AppState>, req: Request, next: Next) -> 
     };
     let _ = tokio::task::spawn_blocking(move || {
         // renamed: the channel lives elsewhere now
-        if !dir.join("channel.toml").exists() {
+        if !lvx_core::project::files::exists(&dir.join("channel.toml")) {
             return;
         }
         let changed = before.changed(&Snapshot::take(&dir));

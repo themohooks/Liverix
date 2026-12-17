@@ -300,7 +300,7 @@ fn check_dir(s: &Setup, binary: &str) {
 }
 
 fn check_project(s: &Setup) {
-    let exists = Path::new(s.get_project_dir().trim()).join("liverix.toml").exists();
+    let exists = lvx_core::project::Project::exists(Path::new(s.get_project_dir().trim()));
     s.set_project_exists(exists);
     if exists {
         s.set_demo(false);

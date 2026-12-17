@@ -18,6 +18,7 @@ pub mod journal;
 pub mod m3u;
 pub mod paths;
 pub mod proposals;
+mod protection;
 pub mod rebase;
 
 use std::fs;
@@ -38,8 +39,9 @@ pub const CHANNELS_DIR: &str = "channels";
 pub const LOCATION_FILE: &str = "location.txt";
 
 pub fn channel_location(entry: &Path) -> PathBuf {
-    fs::read_to_string(entry.join(LOCATION_FILE))
+    files::read_project_file(&entry.join(LOCATION_FILE))
         .ok()
+        .and_then(|p| String::from_utf8(p).ok())
         .map(|p| PathBuf::from(p.trim()))
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| entry.to_path_buf())
@@ -82,7 +84,7 @@ impl SharedLink {
 
 /// The project root of a channel folder (`<root>/channels/<id>`).
 pub fn project_root_of(dir: &Path) -> Option<PathBuf> {
-    dir.ancestors().skip(1).take(3).find(|a| a.join(APP_FILE).is_file()).map(Path::to_path_buf)
+    dir.ancestors().skip(1).take(3).find(|a| files::exists(&a.join(APP_FILE))).map(Path::to_path_buf)
 }
 
 impl ChannelData {
@@ -192,7 +194,7 @@ impl ChannelData {
     pub fn save_automation(&self) -> Result<()> {
         let path = self.dir.join("automation.json");
         // no file for a channel without automation
-        if self.automation == Automation::default() && !path.exists() {
+        if self.automation == Automation::default() && !files::exists(&path) {
             return Ok(());
         }
         files::write_json(&path, &self.automation)
@@ -288,10 +290,15 @@ pub struct Project {
 }
 
 impl Project {
+    /// Find a project even when its portable app settings need to be restored.
+    pub fn exists(root: &Path) -> bool {
+        files::exists(&root.join(APP_FILE))
+    }
+
     /// Load a project from its root directory.
     pub fn load(root: &Path) -> Result<Self> {
         let app_path = root.join(APP_FILE);
-        if !app_path.exists() {
+        if !Self::exists(root) {
             return Err(CoreError::NotFound(format!("{} (run `liverix init`)", app_path.display())));
         }
         let app: AppConfig = files::read_toml(&app_path)?;
@@ -302,7 +309,8 @@ impl Project {
                     rd.flatten()
                         // `.import-…`: an unfinished import, not a channel
                         .filter(|e| {
-                            !e.file_name().to_string_lossy().starts_with('.') && channel_location(&e.path()).join("channel.toml").exists()
+                            !e.file_name().to_string_lossy().starts_with('.')
+                                && files::exists(&channel_location(&e.path()).join("channel.toml"))
                         })
                         .map(|e| e.file_name().to_string_lossy().into_owned())
                         .collect()
@@ -323,7 +331,7 @@ impl Project {
     /// Create a new project skeleton with one channel.
     pub fn init(root: &Path, channel: &str) -> Result<Self> {
         let app_path = root.join(APP_FILE);
-        if app_path.exists() {
+        if app_path.exists() || Self::exists(root) {
             return Err(CoreError::Invalid(format!("{} already exists", app_path.display())));
         }
         let app = AppConfig::default();

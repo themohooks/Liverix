@@ -13,7 +13,7 @@ use serde::Serialize;
 use zip::write::SimpleFileOptions;
 
 use lvx_core::config::BackupConfig;
-use lvx_core::project::{APP_FILE, CHANNELS_DIR};
+use lvx_core::project::{APP_FILE, CHANNELS_DIR, files};
 
 use crate::error::{EngineError, Result};
 
@@ -29,8 +29,8 @@ pub fn config_files(root: &Path) -> Vec<PathBuf> {
     dirs.sort_by_key(|e| e.file_name());
     for e in dirs {
         let rel = PathBuf::from(CHANNELS_DIR).join(e.file_name());
-        for f in ["channel.toml", "library.json", "schedule.toml", "rules.toml", "graphics.toml", "state/state.json"] {
-            if root.join(&rel).join(f).exists() {
+        for f in ["channel.toml", "library.json", "schedule.toml", "rules.toml", "graphics.toml", "automation.json", "state/state.json"] {
+            if files::exists(&root.join(&rel).join(f)) {
                 out.push(rel.join(f));
             }
         }
@@ -58,9 +58,7 @@ pub fn write(root: &Path, out: &Path) -> Result<usize> {
         let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for rel in &files {
             zip.start_file(rel.to_string_lossy().replace('\\', "/"), opts)?;
-            let mut buf = Vec::new();
-            File::open(root.join(rel))?.read_to_end(&mut buf)?;
-            zip.write_all(&buf)?;
+            zip.write_all(&files::read_project_file(&root.join(rel))?)?;
         }
         zip.finish()?;
         Ok(())
@@ -81,10 +79,11 @@ pub fn restore(root: &Path, file: &Path, force: bool) -> Result<usize> {
     if !force {
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(bad)?;
-            if let Some(rel) = f.enclosed_name()
-                && root.join(&rel).exists()
-            {
-                return Err(EngineError::InvalidConfig(format!("{} exists (use --force to overwrite)", root.join(rel).display())));
+            if let Some(rel) = f.enclosed_name() {
+                let target = root.join(rel);
+                if target.exists() || files::exists(&target) {
+                    return Err(EngineError::InvalidConfig(format!("{} exists (use --force to overwrite)", target.display())));
+                }
             }
         }
     }
@@ -93,12 +92,9 @@ pub fn restore(root: &Path, file: &Path, force: bool) -> Result<usize> {
         let mut f = zip.by_index(i).map_err(bad)?;
         let Some(rel) = f.enclosed_name() else { continue };
         let target = root.join(rel);
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let mut buf = Vec::new();
         f.read_to_end(&mut buf)?;
-        std::fs::write(&target, buf)?;
+        files::replace_project_file(&target, Some(&buf))?;
         written += 1;
     }
     Ok(written)

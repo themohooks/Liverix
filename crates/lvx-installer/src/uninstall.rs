@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use lvx_core::project::{APP_FILE, Project, files};
+
 use crate::install::Report;
 use crate::payload;
 use crate::platform;
@@ -46,18 +48,28 @@ pub fn remove_files(dir: &Path, files: &[String]) -> Vec<PathBuf> {
 /// What a project keeps about channels and broadcasts: settings, playlists,
 /// schedules, rules, graphics, runtime state, as-run logs, program logs and
 /// generated HLS output. Media and recordings are the user's files and stay.
-pub const PROJECT_DATA: [&str; 4] = ["liverix.toml", "channels", "logs", "output"];
+pub const PROJECT_DATA: [&str; 4] = [APP_FILE, "channels", "logs", "output"];
 
 /// Delete the channel / broadcast data of `project` (and the folder, if
 /// nothing else is left in it). Returns warnings for what could not go.
 pub fn remove_project_data(project: &Path) -> Vec<String> {
     // never touch a folder that is not a Liverix project
-    if !project.join("liverix.toml").is_file() {
+    if !Project::exists(project) {
         return vec![format!("{}: не похоже на проект Liverix, данные не удалены", project.display())];
     }
     let mut warnings = Vec::new();
     for name in PROJECT_DATA {
         let p = project.join(name);
+        if name == APP_FILE {
+            if let Err(e) = files::replace_project_file(&p, None) {
+                warnings.push(e.to_string());
+                return warnings;
+            }
+            if p.exists() {
+                warnings.push(format!("{}: файл занят", p.display()));
+            }
+            continue;
+        }
         let r = if p.is_dir() {
             std::fs::remove_dir_all(&p)
         } else if p.exists() {

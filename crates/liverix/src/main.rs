@@ -84,7 +84,7 @@ fn parse() -> (Cli, bool) {
 fn desktop_start(ctx: &ctx::Ctx, cmd: &Cmd) -> anyhow::Result<()> {
     desktop::detach_console();
     let remote = matches!(cmd, Cmd::Gui { connect: Some(_), .. });
-    if !remote && !ctx.root.join(lvx_core::project::APP_FILE).exists() {
+    if !remote && !lvx_core::project::Project::exists(&ctx.root) {
         commands::init::run(ctx, "main", false)?;
     }
     Ok(())

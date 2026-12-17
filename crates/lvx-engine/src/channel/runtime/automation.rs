@@ -322,9 +322,7 @@ impl Runtime {
                 if id == self.shared.id {
                     continue;
                 }
-                if let Ok(text) = std::fs::read_to_string(e.path().join("automation.json"))
-                    && let Ok(a) = serde_json::from_str::<Automation>(&text)
-                {
+                if let Ok(a) = lvx_core::project::files::read_json::<Automation>(&e.path().join("automation.json")) {
                     v.push((id, a));
                 }
             }

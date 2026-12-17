@@ -19,6 +19,8 @@ pub fn run(ctx: &Ctx, id: &str, demo: bool) -> Result<()> {
         println!("  liverix -p {} validate", ctx.root.display());
         println!("  liverix -p {} plan --hours 3", ctx.root.display());
         println!("  liverix -p {} run", ctx.root.display());
+    } else if cfg!(windows) {
+        println!("change channel settings in the app, then add media with `liverix media add <files>`");
     } else {
         println!("edit channels/{id}/channel.toml, then add media with `liverix media add <files>`");
     }

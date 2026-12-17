@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lvx_core::project::ChannelData;
+use lvx_core::project::{ChannelData, files};
 
 use super::Engine;
 use crate::channel::{ChannelHandle, Command};
@@ -39,7 +39,7 @@ impl Engine {
         }
         let old_dir = h.read(|d| d.dir.clone());
         let old_entry = self.project_root.join(lvx_core::project::CHANNELS_DIR).join(id);
-        let external = old_entry.join(lvx_core::project::LOCATION_FILE).is_file();
+        let external = files::exists(&old_entry.join(lvx_core::project::LOCATION_FILE));
         self.retire(&h).await;
         if let Err(e) = rename_dir(if external { &old_entry } else { &old_dir }, &new_dir) {
             // put the channel back as it was
@@ -77,7 +77,14 @@ impl Engine {
         }
         let from = src_dir.clone();
         let to = new_dir.clone();
-        tokio::task::spawn_blocking(move || copy_dir(&from, &to, &skip)).await.map_err(|e| EngineError::Other(e.to_string()))??;
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            // Repair portable settings before duplicating the channel folder.
+            ChannelData::load(&from)?;
+            copy_dir(&from, &to, &skip)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| EngineError::Other(e.to_string()))??;
         let mut data = ChannelData::load(&new_dir)?;
         data.config.id = new_id.to_string();
         data.config.name = if name.trim().is_empty() { format!("{} (копия)", data.config.name) } else { name.trim().to_string() };
@@ -103,7 +110,7 @@ impl Engine {
         let h = self.channel(id)?;
         let dir = h.read(|d| d.dir.clone());
         let entry = self.project_root.join(lvx_core::project::CHANNELS_DIR).join(id);
-        let external = entry.join(lvx_core::project::LOCATION_FILE).is_file();
+        let external = files::exists(&entry.join(lvx_core::project::LOCATION_FILE));
         self.retire(&h).await;
         self.edit_channel_list(|l| l.retain(|c| c != id))?;
         let moved = if purge {
@@ -119,7 +126,7 @@ impl Engine {
             Some(target)
         };
         if external {
-            std::fs::remove_file(entry.join(lvx_core::project::LOCATION_FILE))?;
+            files::replace_project_file(&entry.join(lvx_core::project::LOCATION_FILE), None)?;
             std::fs::remove_dir(&entry)?;
         }
         tracing::info!(channel = %id, purge, "channel deleted");

@@ -12,6 +12,7 @@ name = "liverix-setup"
 path = "src/main.rs"
 
 [dependencies]
+lvx-core = { workspace = true }
 clap = { version = "4.6.7", features = ["derive"] }
 dirs = "7.0.0"
 image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }

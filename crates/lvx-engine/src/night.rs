@@ -216,8 +216,9 @@ fn other_automations(dir: &std::path::Path, me: &str) -> Vec<(String, lvx_core::
     rd.flatten()
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().to_string();
-            let text = std::fs::read_to_string(e.path().join("automation.json")).ok()?;
-            (id != me).then(|| serde_json::from_str(&text).ok().map(|a| (id, a))).flatten()
+            (id != me).then_some(())?;
+            let automation = lvx_core::project::files::read_json(&e.path().join("automation.json")).ok()?;
+            Some((id, automation))
         })
         .collect()
 }

@@ -202,6 +202,7 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
 /// A long report exercises the resizable, scrollable crash window.
 fn snapshot_crash(out: &Path, window: &Rc<MinimalSoftwareWindow>, width: u32, height: u32, scale: f32) -> Result<(), String> {
     let ui = crate::shell::CrashWindow::new().map_err(|e| e.to_string())?;
+    ui.global::<crate::shell::WindowChrome>().set_custom(crate::chrome::custom());
     window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
     window.set_size(slint::PhysicalSize::new(width, height));
     ui.set_log_path("C:\\Users\\Operator\\Documents\\Liverix\\logs\\session-20261027-120000.log".into());

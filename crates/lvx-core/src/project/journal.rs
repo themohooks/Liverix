@@ -60,7 +60,7 @@ impl Snapshot {
     pub fn take(dir: &Path) -> Snapshot {
         let mut m = BTreeMap::new();
         for f in FILES {
-            m.insert(f.to_string(), fs::read(dir.join(f)).ok());
+            m.insert(f.to_string(), files::read_project_file(&dir.join(f)).ok());
         }
         if let Ok(rd) = fs::read_dir(dir.join("playlists")) {
             for e in rd.flatten() {
@@ -156,17 +156,7 @@ pub fn apply(dir: &Path, state: &BTreeMap<String, Option<String>>) -> Result<()>
             continue;
         }
         let p = dir.join(name);
-        match content {
-            Some(c) => {
-                if let Some(parent) = p.parent() {
-                    fs::create_dir_all(parent).map_err(|err| CoreError::io(parent, err))?;
-                }
-                files::write_atomic(&p, c.as_bytes())?;
-            }
-            None => {
-                let _ = fs::remove_file(&p);
-            }
-        }
+        files::replace_project_file(&p, content.as_deref().map(str::as_bytes))?;
     }
     Ok(())
 }
@@ -214,12 +204,12 @@ mod tests {
     fn rolls_back_to_before_an_entry() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path();
-        fs::write(d.join("channel.toml"), "a").unwrap();
-        fs::write(d.join("schedule.toml"), "s1").unwrap();
-        let e1 = change(d, "first", || fs::write(d.join("channel.toml"), "b").unwrap());
+        files::replace_project_file(&d.join("channel.toml"), Some(b"id = 'a'")).unwrap();
+        files::replace_project_file(&d.join("schedule.toml"), Some(b"# s1")).unwrap();
+        let e1 = change(d, "first", || files::replace_project_file(&d.join("channel.toml"), Some(b"id = 'b'")).unwrap());
         assert_eq!(e1.files, vec!["channel.toml"]);
         let e2 = change(d, "second", || {
-            fs::write(d.join("channel.toml"), "c").unwrap();
+            files::replace_project_file(&d.join("channel.toml"), Some(b"id = 'c'")).unwrap();
             fs::create_dir_all(d.join("playlists")).unwrap();
             fs::write(d.join("playlists/new.json"), "{}").unwrap();
         });
@@ -229,14 +219,14 @@ mod tests {
         assert!(e3.files.is_empty() && e3.id > e2.id);
 
         let st = state_before(d, e2.id).unwrap();
-        assert_eq!(st.get("channel.toml"), Some(&Some("b".to_string())));
+        assert_eq!(st.get("channel.toml"), Some(&Some("id = 'b'".to_string())));
         let st = state_before(d, e1.id).unwrap();
-        assert_eq!(st.get("channel.toml"), Some(&Some("a".to_string())));
+        assert_eq!(st.get("channel.toml"), Some(&Some("id = 'a'".to_string())));
         assert_eq!(st.get("playlists/new.json"), Some(&None));
         apply(d, &st).unwrap();
-        assert_eq!(fs::read_to_string(d.join("channel.toml")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(d.join("channel.toml")).unwrap(), "id = 'a'");
         assert!(!d.join("playlists/new.json").exists());
-        assert_eq!(fs::read_to_string(d.join("schedule.toml")).unwrap(), "s1");
+        assert_eq!(fs::read_to_string(d.join("schedule.toml")).unwrap(), "# s1");
         assert_eq!(entries(d).len(), 3);
         assert!(state_before(d, 42).is_err());
     }

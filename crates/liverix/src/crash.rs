@@ -13,8 +13,12 @@ pub fn supervise(root: &Path, desktop: bool) -> i32 {
         crate::desktop::detach_console();
     }
     let result = (|| -> anyhow::Result<_> {
-        let app = lvx_core::project::files::read_toml_or_default::<lvx_core::config::AppConfig>(&root.join(lvx_core::project::APP_FILE))?;
-        let dir = lvx_core::project::paths::resolve(root, &app.log.dir);
+        // A broken configuration must still reach the child and produce a crash report.
+        let log_dir = lvx_core::project::files::read_toml::<lvx_core::config::AppConfig>(&root.join(lvx_core::project::APP_FILE))
+            .unwrap_or_default()
+            .log
+            .dir;
+        let dir = lvx_core::project::paths::resolve(root, &log_dir);
         std::fs::create_dir_all(&dir)?;
         let path =
             std::path::absolute(dir.join(format!("session-{}-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S"), std::process::id())))?;
