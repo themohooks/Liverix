@@ -1,3 +1,5 @@
+import { FolderSelect } from "../../components/folder-select.slint";
+import { FormChoices } from "../../components/name-id-fields.slint";
 // Library toolbar: search, filters, view mode, check, the "Добавить" menu; and the
 // bulk action bar shown while items are checked.
 
@@ -59,9 +61,14 @@ export component LibraryToolbar inherits VerticalLayout {
         // shrink before anything is cut off on the narrowest window
         Select {
             min-width: 110px;
-            preferred-width: 170px;
+            preferred-width: 208px;
             horizontal-stretch: 0.5;
             options: Lib.categories;
+            popup-min-width: 224px;
+            has-option-icons: true;
+            option-icon(i) => {
+                return i == 0 ? Icons.category : FormChoices.category-icon(Lib.categories[i], Lib.cat-rows[i - 1].icon);
+            }
             current-index: Lib.category-index;
             selected(i, _) => {
                 Lib.category-index = i;
@@ -150,12 +157,12 @@ export component LibraryToolbar inherits VerticalLayout {
                 }
                 VerticalLayout {
                     alignment: center;
-                    Select {
+                    FolderSelect {
                         min-width: 110px;
                         preferred-width: 200px;
+                        label: "";
                         placeholder: "В папку…";
                         options: Lib.folder-options;
-                        container-color: Theme.color.secondary-container;
                         selected(i, _) => {
                             Lib.bulk("folder", i);
                             self.current-index = -1;

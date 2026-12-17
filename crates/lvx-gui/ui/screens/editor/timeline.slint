@@ -205,6 +205,11 @@ export component EditorTimeline inherits VerticalLayout {
                     root.go(Ved.position-ms - 1000);
                 }
             }
+            IconButton {
+                icon: Ved.playing ? Icons.pause : Icons.play-arrow;
+                tooltip: Ved.playing ? "Пауза" : "Воспроизвести монтаж";
+                clicked => { Ved.play-toggle(); }
+            }
             Label {
                 text: Ved.clock(Ved.position-ms) + " / " + Ved.clock(Ved.duration-ms);
                 mono: true;

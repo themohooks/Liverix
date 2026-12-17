@@ -104,7 +104,27 @@ export component EditorCanvas inherits Rectangle {
     background: #000000;
     clip: true;
 
-    pic := Rectangle {
+    // Fill the view with the kept picture during playback. While paused,
+    // the full source remains visible so the crop and regions can be edited.
+    if Ved.playing && Ved.has-frame: Rectangle {
+        property <float> kept-w: max(0.02, 1 - (Ved.crop-left + Ved.crop-right) / 100);
+        property <float> kept-h: max(0.02, 1 - (Ved.crop-top + Ved.crop-bottom) / 100);
+        property <float> aspect: Ved.aspect * kept-w / kept-h;
+        width: min(root.width, root.height * aspect);
+        height: self.width / self.aspect;
+        clip: true;
+        Image {
+            x: -parent.width * Ved.crop-left / 100 / parent.kept-w;
+            y: -parent.height * Ved.crop-top / 100 / parent.kept-h;
+            width: parent.width / parent.kept-w;
+            height: parent.height / parent.kept-h;
+            source: Ved.frame;
+            image-fit: fill;
+            opacity: Ved.fade-opacity;
+        }
+    }
+
+    if !Ved.playing: pic := Rectangle {
         x: (parent.width - root.pic-w) / 2;
         y: (parent.height - root.pic-h) / 2;
         width: root.pic-w;
@@ -115,6 +135,7 @@ export component EditorCanvas inherits Rectangle {
             height: parent.height;
             source: Ved.frame;
             image-fit: fill;
+            opacity: Ved.fade-opacity;
         }
 
         // drawing a new area on the free picture

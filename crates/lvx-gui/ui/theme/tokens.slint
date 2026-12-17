@@ -85,7 +85,12 @@ export global Theme {
     in-out property <bool> compact: false;
 
     // ---- resolved scheme
-    out property <bool> dark: mode == ThemeMode.dark || (mode == ThemeMode.system && Palette.color-scheme == ColorScheme.dark);
+    changed mode => {
+        Palette.color-scheme = mode == ThemeMode.dark ? ColorScheme.dark
+            : mode == ThemeMode.light ? ColorScheme.light : ColorScheme.unknown;
+    }
+    property <color> widget-background: Palette.background;
+    out property <bool> dark: mode == ThemeMode.dark || (mode == ThemeMode.system && widget-background.to-oklch().lightness < 0.5);
 
     out property <ColorRoles> light-roles: {
         // Liverix brand: #1D9EE4, a step darker in the light scheme so white

@@ -1,9 +1,10 @@
 //! Video editor: hidden areas, trim, crop and sound of a library video.
-//! Frames with the areas drawn come from the server; the result is a
-//! render job (new item, or the channel's copy replaced).
+//! Local files are previewed with desktop decoders, remote files with
+//! server frames. Saving starts a render job.
 
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 use serde_json::json;
 use slint::{Color, ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
@@ -15,8 +16,11 @@ use lvx_core::media::{MediaItem, MediaKind};
 
 use super::{Ctx, with};
 use crate::net::Msg;
+use crate::net::api::enc;
 use crate::net::poller::decode_jpeg;
+use crate::preview::{LocalMedia, Playback, Source, Start};
 use crate::shell::{AppWindow, EditRegion, Ved};
+use lvx_media::args::edit::{self as filters, Source as FilterSource};
 
 const MODES: [RegionMode; 4] = [RegionMode::Blur, RegionMode::Pixelate, RegionMode::Fill, RegionMode::Delogo];
 
@@ -24,6 +28,11 @@ const MODES: [RegionMode; 4] = [RegionMode::Blur, RegionMode::Pixelate, RegionMo
 pub struct EditorState {
     media: Option<String>,
     duration: i64,
+    local: Option<LocalMedia>,
+    filter_source: FilterSource,
+    playback: Option<Playback>,
+    playback_timer: slint::Timer,
+    remote_frame_at: i64,
     regions: Vec<Region>,
     /// Rows shown on the picture (updated in place while dragging).
     rows: Option<Rc<VecModel<EditRegion>>>,
@@ -36,6 +45,7 @@ pub struct EditorState {
     segments: Vec<SponsorSegment>,
     /// Those marked for cutting (UUIDs).
     cut: HashSet<String>,
+    preview_cuts: Vec<(i64, i64)>,
     /// Plain frames of the source over its whole length, by time: shown at
     /// once while scrubbing, until the exact frame comes from the server.
     scrub: Vec<(i64, Image)>,
@@ -85,6 +95,17 @@ pub fn connect(ui: &AppWindow) {
     let g = ui.global::<Ved>();
     g.on_select(|i| with(move |c| select(c, usize::try_from(i).ok())));
     g.on_seek(|_| with(seek));
+    g.on_play_toggle(|| {
+        with(|c| {
+            if c.ed.playback.is_some() {
+                stop_playback(c);
+                frame(c);
+            } else {
+                start_playback(c);
+            }
+        })
+    });
+    g.on_play_stop(|| with(stop_playback));
     g.on_add_region(|x, y, w, h| with(move |c| add(c, x, y, w, h)));
     g.on_region_move(|i, x, y, w, h| {
         with(move |c| {
@@ -96,7 +117,15 @@ pub fn connect(ui: &AppWindow) {
     g.on_region_set(|i, key, v| with(move |c| set(c, i, &key, v)));
     g.on_region_color(|i, col| with(move |c| edit(c, i, |r| r.color = hex(col))));
     g.on_remove_region(|i| with(move |c| remove(c, i)));
-    g.on_regions_changed(|| with(frame));
+    g.on_regions_changed(|| {
+        with(|c| {
+            if c.ed.playback.is_some() {
+                start_playback(c);
+            } else {
+                frame(c);
+            }
+        })
+    });
     g.on_reset(|| {
         with(|c| {
             if let Some(m) = c.ed.media.clone().and_then(|id| item(c, &id)) {
@@ -131,9 +160,17 @@ pub fn open_cutting(c: &mut Ctx, id: &str) {
     open_with(c, id, true);
 }
 
+pub(super) fn can_montage(m: &MediaItem) -> bool {
+    !m.is_url()
+        && !m.is_scene()
+        && !matches!(m.kind, MediaKind::Image | MediaKind::Stream)
+        && m.probe.video.is_some()
+        && m.probe.error.is_none()
+}
+
 fn open_with(c: &mut Ctx, id: &str, cutting: bool) {
     let Some(m) = item(c, id) else { return };
-    if m.is_url() || m.is_scene() || matches!(m.kind, MediaKind::Image | MediaKind::Stream) || m.probe.video.is_none() {
+    if !can_montage(&m) {
         c.toast("Монтаж доступен только для видеофайлов медиатеки", true);
         return;
     }
@@ -157,6 +194,11 @@ fn fill(c: &mut Ctx, m: &MediaItem) {
     let g = ui.global::<Ved>();
     let dur = m.duration.ms().max(0);
     let v = m.probe.video.clone().unwrap_or_default();
+    stop_playback(c);
+    let lang = c.channel_config.as_ref().and_then(|config| config["audio"]["preferred_lang"].as_str());
+    c.ed.local = c.project.as_ref().filter(|_| !c.remote).map(|root| LocalMedia::new(root, m, lang));
+    c.ed.filter_source =
+        FilterSource { width: v.width, height: v.height, duration_ms: dur, has_audio: m.probe.has_audio, audio_track: m.audio_index(lang) };
     c.ed.media = Some(m.id.clone());
     c.ed.duration = dur;
     c.ed.regions.clear();
@@ -258,6 +300,10 @@ fn scrub_fetch(c: &mut Ctx) {
 /// The cursor moved: the nearest scrubbing frame at once, the exact frame
 /// with the areas drawn as soon as the server has it.
 fn seek(c: &mut Ctx) {
+    if c.ed.playback.is_some() {
+        start_playback(c);
+        return;
+    }
     if let Some(ui) = c.window() {
         let g = ui.global::<Ved>();
         let at = g.get_position_ms().round() as i64;
@@ -441,7 +487,8 @@ fn show_segments(c: &mut Ctx) {
     let rows = super::sponsor::segment_rows(&c.ed.segments, c.ed.duration, &c.ed.cut);
     g.set_segments(super::vec_model(rows));
     let cuts: Vec<(i64, i64)> = c.ed.segments.iter().filter(|s| c.ed.cut.contains(&s.uuid)).map(|s| (s.start_ms, s.end_ms)).collect();
-    let total: i64 = lvx_core::media::web::merged(&cuts, c.ed.duration).iter().map(|(a, b)| b - a).sum();
+    c.ed.preview_cuts = lvx_core::media::web::merged(&cuts, c.ed.duration);
+    let total: i64 = c.ed.preview_cuts.iter().map(|(a, b)| b - a).sum();
     g.set_cut_ms(total as f32);
 }
 
@@ -468,6 +515,129 @@ fn spec(c: &Ctx) -> Option<EditSpec> {
     })
 }
 
+pub(super) fn stop(c: &mut Ctx) {
+    c.ed = EditorState::default();
+    if let Some(ui) = c.window() {
+        let g = ui.global::<Ved>();
+        g.set_open(false);
+        g.set_playing(false);
+        g.set_loading_frame(false);
+        g.set_frame(Image::default());
+    }
+}
+
+fn stop_playback(c: &mut Ctx) {
+    c.ed.playback = None;
+    c.ed.playback_timer.stop();
+    if let Some(ui) = c.window() {
+        ui.global::<Ved>().set_playing(false);
+    }
+}
+
+fn audio_gain(g: &Ved<'_>, at: f32) -> f32 {
+    let a = g.get_audio_start_ms().max(g.get_start_ms());
+    let b = g.get_audio_end_ms().min(g.get_end_ms());
+    if g.get_mute() || at < a || at >= b {
+        return 0.0;
+    }
+    let incoming_ms = (g.get_audio_fade_in() * 1000.0).min(b - a);
+    let outgoing_ms = g.get_audio_fade_out() * 1000.0;
+    let incoming = if incoming_ms > 0.0 { ((at - a) / incoming_ms).clamp(0.0, 1.0) } else { 1.0 };
+    let outgoing = if outgoing_ms > 0.0 && b - a > outgoing_ms { ((b - at) / outgoing_ms).clamp(0.0, 1.0) } else { 1.0 };
+    incoming * outgoing * 10_f32.powf(g.get_volume_db().clamp(-40.0, 20.0) / 20.0)
+}
+
+fn cut_end(c: &Ctx, at: i64) -> i64 {
+    c.ed.preview_cuts.iter().find(|&&(a, b)| a <= at && at < b).map_or(at, |&(_, b)| b)
+}
+
+fn start_playback(c: &mut Ctx) {
+    let (Some(ui), Some(media), Some(mut edit)) = (c.window(), c.ed.media.as_ref(), spec(c)) else { return };
+    let g = ui.global::<Ved>();
+    let (start, end) = edit.range(c.ed.duration);
+    let requested = g.get_position_ms().round() as i64;
+    let at = cut_end(c, if requested >= end { start } else { requested.max(start) });
+    if at >= end {
+        stop_playback(c);
+        return;
+    }
+    let (source, video_filter) = if let Some(file) = c.ed.local.clone() {
+        // Keep filter timestamps in source time so timed regions stay active
+        // over the same frames after a seek. The canvas applies crop and fade.
+        edit.start_ms = 0;
+        edit.end_ms = None;
+        edit.crop = Crop::default();
+        edit.fade_in_ms = 0;
+        edit.fade_out_ms = 0;
+        let graph = filters::video_graph(&edit, &c.ed.filter_source, None).replace("[0:v:0]", "[source]");
+        let graph = format!("[0:v:0]setpts=PTS-STARTPTS+{:.3}/TB[source];{graph}", at as f64 / 1000.0);
+        (Source::Local(file), Some(graph))
+    } else {
+        let base = format!("/channels/{}/media/{}/play", enc(&c.model.ch()), enc(media));
+        (Source::Remote { api: c.worker.api().clone(), base }, None)
+    };
+    let sound = g.get_has_audio();
+    let picture = video_filter.is_some();
+    c.ed.playback = Some(Playback::start(Start {
+        source,
+        video_filter,
+        at_ms: at as u64,
+        sound,
+        picture,
+        fps: 15,
+        width: 960,
+        volume: audio_gain(&g, at as f32),
+    }));
+    c.ed.remote_frame_at = at - 125;
+    g.set_position_ms(at as f32);
+    g.set_playing(true);
+    g.set_frame_error(SharedString::new());
+    c.ed.playback_timer.start(slint::TimerMode::Repeated, Duration::from_millis(32), || with(tick_playback));
+}
+
+fn tick_playback(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Ved>();
+    if !g.get_open() {
+        stop_playback(c);
+        return;
+    }
+    let Some(p) = c.ed.playback.as_ref() else { return };
+    let at = p.position() as i64;
+    let end = g.get_end_ms().round() as i64;
+    if at >= end || (p.finished() && (c.ed.local.is_some() || g.get_has_audio())) {
+        let err = p.error();
+        g.set_position_ms(at.min(end) as f32);
+        stop_playback(c);
+        if let Some(err) = err {
+            c.toast(format!("Монтаж: {err}"), true);
+        }
+        frame(c);
+        return;
+    }
+    let after_cut = cut_end(c, at);
+    if at < g.get_start_ms() as i64 || after_cut > at {
+        g.set_position_ms(after_cut.min(end) as f32);
+        if after_cut >= end {
+            stop_playback(c);
+            frame(c);
+        } else {
+            start_playback(c);
+        }
+        return;
+    }
+    g.set_position_ms(at as f32);
+    p.set_volume(audio_gain(&g, at as f32));
+    if let Some(f) = p.take_frame() {
+        g.set_frame(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.rgba, f.width, f.height)));
+        g.set_has_frame(true);
+    }
+    if c.ed.local.is_none() && !c.ed.loading && at >= c.ed.remote_frame_at + 125 {
+        c.ed.remote_frame_at = at;
+        frame(c);
+    }
+}
+
 /// The frame under the cursor with the areas drawn; requests made while one
 /// is running coalesce into one more.
 fn frame(c: &mut Ctx) {
@@ -481,21 +651,36 @@ fn frame(c: &mut Ctx) {
     let g = ui.global::<Ved>();
     g.set_loading_frame(true);
     let at = g.get_position_ms().round() as i64;
-    let ch = c.model.ch();
+    let ch = enc(&c.model.ch());
+    let media_id = enc(&media);
     let api = c.worker.api().patient(40);
+    let local = c.ed.local.clone();
+    let source = c.ed.filter_source;
     c.worker.spawn(move |_| {
-        let r = api.post_bytes(&format!("/channels/{ch}/media/{media}/edit/frame.jpg?at={at}&w=960"), &spec);
+        let r = if let Some(file) = local {
+            let at = at.clamp(0, (source.duration_ms - 40).max(0));
+            let args = filters::frame_args(&file.path.to_string_lossy(), &spec, &source, at, 960);
+            let mut cmd = file.command();
+            cmd.args(args);
+            crate::preview::capture(cmd)
+        } else {
+            api.post_bytes(&format!("/channels/{ch}/media/{media_id}/edit/frame.jpg?at={at}&w=960"), &spec)
+        };
         let img = r.as_ref().ok().and_then(|b| decode_jpeg(b));
         let err = r.err();
         Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
             c.ed.loading = false;
             if c.ed.media.as_deref() != Some(media.as_str()) {
+                frame(c);
                 return;
             }
             let again = std::mem::take(&mut c.ed.load_again);
             let Some(ui) = c.window() else { return };
             let g = ui.global::<Ved>();
             g.set_loading_frame(false);
+            if c.ed.playback.is_some() && c.ed.local.is_some() {
+                return;
+            }
             // the cursor moved on and a scrubbing frame already shows its
             // place: an exact frame of where it was would jump back
             let passed = again && g.get_position_ms().round() as i64 != at && nearest(&c.ed.scrub, at).is_some();

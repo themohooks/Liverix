@@ -75,7 +75,7 @@ pub fn names(c: &Ctx) -> Vec<String> {
     all(c).into_iter().map(|k| k.name).collect()
 }
 
-fn icon_of(c: &Ctx, name: &str) -> String {
+pub(super) fn icon_of(c: &Ctx, name: &str) -> String {
     c.lib.own_categories.iter().find(|k| k.name == name).map(|k| k.icon.clone()).unwrap_or_default()
 }
 

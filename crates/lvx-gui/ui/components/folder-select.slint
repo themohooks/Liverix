@@ -1,0 +1,36 @@
+import { ComboBox } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { Label } from "label.slint";
+
+// A standard keyboard-operable combobox for the project's virtual folders.
+export component FolderSelect inherits VerticalLayout {
+    in property <string> label: "Папка";
+    in property <[string]> options;
+    in-out property <int> current-index: -1;
+    in property <bool> enabled: true;
+    in property <string> supporting;
+    in property <string> placeholder;
+    callback selected(int, string);
+
+    spacing: Theme.sp1;
+    if root.label != "": Label {
+        text: root.label;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+    }
+    ComboBox {
+        height: Theme.control-height;
+        accessible-label: root.label;
+        model: root.options;
+        current-index <=> root.current-index;
+        current-value: root.current-index >= 0 && root.current-index < root.options.length ? root.options[root.current-index] : root.placeholder;
+        enabled: root.enabled;
+        selected(t) => { root.selected(self.current-index, t); }
+    }
+    if root.supporting != "": Label {
+        text: root.supporting;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+        wrap: word-wrap;
+    }
+}

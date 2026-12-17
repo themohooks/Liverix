@@ -1,3 +1,4 @@
+import { TimeField } from "../../components/time-field.slint";
 // Event log: live channel events, the server log file or the operators'
 // journal (who changed what, rollback, shift notes), changes waiting for
 // approval or the morning report of the nightly check; level filter chips,
@@ -273,12 +274,12 @@ export component LogScreen inherits Page {
                     }
                 }
             }
-            TextField {
-                width: 96px;
-                placeholder: "04:30";
-                text <=> Log.night-time;
+            TimeField {
+                width: 126px;
+                text: Log.night-time;
                 enabled: Log.night-enabled;
-                accepted => {
+                picked(t) => {
+                    Log.night-time = t;
                     Log.set-night();
                 }
             }

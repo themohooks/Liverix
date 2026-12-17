@@ -16,7 +16,7 @@ use crate::net::Frame;
 use crate::net::Msg;
 use crate::net::api::enc;
 use crate::net::poller::decode_jpeg;
-use crate::preview::{Playback, Start, still};
+use crate::preview::{LocalMedia, Playback, Source, Start, still};
 use crate::shell::{AppWindow, Lib};
 
 const VIDEO: i32 = 0;
@@ -30,8 +30,7 @@ struct Viewer {
     id: String,
     row: i32,
     mode: i32,
-    /// `/channels/{ch}/media/{id}/play`
-    base: String,
+    source: Source,
     sound: bool,
     pos_ms: u64,
     dur_ms: u64,
@@ -171,12 +170,22 @@ pub fn open(c: &mut Ctx, row: i32) {
     g.set_pv_open(true);
 
     let base = format!("/channels/{}/media/{}/play", enc(&ch), enc(&m.id));
+    let local = c.project.as_ref().filter(|_| !c.remote).map(|root| {
+        let lang = c.channel_config.as_ref().and_then(|config| config["audio"]["preferred_lang"].as_str());
+        LocalMedia::new(root, &m, lang)
+    });
+    let source = local.clone().map(Source::Local).unwrap_or_else(|| Source::Remote { api: c.worker.api().clone(), base: base.clone() });
     // the poster first: video shows it until the first frame, an image is it
     if mode == VIDEO || mode == IMAGE || (mode == SOUND && m.probe.cover) {
         let (id, w) = (m.id.clone(), if mode == IMAGE { 1280 } else { WIDTH });
         let path = format!("/channels/{}/media/{}/thumb.jpg?w={w}", enc(&ch), enc(&m.id));
+        let local = local.clone();
         c.worker.spawn(move |api| {
-            let f = api.get_bytes(&path).ok().and_then(|b| decode_jpeg(&b));
+            let bytes = match local {
+                Some(file) => file.poster(0, w),
+                None => api.get_bytes(&path),
+            };
+            let f = bytes.ok().and_then(|b| decode_jpeg(&b));
             Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                 if let (Some(f), true, Some(ui)) = (f, current(&id), c.window()) {
                     let g = ui.global::<Lib>();
@@ -191,7 +200,11 @@ pub fn open(c: &mut Ctx, row: i32) {
     if mode == SOUND {
         let (id, path) = (m.id.clone(), format!("{base}/waveform.png"));
         c.worker.spawn(move |api| {
-            let png = api.get_bytes(&path).ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok());
+            let bytes = match local {
+                Some(file) => file.waveform(),
+                None => api.get_bytes(&path),
+            };
+            let png = bytes.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok());
             Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                 if let (Some(png), true, Some(ui)) = (png, current(&id), c.window()) {
                     let rgba = png.to_rgba8();
@@ -209,7 +222,7 @@ pub fn open(c: &mut Ctx, row: i32) {
         id: m.id.clone(),
         row,
         mode,
-        base,
+        source,
         sound: m.probe.has_audio,
         pos_ms: 0,
         dur_ms,
@@ -231,18 +244,23 @@ fn current(id: &str) -> bool {
 }
 
 fn play(c: &mut Ctx) {
-    let api = c.worker.api().clone();
     let volume = c.prefs.preview_volume;
     ON.with(|on| {
         let mut on = on.borrow_mut();
         let Some(w) = on.as_mut() else { return };
-        if w.dur_ms > 0 && w.pos_ms + 300 >= w.dur_ms {
+        if w.dur_ms > 0 && w.pos_ms >= w.dur_ms {
             w.pos_ms = 0;
         }
-        w.playback = Some(Playback::start(
-            &api,
-            Start { base: w.base.clone(), at_ms: w.pos_ms, sound: w.sound, picture: w.mode == VIDEO, fps: FPS, width: WIDTH, volume },
-        ));
+        w.playback = Some(Playback::start(Start {
+            source: w.source.clone(),
+            video_filter: None,
+            at_ms: w.pos_ms,
+            sound: w.sound,
+            picture: w.mode == VIDEO,
+            fps: FPS,
+            width: WIDTH,
+            volume,
+        }));
         w.timer.start(slint::TimerMode::Repeated, Duration::from_millis(40), || with(tick));
     });
     show(c);
@@ -278,22 +296,27 @@ fn seek(c: &mut Ctx, to_ms: u64) {
             w.pos_ms = if w.dur_ms > 0 { to_ms.min(w.dur_ms) } else { to_ms };
         }
     });
-    if playing {
+    let at_end = ON.with(|on| on.borrow().as_ref().is_some_and(|w| w.dur_ms > 0 && w.pos_ms >= w.dur_ms));
+    if playing && !at_end {
         play(c);
         return;
     }
-    show(c);
+    if at_end {
+        pause(c);
+    } else {
+        show(c);
+    }
     // paused video: the picture at the new place
-    let Some((id, base, at)) = ON.with(|on| {
+    let Some((id, source, at)) = ON.with(|on| {
         let mut on = on.borrow_mut();
         let w = on.as_mut().filter(|w| w.mode == VIDEO)?;
-        w.still_for = w.pos_ms;
-        Some((w.id.clone(), w.base.clone(), w.pos_ms))
+        w.still_for = if w.dur_ms > 0 { w.pos_ms.min(w.dur_ms.saturating_sub(40)) } else { w.pos_ms };
+        Some((w.id.clone(), w.source.clone(), w.still_for))
     }) else {
         return;
     };
-    c.worker.spawn(move |api| {
-        let f = still(api, &base, at, WIDTH);
+    c.worker.spawn(move |_| {
+        let f = still(&source, at, WIDTH);
         Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
             let wanted = ON.with(|on| on.borrow().as_ref().is_some_and(|w| w.id == id && w.still_for == at && w.playback.is_none()));
             if let (Some(f), true, Some(ui)) = (f, wanted, c.window()) {

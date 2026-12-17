@@ -1,3 +1,5 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
+import { FolderSelect } from "../../components/folder-select.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Music of a scene: rules checked top to bottom, the first one that fits
 // the airing's weekday and time plays. A rule takes listed tracks and / or
@@ -204,13 +206,12 @@ component MusicCard inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: Theme.sp2;
-                Select {
+                FolderSelect {
                     horizontal-stretch: 1;
                     label: "И всё из папки";
                     options: Scenes.folder-options;
                     current-index: root.r.folder == "" ? 0 : -1;
                     placeholder: root.r.folder == "" ? "нет" : root.r.folder;
-                    container-color: Theme.color.surface-container;
                     selected(i, v) => {
                         Scenes.music-edited(root.r.index, "folder", i == 0 ? "" : v);
                     }
@@ -255,25 +256,21 @@ component MusicCard inherits Rectangle {
                         }
                     }
                 }
-                TextField {
-                    width: 96px;
+                ClockField {
+                    width: 138px;
+                    clearable: true;
                     label: "С";
                     text: root.r.from;
-                    mono: true;
-                    placeholder: "ЧЧ:ММ";
-                    container-color: Theme.color.surface-container;
-                    edited(t) => {
+                    picked(t) => {
                         Scenes.music-edited(root.r.index, "from", t);
                     }
                 }
-                TextField {
-                    width: 96px;
+                ClockField {
+                    width: 138px;
+                    clearable: true;
                     label: "До";
                     text: root.r.to;
-                    mono: true;
-                    placeholder: "ЧЧ:ММ";
-                    container-color: Theme.color.surface-container;
-                    edited(t) => {
+                    picked(t) => {
                         Scenes.music-edited(root.r.index, "to", t);
                     }
                 }

@@ -1,3 +1,4 @@
+import { FolderMenu } from "folder-menu.slint";
 // Folder tree of the library: "whole library" plus nested folders with
 // item counts and their icons; new / rename / delete for the selected
 // folder. Folders are virtual — files on disk do not move. Below: the
@@ -27,6 +28,9 @@ component FolderLine inherits ListRow {
     clicked => {
         Lib.select-folder(f.path);
     }
+    right-clicked(p) => {
+        if root.f.path != "" { menu.open-at(p.x - menu.x, p.y - menu.y); }
+    }
     VerticalLayout {
         alignment: center;
         Icon {
@@ -47,6 +51,7 @@ component FolderLine inherits ListRow {
         type-style: Theme.body-small;
         color: Theme.color.on-surface-variant;
     }
+    menu := FolderMenu { path: root.f.path; }
 }
 
 component CategoryLine inherits ListRow {

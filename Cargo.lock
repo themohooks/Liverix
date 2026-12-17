@@ -3886,6 +3886,7 @@ dependencies = [
  "ksni",
  "lvx-core",
  "lvx-gfx",
+ "lvx-media",
  "lvx-ui",
  "pollster",
  "rfd",

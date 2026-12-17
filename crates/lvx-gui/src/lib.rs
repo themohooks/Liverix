@@ -1,6 +1,5 @@
-//! Operator GUI (Slint, Material 3). It is a pure API client: everything
-//! goes through the HTTP/WebSocket API, so the GUI can control a local or
-//! remote instance and never blocks playout.
+//! Operator GUI (Slint, Material 3). It controls local or remote playout over
+//! HTTP and WebSocket. The desktop decodes previews of local media itself.
 //!
 //! * [`shell`] — window setup; the interface itself lives in `ui/` (`.slint`)
 //! * [`bridge`] — one controller per screen: server data → UI models,

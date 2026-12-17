@@ -37,6 +37,34 @@ pub fn connect(ui: &AppWindow) {
     });
     g.on_folder_save(|| with(save));
     g.on_folder_delete(|| with(delete));
+    g.on_folder_action(|path, action| {
+        with(move |c| {
+            let Some(ui) = c.window() else { return };
+            let g = ui.global::<Lib>();
+            let path = path.to_string();
+            match action.as_str() {
+                "delete" => delete_path(c, path),
+                "open" => {
+                    g.set_folder(path.into());
+                    super::library::refresh(c);
+                }
+                "new" | "rename" => {
+                    let rename = action == "rename";
+                    g.set_folder(path.clone().into());
+                    g.set_f_name(if rename { path.as_str().into() } else { SharedString::new() });
+                    g.set_f_icon(if rename {
+                        c.lib.folder_icons.get(&path).map(String::as_str).unwrap_or_default().into()
+                    } else {
+                        SharedString::new()
+                    });
+                    g.set_f_error(SharedString::new());
+                    g.set_folder_dialog(action);
+                    super::library::refresh(c);
+                }
+                _ => {}
+            }
+        })
+    });
 }
 
 /// Fetch the explicit folders (empty ones are only known to the server)
@@ -228,6 +256,10 @@ fn save(c: &mut Ctx) {
 fn delete(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let cur = ui.global::<Lib>().get_folder().to_string();
+    delete_path(c, cur);
+}
+
+fn delete_path(c: &mut Ctx, cur: String) {
     if cur.is_empty() {
         return;
     }
@@ -245,7 +277,11 @@ fn delete(c: &mut Ctx) {
                 Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                     c.lib.folders = list;
                     if let Some(ui) = c.window() {
-                        ui.global::<Lib>().set_folder(parent.into());
+                        let g = ui.global::<Lib>();
+                        let current = g.get_folder();
+                        if current == cur || current.strip_prefix(&cur).is_some_and(|tail| tail.starts_with('/')) {
+                            g.set_folder(parent.into());
+                        }
                     }
                     c.load_all();
                 })))

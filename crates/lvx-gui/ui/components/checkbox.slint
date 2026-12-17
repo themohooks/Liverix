@@ -52,8 +52,10 @@ export component Checkbox inherits Rectangle {
                 held: touch.pressed;
             }
             Rectangle {
-                width: 18px;
-                height: 18px;
+                width: touch.pressed ? 15px : 18px;
+                height: self.width;
+                animate width { duration: Theme.motion-short; easing: ease-out; }
+                animate background, border-color, border-width { duration: Theme.motion-short; easing: ease-out; }
                 border-radius: 2px;
                 background: !root.on ? transparent : root.enabled ? root.accent : Theme.color.on-surface.with-alpha(Theme.disabled-content);
                 border-width: root.on ? 0 : 2px;
@@ -66,12 +68,16 @@ export component Checkbox inherits Rectangle {
                 accessible-action-default => {
                     root.flip();
                 }
-                if root.checked && !root.indeterminate: Icon {
+                Icon {
+                    opacity: root.checked && !root.indeterminate ? 1 : 0;
+                    animate opacity, size { duration: Theme.motion-short; easing: ease-out; }
                     source: Icons.check;
-                    size: 16px;
+                    size: root.checked && !root.indeterminate ? 16px : 9px;
                     tint: root.error ? Theme.color.on-error : Theme.color.on-primary;
                 }
-                if root.indeterminate: Rectangle {
+                Rectangle {
+                    opacity: root.indeterminate ? 1 : 0;
+                    animate opacity { duration: Theme.motion-short; easing: ease-out; }
                     width: 10px;
                     height: 2px;
                     background: Theme.color.on-primary;

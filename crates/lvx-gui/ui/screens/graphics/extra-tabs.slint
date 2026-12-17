@@ -1,3 +1,4 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Graphics tabs besides the canvas: display rules, template variables,
 // saved design templates.
@@ -285,8 +286,8 @@ component RuleCard inherits Rectangle {
                             Gfx.rule-edited(root.r.index, "xcategories", t);
                         }
                     }
-                    TimeField { width: 110px; label: "Часы с"; text: root.r.from; placeholder: "ЧЧ:ММ"; edited(t) => { Gfx.rule-edited(root.r.index, "from", t); } }
-                    TimeField { width: 110px; label: "до"; text: root.r.to; placeholder: "ЧЧ:ММ"; edited(t) => { Gfx.rule-edited(root.r.index, "to", t); } }
+                    ClockField { label: "Часы с"; text: root.r.from; clearable: true; picked(t) => { Gfx.rule-edited(root.r.index, "from", t); } }
+                    ClockField { label: "до"; text: root.r.to; clearable: true; picked(t) => { Gfx.rule-edited(root.r.index, "to", t); } }
                 }
                 HorizontalLayout {
                     spacing: Theme.sp2;

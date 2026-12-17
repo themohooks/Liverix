@@ -1,3 +1,5 @@
+import { Icons } from "../theme/icons.slint";
+import { Icons } from "../theme/icons.slint";
 import { Theme } from "../theme/tokens.slint";
 import { Select } from "select.slint";
 import { TextField } from "text-field.slint";
@@ -23,6 +25,12 @@ export component CategorySelect inherits VerticalLayout {
     pick := Select {
         label: root.label;
         options: FormChoices.categories;
+        popup-min-width: 224px;
+        option-icon(i) => {
+            return i == FormChoices.categories.length - 1 ? Icons.add
+                : FormChoices.category-icon(FormChoices.category-values[i], FormChoices.category-icons[i]);
+        }
+        has-option-icons: true;
         enabled: root.enabled;
         container-color: root.container-color;
         current-index: root.matched;
@@ -61,6 +69,12 @@ export component CategoryMultiSelect inherits VerticalLayout {
     Select {
         label: root.label;
         options: FormChoices.categories;
+        popup-min-width: 224px;
+        option-icon(i) => {
+            return i == FormChoices.categories.length - 1 ? Icons.add
+                : FormChoices.category-icon(FormChoices.category-values[i], FormChoices.category-icons[i]);
+        }
+        has-option-icons: true;
         placeholder: "Выбрать категорию";
         container-color: root.container-color;
         selected(i, _) => {

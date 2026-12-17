@@ -624,6 +624,7 @@ impl Ctx {
             self.air_marks = (None, None);
             self.clear_preview();
             preview::stop(self);
+            editor::stop(self);
             air::status_changed(self);
             air::queue_changed(self);
         }
@@ -637,6 +638,7 @@ impl Ctx {
         self.worker.invalidate();
         self.clear_preview();
         preview::stop(self);
+        editor::stop(self);
         self.poller.clear_channel();
         self.pl = Default::default();
         self.gfx = Default::default();

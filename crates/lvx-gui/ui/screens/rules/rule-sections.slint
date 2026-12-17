@@ -1,3 +1,4 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Rule form split into the four steps of the wizard: when, what,
 // conditions, limits. Used both by the editor and by the wizard.
@@ -409,27 +410,25 @@ export component ConditionsSection inherits FormSection {
     HorizontalLayout {
         spacing: Theme.sp3;
         alignment: start;
-        TextField {
-            width: 110px;
+        ClockField {
+            width: 138px;
+            clearable: true;
             label: "С";
-            placeholder: "ЧЧ:ММ";
-            mono: true;
-            text <=> Rules.f-from;
+            text: Rules.f-from;
             error: Rules.e-from;
-            container-color: root.field-bg;
-            edited => {
+            picked(t) => {
+                Rules.f-from = t;
                 Rules.form-changed();
             }
         }
-        TextField {
-            width: 110px;
+        ClockField {
+            width: 138px;
+            clearable: true;
             label: "До";
-            placeholder: "ЧЧ:ММ";
-            mono: true;
-            text <=> Rules.f-to;
+            text: Rules.f-to;
             error: Rules.e-to;
-            container-color: root.field-bg;
-            edited => {
+            picked(t) => {
+                Rules.f-to = t;
                 Rules.form-changed();
             }
         }

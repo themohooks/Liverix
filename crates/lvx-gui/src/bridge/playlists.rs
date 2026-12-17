@@ -342,6 +342,7 @@ pub fn rows_changed(c: &mut Ctx) {
         }
         let thumb = c.thumbs.get(&e.media);
         rows.push(EntryRow {
+            can_montage: m.is_some_and(super::editor::can_montage),
             index: i as i32,
             media: e.media.clone().into(),
             title: title.into(),

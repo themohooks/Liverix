@@ -1,3 +1,4 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
 // Timeline card: date navigation, go-to-time, zoom, plan status; the day
 // timeline (planned + actual) or the multi-day overview.
 
@@ -70,15 +71,14 @@ export component TimelinePanel inherits Rectangle {
                     }
                 }
             }
-            if Grid.mode == 0: TextField {
+            if Grid.mode == 0: ClockField {
                 width: 140px;
                 label: "Перейти к";
-                placeholder: "ЧЧ:ММ";
-                mono: true;
-                text <=> Grid.goto;
+
+                text: Grid.goto;
                 error: Grid.goto-error;
-                container-color: Theme.color.surface-container-low;
-                accepted(t) => {
+                picked(t) => {
+                    Grid.goto = t;
                     Grid.goto-time(t);
                 }
             }

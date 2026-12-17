@@ -1,3 +1,4 @@
+import { FolderSelect } from "../../components/folder-select.slint";
 // Smart playlist: library filters and the media that match them now.
 
 import { ListView, ScrollView } from "std-widgets.slint";
@@ -89,7 +90,7 @@ export component SmartEditor inherits HorizontalLayout {
                 text <=> Pl.smart-tags-all;
                 edited => { Pl.smart-edited(); }
             }
-            Select {
+            FolderSelect {
                 label: "Папка медиатеки (с вложенными)";
                 options: Pl.smart-folder-options;
                 current-index <=> Pl.smart-folder;

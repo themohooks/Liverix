@@ -1,3 +1,4 @@
+import { FolderMenu } from "folder-menu.slint";
 // Library table (sortable header, checkbox, thumbnail, kind, duration,
 // category, format, status) and tile grid; both virtualized. While browsing,
 // "Подняться выше" and the open folder's subfolders come first, as entries
@@ -50,11 +51,12 @@ component SortHeader inherits Interactive {
 
 component RowMenu inherits Menu {
     in property <MediaRow> item;
+    hidden-id: item.can-montage ? "" : "video-edit";
     // no "Просмотр" for what has nothing to look at (a scene, a stream)
     entries: item.playable ? [
         { id: "preview", text: "Просмотр", icon: Icons.visibility, has-icon: true, enabled: true },
         { id: "edit", text: "Изменить свойства", icon: Icons.edit, has-icon: true, enabled: true, divider: true },
-        { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: item.kind != "image" && item.kind != "stream" },
+        { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: true },
         { id: "add-to-open-playlist", text: "В открытый плейлист", icon: Icons.playlist-add, has-icon: true, enabled: true },
         { id: "queue", text: "В очередь эфира", icon: Icons.queue-music, has-icon: true, enabled: item.problem == "" },
         { id: "play-now", text: "Показать сейчас…", icon: Icons.play-arrow, has-icon: true, enabled: item.problem == "" },
@@ -62,7 +64,7 @@ component RowMenu inherits Menu {
         { id: "delete", text: "Удалить из медиатеки…", icon: Icons.delete, has-icon: true, enabled: true, danger: true, divider: true },
     ] : [
         { id: "edit", text: "Изменить свойства", icon: Icons.edit, has-icon: true, enabled: true },
-        { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: item.kind != "image" && item.kind != "stream" },
+        { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: true },
         { id: "add-to-open-playlist", text: "В открытый плейлист", icon: Icons.playlist-add, has-icon: true, enabled: true },
         { id: "queue", text: "В очередь эфира", icon: Icons.queue-music, has-icon: true, enabled: item.problem == "" },
         { id: "play-now", text: "Показать сейчас…", icon: Icons.play-arrow, has-icon: true, enabled: item.problem == "" },
@@ -277,6 +279,9 @@ component DirRowView inherits ListRow {
     clicked => {
         Lib.select-folder(root.item.dir);
     }
+    right-clicked(p) => {
+        if !root.item.up { folder-menu.open-at(p.x - folder-menu.x, p.y - folder-menu.y); }
+    }
     // the checkbox column stays empty
     Rectangle { width: Theme.touch-target; }
     VerticalLayout {
@@ -322,6 +327,7 @@ component DirRowView inherits ListRow {
         overflow: elide;
     }
     Rectangle { width: 136px; }
+    folder-menu := FolderMenu { path: root.item.dir; }
 }
 
 component DirTile inherits Interactive {
@@ -334,6 +340,10 @@ component DirTile inherits Interactive {
     clicked => {
         Lib.select-folder(root.item.dir);
     }
+    right-clicked(p) => {
+        if !root.item.up { folder-menu.open-at(p.x - folder-menu.x, p.y - folder-menu.y); }
+    }
+    folder-menu := FolderMenu { path: root.item.dir; }
     VerticalLayout {
         padding: Theme.sp2;
         spacing: Theme.sp1;

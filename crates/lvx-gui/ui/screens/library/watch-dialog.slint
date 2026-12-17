@@ -1,3 +1,4 @@
+import { FolderSelect } from "../../components/folder-select.slint";
 // Watched folders: new files appear in the library (and a playlist) by themselves.
 
 import { ListView } from "std-widgets.slint";
@@ -104,12 +105,11 @@ export component WatchDialog inherits Dialog {
     }
     HorizontalLayout {
         spacing: Theme.sp3;
-        Select {
+        FolderSelect {
             horizontal-stretch: 1;
             label: "Папка медиатеки";
             options: Lib.folder-options;
             current-index <=> Lib.watch-folder;
-            container-color: Theme.color.surface-container-high;
         }
         Select {
             horizontal-stretch: 1;

@@ -6,20 +6,27 @@ import { Theme } from "../theme/tokens.slint";
 import { Icons } from "../theme/icons.slint";
 import { Icon } from "icon.slint";
 import { Label } from "label.slint";
+import { MenuBounds } from "menu.slint";
 import { Interactive } from "interactive.slint";
 
 component SelectItem inherits Interactive {
     in property <string> text;
     in property <bool> current;
+    in property <image> glyph;
+    in property <bool> has-icon;
 
     radius: 0;
     focusable: false;
     background: root.current ? Theme.color.secondary-container : transparent;
     accessible-role: list-item;
     accessible-label: root.text;
-    Label {
+    if root.has-icon: Icon {
         x: Theme.sp3;
-        width: parent.width - 2 * Theme.sp3;
+        source: root.glyph;
+    }
+    Label {
+        x: Theme.sp3 + (root.has-icon ? 28px : 0px);
+        width: parent.width - self.x - Theme.sp3;
         text: root.text;
         color: root.current ? Theme.color.on-secondary-container : Theme.color.on-surface;
     }
@@ -28,6 +35,9 @@ component SelectItem inherits Interactive {
 export component Select inherits VerticalLayout {
     in property <string> label;
     in property <[string]> options;
+    in property <length> popup-min-width;
+    in property <bool> has-option-icons;
+    pure callback option-icon(int) -> image;
     in-out property <int> current-index: -1;
     in property <string> placeholder: "Не выбрано";
     in property <bool> enabled: true;
@@ -95,9 +105,14 @@ export component Select inherits VerticalLayout {
         }
 
         HorizontalLayout {
+            padding-top: root.label == "" ? 0px : 12px;
             padding-left: Theme.sp4;
             padding-right: Theme.sp2;
             spacing: Theme.sp2;
+            if root.current-index >= 0 && root.current-index < root.options.length && root.has-option-icons: VerticalLayout {
+                alignment: center;
+                Icon { source: root.option-icon(root.current-index); }
+            }
             Label {
                 horizontal-stretch: 1;
                 text: root.current != "" ? root.current : root.placeholder;
@@ -116,10 +131,9 @@ export component Select inherits VerticalLayout {
 
         if root.label != "": Rectangle {
             x: Theme.sp3 - 4px;
-            y: -label-text.preferred-height / 2;
+            y: 2px;
             width: label-text.preferred-width + 8px;
             height: label-text.preferred-height;
-            background: root.container-color;
             label-text := Label {
                 text: root.label;
                 type-style: Theme.body-small;
@@ -128,9 +142,9 @@ export component Select inherits VerticalLayout {
         }
 
         popup := PopupWindow {
-            x: 0;
+            x: min(0px, MenuBounds.width - field.absolute-position.x - self.width - 8px);
             y: field.height + 2px;
-            width: field.width;
+            width: max(field.width, root.popup-min-width);
             height: min(root.options.length * root.item-height, 320px) + 16px;
             Rectangle {
                 // the popup content is created on every show(); appear one frame
@@ -165,6 +179,8 @@ export component Select inherits VerticalLayout {
                     padding-bottom: 8px;
                     for opt[i] in root.options: SelectItem {
                         text: opt;
+                        has-icon: root.has-option-icons;
+                        glyph: self.has-icon ? root.option-icon(i) : @image-url("");
                         height: root.item-height;
                         current: i == root.current-index;
                         clicked => {
@@ -181,6 +197,8 @@ export component Select inherits VerticalLayout {
                         width: list.visible-width;
                         for opt[i] in root.options: SelectItem {
                             text: opt;
+                        has-icon: root.has-option-icons;
+                        glyph: self.has-icon ? root.option-icon(i) : @image-url("");
                             height: root.item-height;
                             current: i == root.current-index;
                             clicked => {

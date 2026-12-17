@@ -70,6 +70,7 @@ export component TextField inherits VerticalLayout {
         }
 
         HorizontalLayout {
+            padding-top: root.label == "" ? 0px : 12px;
             padding-left: root.has-leading ? Theme.sp3 : Theme.sp4;
             padding-right: Theme.sp3;
             spacing: Theme.sp2;
@@ -133,10 +134,9 @@ export component TextField inherits VerticalLayout {
 
         if root.label != "": Rectangle {
             x: Theme.sp3 - 4px;
-            y: -label-text.preferred-height / 2;
+            y: 2px;
             width: label-text.preferred-width + 8px;
             height: label-text.preferred-height;
-            background: root.container-color;
             label-text := Label {
                 text: root.label;
                 type-style: Theme.body-small;

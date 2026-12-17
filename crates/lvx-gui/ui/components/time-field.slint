@@ -1,318 +1,70 @@
-// Time field with an M3 time picker popover: hour and minute selectors on
-// top, a 24-hour clock dial below (outer ring 1–12, inner ring 13–00;
-// minutes in fives, any minute by dragging). Choosing the hour moves on to
-// the minutes, «ОК» gives ЧЧ:ММ. Keyboard: ↑/↓ change, ←/→ switch, Enter.
-
+import { TimePickerPopup } from "std-widgets.slint";
 import { Theme } from "../theme/tokens.slint";
-import { Label } from "label.slint";
-import { Interactive } from "interactive.slint";
-import { Button, ButtonVariant } from "button.slint";
 import { Icons } from "../theme/icons.slint";
-import { PickerField, PopoverSurface } from "picker-field.slint";
+import { IconButton } from "icon-button.slint";
+import { Label } from "label.slint";
 import { MenuBounds } from "menu.slint";
+import { PickerField } from "picker-field.slint";
 
-global Clock {
+export struct ClockTime { hour: int, minute: int }
+export global ClockInput {
+    pure callback parse(string) -> ClockTime;
     public pure function two(n: int) -> string {
         return (n < 10 ? "0" : "") + n;
     }
 }
 
-component Selector inherits Interactive {
-    in property <string> text;
-    in property <bool> on;
-    width: 96px;
-    height: 72px;
-    radius: Theme.radius-s;
-    focusable: false;
-    background: root.on ? Theme.color.primary-container : Theme.color.surface-container-highest;
-    state-tint: root.on ? Theme.color.on-primary-container : Theme.color.on-surface;
-    accessible-role: button;
-    accessible-label: root.text;
-    Label {
-        width: parent.width;
-        height: parent.height;
-        horizontal-alignment: center;
-        text: root.text;
-        type-style: Theme.display-small;
-        color: root.on ? Theme.color.on-primary-container : Theme.color.on-surface;
-    }
-}
-
 export component TimeField inherits VerticalLayout {
     in property <string> label;
-    // -1: none
-    in property <int> hour: -1;
-    in property <int> minute: -1;
-    in property <string> placeholder: "ЧЧ:ММ";
+    in property <string> text;
+    property <ClockTime> parsed: ClockInput.parse(root.text);
+    in property <int> hour: root.parsed.hour;
+    in property <int> minute: root.parsed.minute;
     in property <bool> enabled: true;
+    in property <bool> clearable: false;
     in property <string> error;
-    in property <color> container-color: Theme.color.surface;
     callback picked(string);
 
-    // being chosen in the popover
-    property <int> h;
-    property <int> m;
-    property <bool> minutes;
-    property <length> pop-width: 280px;
-    property <length> pop-height: 456px;
-
-    function open() {
-        root.h = root.hour >= 0 ? root.hour : 0;
-        root.m = root.minute >= 0 ? root.minute : 0;
-        root.minutes = false;
-        popup.show();
-    }
-
-    function done() {
-        root.picked(Clock.two(root.h) + ":" + Clock.two(root.m));
-        popup.close();
-    }
-
-    function step(n: int) {
-        if root.minutes {
-            root.m = mod(root.m + n + 60, 60);
-        } else {
-            root.h = mod(root.h + n + 24, 24);
-        }
-    }
-
+    min-width: 126px;
     spacing: Theme.sp1;
-    min-width: 110px;
+    HorizontalLayout {
+        spacing: 2px;
+        field := PickerField {
+            min-width: 100px;
+            label: root.label;
+            enabled: root.enabled;
+            has-leading: false;
+            trailing-icon: Icons.schedule;
+            mono: true;
+            invalid: root.error != "";
+            value: root.hour >= 0 ? ClockInput.two(root.hour) + ":" + ClockInput.two(root.minute) : "";
+            placeholder: "—:—";
+            clicked => { picker.show(); }
 
-    field := PickerField {
-        label: root.label;
-        value: root.hour >= 0 ? Clock.two(root.hour) + ":" + Clock.two(root.minute) : "";
-        placeholder: root.placeholder;
-        enabled: root.enabled;
-        invalid: root.error != "";
-        mono: true;
-        container-color: root.container-color;
-        leading-icon: Icons.schedule;
-        trailing-icon: Icons.expand-more;
-        clicked => {
-            root.open();
-        }
-
-        popup := PopupWindow {
-            close-policy: close-on-click-outside;
-            x: field.absolute-position.x + root.pop-width + 8px > MenuBounds.width ? field.width - root.pop-width : 0;
-            y: field.absolute-position.y + field.height + root.pop-height + 12px > MenuBounds.height
-                ? max(8px - field.absolute-position.y, -root.pop-height - 4px) : field.height + 4px;
-            width: root.pop-width;
-            height: root.pop-height;
-            PopoverSurface {
-                keys := FocusScope {
-                    init => {
-                        self.focus();
-                    }
-                    key-pressed(e) => {
-                        if e.text == Key.UpArrow {
-                            root.step(1);
-                            return accept;
-                        }
-                        if e.text == Key.DownArrow {
-                            root.step(-1);
-                            return accept;
-                        }
-                        if e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.Tab {
-                            root.minutes = !root.minutes;
-                            return accept;
-                        }
-                        if e.text == Key.Return {
-                            root.done();
-                            return accept;
-                        }
-                        if e.text == Key.Escape {
-                            popup.close();
-                            return accept;
-                        }
-                        reject
-                    }
-                }
-                VerticalLayout {
-                    padding: Theme.sp6;
-                    padding-top: Theme.sp5;
-                    padding-bottom: Theme.sp3;
-                    spacing: Theme.sp4;
-                    alignment: start;
-                    Label {
-                        text: root.minutes ? "Минуты" : "Часы";
-                        type-style: Theme.label-medium;
-                        color: Theme.color.on-surface-variant;
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        spacing: Theme.sp1;
-                        Selector {
-                            text: Clock.two(root.h);
-                            on: !root.minutes;
-                            clicked => {
-                                root.minutes = false;
-                            }
-                        }
-                        Label {
-                            width: 20px;
-                            horizontal-alignment: center;
-                            text: ":";
-                            type-style: Theme.display-small;
-                        }
-                        Selector {
-                            text: Clock.two(root.m);
-                            on: root.minutes;
-                            clicked => {
-                                root.minutes = true;
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        dial := Rectangle {
-                            // centre, label rings (px)
-                            property <float> c: 116;
-                            property <float> r-out: 94;
-                            property <float> r-in: 60;
-                            // the hand: hours 0 and 13–23 on the inner ring
-                            property <bool> inner: !root.minutes && (root.h == 0 || root.h > 12);
-                            property <float> k: root.minutes ? root.m : mod(root.h, 12) * 5;
-                            property <float> r: self.inner ? self.r-in : self.r-out;
-                            property <float> sx: self.c + self.r * sin(self.k * 6deg);
-                            property <float> sy: self.c - self.r * cos(self.k * 6deg);
-
-                            function set-at(px: length, py: length) {
-                                let dx = px / 1px - self.c;
-                                let dy = py / 1px - self.c;
-                                let a = atan2(dx, -dy) / 1deg;
-                                let deg = a < 0 ? a + 360 : a;
-                                if root.minutes {
-                                    root.m = mod(round(deg / 6), 60);
-                                } else {
-                                    let k = mod(round(deg / 30), 12);
-                                    let on-inner = sqrt(dx * dx + dy * dy) < (self.r-in + self.r-out) / 2;
-                                    root.h = on-inner ? (k == 0 ? 0 : k + 12) : (k == 0 ? 12 : k);
-                                }
-                            }
-
-                            width: 232px;
-                            height: 232px;
-                            border-radius: 116px;
-                            background: Theme.color.surface-container-highest;
-                            accessible-role: slider;
-                            accessible-label: root.minutes ? "Минуты" : "Часы";
-                            accessible-value: root.minutes ? root.m : root.h;
-
-                            Path {
-                                width: 232px;
-                                height: 232px;
-                                viewbox-width: 232;
-                                viewbox-height: 232;
-                                stroke: Theme.color.primary;
-                                stroke-width: 2px;
-                                MoveTo {
-                                    x: 116;
-                                    y: 116;
-                                }
-                                LineTo {
-                                    x: dial.sx;
-                                    y: dial.sy;
-                                }
-                            }
-                            Rectangle {
-                                x: (dial.c - 4) * 1px;
-                                y: (dial.c - 4) * 1px;
-                                width: 8px;
-                                height: 8px;
-                                border-radius: 4px;
-                                background: Theme.color.primary;
-                            }
-                            Rectangle {
-                                x: (dial.sx - 20) * 1px;
-                                y: (dial.sy - 20) * 1px;
-                                width: 40px;
-                                height: 40px;
-                                border-radius: 20px;
-                                background: Theme.color.primary;
-                                // a minute between the fives: a dot in the selector
-                                Rectangle {
-                                    visible: root.minutes && mod(root.m, 5) != 0;
-                                    x: 17px;
-                                    y: 17px;
-                                    width: 6px;
-                                    height: 6px;
-                                    border-radius: 3px;
-                                    background: Theme.color.on-primary;
-                                }
-                            }
-                            // outer ring: 12, 1–11 or the minutes in fives
-                            for j in 12: Label {
-                                property <bool> on: root.minutes ? root.m == j * 5 : !dial.inner && mod(root.h, 12) == j;
-                                x: (dial.c + dial.r-out * sin(j * 30deg) - 20) * 1px;
-                                y: (dial.c - dial.r-out * cos(j * 30deg) - 20) * 1px;
-                                width: 40px;
-                                height: 40px;
-                                horizontal-alignment: center;
-                                text: root.minutes ? Clock.two(j * 5) : (j == 0 ? "12" : j);
-                                type-style: Theme.body-large;
-                                color: self.on ? Theme.color.on-primary : Theme.color.on-surface;
-                            }
-                            // inner ring: 00, 13–23 (hours only)
-                            for j in 12: Label {
-                                property <bool> on: dial.inner && mod(root.h, 12) == j;
-                                visible: !root.minutes;
-                                x: (dial.c + dial.r-in * sin(j * 30deg) - 20) * 1px;
-                                y: (dial.c - dial.r-in * cos(j * 30deg) - 20) * 1px;
-                                width: 40px;
-                                height: 40px;
-                                horizontal-alignment: center;
-                                text: j == 0 ? "00" : j + 12;
-                                type-style: Theme.body-medium;
-                                color: self.on ? Theme.color.on-primary : Theme.color.on-surface-variant;
-                            }
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                pointer-event(e) => {
-                                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
-                                        dial.set-at(self.mouse-x, self.mouse-y);
-                                    }
-                                    // the hour chosen: on to the minutes (M3)
-                                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && !root.minutes {
-                                        root.minutes = true;
-                                    }
-                                }
-                                moved => {
-                                    if self.pressed {
-                                        dial.set-at(self.mouse-x, self.mouse-y);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: end;
-                        spacing: Theme.sp2;
-                        Button {
-                            text: "Отмена";
-                            variant: ButtonVariant.text;
-                            clicked => {
-                                popup.close();
-                            }
-                        }
-                        Button {
-                            text: "ОК";
-                            variant: ButtonVariant.text;
-                            clicked => {
-                                root.done();
-                            }
-                        }
-                    }
+            picker := TimePickerPopup {
+                x: min(0px, MenuBounds.width - field.absolute-position.x - self.width - 8px);
+                y: field.absolute-position.y + field.height + self.height + 8px <= MenuBounds.height
+                    ? field.height + 4px : max(8px - field.absolute-position.y, -self.height - 4px);
+                title: root.label == "" ? "Выбрать время" : root.label;
+                use-24-hour-format: true;
+                time: { hour: max(0, root.hour), minute: max(0, root.minute), second: 0 };
+                accepted(value) => {
+                    root.picked(ClockInput.two(value.hour) + ":" + ClockInput.two(value.minute));
                 }
             }
         }
+        if root.clearable: IconButton {
+            width: 28px;
+            icon: Icons.close;
+            tooltip: "Очистить время";
+            enabled: root.enabled && root.hour >= 0;
+            clicked => { root.picked(""); }
+        }
     }
-
     if root.error != "": Label {
-        x: Theme.sp4;
         text: root.error;
         type-style: Theme.body-small;
         color: Theme.color.error;
+        wrap: word-wrap;
     }
 }

@@ -22,6 +22,11 @@ fn label(value: &str) -> &str {
 }
 
 pub fn connect(ui: &AppWindow) {
+    ui.global::<crate::shell::ClockInput>().on_parse(|value| {
+        use chrono::Timelike;
+        let parsed = ["%H:%M", "%H:%M:%S"].iter().find_map(|fmt| chrono::NaiveTime::parse_from_str(value.trim(), fmt).ok());
+        crate::shell::ClockTime { hour: parsed.map_or(-1, |t| t.hour() as i32), minute: parsed.map_or(-1, |t| t.minute() as i32) }
+    });
     let g = ui.global::<FormChoices>();
     g.on_slug(|s| crate::logic::slug::slug(&s).into());
     let weak = ui.as_weak();
@@ -70,6 +75,7 @@ pub fn refresh(c: &Ctx) {
     let Some(ui) = c.window() else { return };
     let mut values: Vec<String> =
         ["news", "idents", "commercials", "promos", "filler", "backgrounds", "maintenance"].map(str::to_string).to_vec();
+    values.extend(c.lib.own_categories.iter().map(|cat| cat.name.clone()));
     values.extend(c.model.library.iter().filter_map(|m| m.category.clone()));
     if let Ok(value) = serde_json::to_value((&c.model.rules, &c.model.graphics, &c.model.schedules)) {
         collect_categories(&value, &mut values);
@@ -82,6 +88,7 @@ pub fn refresh(c: &Ctx) {
     labels.push("Новая категория…".into());
     values.push(String::new());
     let g = ui.global::<FormChoices>();
+    g.set_category_icons(vec_model(values.iter().map(|name| super::categories::icon_of(c, name).into()).collect()));
     if g.get_category_values().iter().map(|s| s.to_string()).collect::<Vec<_>>() == values {
         return;
     }

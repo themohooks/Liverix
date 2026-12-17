@@ -14,6 +14,7 @@ flate2 = "1.1.10"
 image = { version = "0.25.10", default-features = false, features = ["ico", "jpeg", "png", "webp"] }
 lvx-core = { workspace = true }
 lvx-gfx = { workspace = true }
+lvx-media = { workspace = true }
 lvx-ui = { workspace = true }
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -171,6 +171,7 @@ export component EntryRowView inherits ListRow {
     }
 
     menu := Menu {
+        hidden-id: root.entry.can-montage ? "" : "video-edit";
         entries: [
             { id: "up", text: "Переместить выше", icon: Icons.arrow-upward, has-icon: true, enabled: root.draggable, shortcut: "Alt+↑" },
             { id: "down", text: "Переместить ниже", icon: Icons.arrow-downward, has-icon: true, enabled: root.draggable, shortcut: "Alt+↓" },
@@ -182,7 +183,7 @@ export component EntryRowView inherits ListRow {
             { id: "queue", text: "В очередь эфира", icon: Icons.queue-music, has-icon: true, enabled: !root.entry.missing, divider: true },
             { id: "play-now", text: "Показать сейчас…", icon: Icons.play-arrow, has-icon: true, enabled: !root.entry.missing },
             { id: "props", text: "Свойства в плейлисте", icon: Icons.tune, has-icon: true, enabled: true, divider: true },
-            { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: !root.entry.missing && root.entry.kind != "image" && root.entry.kind != "stream" },
+            { id: "video-edit", text: "Монтаж…", icon: Icons.movie, has-icon: true, enabled: true },
             { id: "remove", text: "Удалить из плейлиста", icon: Icons.delete, has-icon: true, enabled: true, danger: true, divider: true, shortcut: "Del" },
         ];
         activated(id) => {

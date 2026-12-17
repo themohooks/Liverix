@@ -1,3 +1,5 @@
+import { Icons } from "../theme/icons.slint";
+import { IconSet } from "../theme/icon-set.slint";
 import { Theme } from "../theme/tokens.slint";
 import { TextField } from "text-field.slint";
 
@@ -5,6 +7,18 @@ export global FormChoices {
     callback slug(string) -> string;
     in-out property <[string]> categories: ["Без категории"];
     in-out property <[string]> category-values: [""];
+    in property <[string]> category-icons;
+    public pure function category-icon(name: string, custom: string) -> image {
+        if custom != "" { return IconSet.icon(custom); }
+        if name == "news" { return IconSet.icon("newspaper"); }
+        if name == "commercials" { return Icons.campaign; }
+        if name == "promos" { return Icons.movie; }
+        if name == "backgrounds" { return Icons.image; }
+        if name == "maintenance" { return Icons.settings; }
+        if name == "idents" { return Icons.play-arrow; }
+        if name == "filler" { return Icons.video-library; }
+        return Icons.label;
+    }
     pure callback category-index(string) -> int;
     pure callback category-labels(string) -> string;
     callback toggle-category(string, string) -> string;
