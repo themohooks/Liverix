@@ -25,21 +25,32 @@ export component Interactive inherits Rectangle {
     property <bool> focus-from-keyboard: true;
 
     border-radius: min(radius, self.height / 2);
+    border-top-left-radius: self.border-radius;
+    border-top-right-radius: self.border-radius;
+    border-bottom-left-radius: self.border-radius;
+    border-bottom-right-radius: self.border-radius;
     clip: false;
 
+    // End segments override individual corners, so use the same shape for both effects.
     StateLayer {
         tint: root.state-tint;
         hovered: root.hovered;
         pressed: root.pressed;
         focused: root.keyboard-focus;
         enabled: root.enabled;
-        border-radius: root.border-radius;
+        border-top-left-radius: root.border-top-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
     }
 
     ripple := Ripple {
         tint: root.state-tint;
         held: root.pressed;
-        radius: root.border-radius;
+        border-top-left-radius: root.border-top-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
     }
 
     touch := TouchArea {
