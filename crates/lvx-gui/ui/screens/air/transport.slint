@@ -193,7 +193,7 @@ export component TransportBar inherits Rectangle {
                     menu-width: 340px;
                     entries: [
                         { id: "maintenance", text: "Прервать эфир на профилактику…", icon: Icons.warning, has-icon: true, enabled: root.live && !App.status.maintenance, danger: true },
-                        { id: "resume", text: "Возобновить эфир со сцены или передачи…", icon: Icons.play-arrow, has-icon: true, enabled: App.online },
+                        { id: "resume", text: "Возобновить эфир со сцены или передачи…", icon: Icons.play-arrow, has-icon: true, enabled: App.online && (App.status.maintenance || !root.live) },
                         { id: "clear-queue", text: "Очистить очередь оператора (" + App.status.manual-queue + ")", icon: Icons.delete, has-icon: true, enabled: App.status.manual-queue > 0, divider: true },
                         { id: "ads", text: "Рекламный блок…", icon: Icons.campaign, has-icon: true, enabled: true, divider: true },
                         { id: "graphics", text: "Графика…", icon: Icons.branding-watermark, has-icon: true, enabled: true },
