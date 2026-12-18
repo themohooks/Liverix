@@ -36,6 +36,12 @@
 | DELETE | `/jobs/{job}` | отменить идущую задачу или убрать завершённую из списка |
 | GET | `/tools/ffmpeg` | есть ли FFmpeg: `available`, `version`, `path`, `can_install` (для этой платформы есть сборка), `installed_by_us` |
 | POST | `/tools/ffmpeg/install` | (Admin) скачать FFmpeg в `tools/ffmpeg` проекта — фоновая задача `install_ffmpeg`; ответ `{"job": id}` |
+| GET | `/llm` | состояние локальной модели: `state` (`disabled`, `stopped`, `starting`, `ready`, `failed`), `url`, `model`, `pid`, последние строки вывода `log` — см. [llm.md](llm.md) |
+| POST | `/llm/start`, `/llm/stop` | (Admin) запустить `llama-server` и дождаться загрузки модели / остановить его |
+| GET/PUT | `/llm/config` | (Admin) раздел `[llm]`: PUT сохраняет его в `liverix.toml` и перезапускает работающий сервер; ключ API показывается как `***` |
+| POST | `/llm/chat` | (Operator) `{messages, max_tokens?, temperature?, …, json_schema?}` → `{content, finish, prompt_tokens, completion_tokens, tokens_per_second, elapsed_ms}`; сервер запускается сам |
+| POST | `/llm/ask` | (Operator) короткий вариант: `{prompt, system?, max_tokens?}` |
+| POST | `/llm/classify` | (Operator) `{text, labels}` → `{label}`, всегда один из `labels` |
 
 ## Обслуживание сервера
 

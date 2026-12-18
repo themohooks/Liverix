@@ -25,6 +25,9 @@ pub struct Engine {
     pub backup: crate::backup::Shared,
     /// How long service files are kept (changed through the admin API).
     pub retention: crate::storage::Shared,
+    /// The local language model (`[llm]`), started on demand or with the
+    /// program (`autostart`).
+    pub llm: Arc<lvx_llm::Llm>,
 }
 
 impl Engine {
@@ -57,7 +60,16 @@ impl Engine {
                 places(&root, &app, &backup.read().unwrap_or_else(|e| e.into_inner()), &list)
             });
         }
-        Ok(Engine { project_root: project.root, app: project.app, channels, jobs: Default::default(), backup, retention })
+        let llm = Arc::new(lvx_llm::Llm::new(project.app.llm.clone(), project.root.clone()));
+        if project.app.llm.enabled && project.app.llm.autostart {
+            let llm = llm.clone();
+            tokio::spawn(async move {
+                if let Err(e) = llm.start().await {
+                    tracing::warn!("LLM autostart failed: {e}");
+                }
+            });
+        }
+        Ok(Engine { project_root: project.root, app: project.app, channels, jobs: Default::default(), backup, retention, llm })
     }
 
     fn map(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, ChannelHandle>> {
@@ -215,6 +227,17 @@ impl Engine {
         Ok(())
     }
 
+    /// Change the local model settings: checked, written to `liverix.toml`
+    /// and applied (a running server Liverix started is restarted).
+    pub async fn set_llm_config(&self, cfg: lvx_core::config::LlmConfig) -> Result<()> {
+        cfg.check().map_err(EngineError::InvalidConfig)?;
+        let path = self.project_root.join(APP_FILE);
+        let mut app: lvx_core::config::AppConfig = files::read_toml(&path)?;
+        app.llm = cfg.clone();
+        files::write_toml(&path, &app)?;
+        self.llm.reconfigure(cfg).await.map_err(|e| EngineError::Other(e.to_string()))
+    }
+
     /// Where the service files of the project are.
     pub fn storage_places(&self) -> crate::storage::Places {
         places(&self.project_root, &self.app, &self.backup_config(), &self.channels())
@@ -233,6 +256,7 @@ impl Engine {
             }
         }
         let _ = tokio::task::spawn_blocking(lvx_gfx::web::shutdown_all).await;
+        self.llm.stop().await;
     }
 }
 

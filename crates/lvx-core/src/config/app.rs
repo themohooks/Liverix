@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::LlmConfig;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FfmpegConfig {
     /// ffmpeg executable (name in PATH or full path).
@@ -220,6 +222,9 @@ pub struct AppConfig {
     /// How long as-run logs, program logs and cached thumbnails are kept.
     #[serde(default)]
     pub retention: RetentionConfig,
+    /// Local language model (llama.cpp `llama-server`).
+    #[serde(default)]
+    pub llm: LlmConfig,
     /// Channel ids to load; empty = all directories in `channels/`.
     #[serde(default)]
     pub channels: Vec<String>,

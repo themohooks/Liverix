@@ -19,6 +19,7 @@
 //! | server settings, backups, storage | [`server`] |
 //! | the project's shared media library | [`shared`] |
 //! | simulcast premieres of a channel | [`simulcast`] |
+//! | local language model | [`llm`] |
 
 pub mod avatar;
 pub mod backgrounds;
@@ -32,6 +33,7 @@ pub mod guests;
 pub mod jobs;
 pub mod journal;
 pub mod library;
+pub mod llm;
 pub mod monitor;
 pub mod play;
 pub mod playlists;
@@ -164,6 +166,13 @@ pub fn router(state: AppState) -> Router {
         .route("/tools/ytdlp/install", post(download::install))
         .route("/tools/ffmpeg", get(download::ffmpeg_status))
         .route("/tools/ffmpeg/install", post(download::ffmpeg_install))
+        .route("/llm", get(llm::status))
+        .route("/llm/start", post(llm::start))
+        .route("/llm/stop", post(llm::stop))
+        .route("/llm/config", get(llm::get_config).put(llm::put_config))
+        .route("/llm/chat", post(llm::chat))
+        .route("/llm/ask", post(llm::ask))
+        .route("/llm/classify", post(llm::classify))
         .route(
             "/tools/ytdlp/login",
             get(download::get_login)

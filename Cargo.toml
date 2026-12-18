@@ -15,6 +15,7 @@ lvx-core = { path = "crates/lvx-core" }
 lvx-engine = { path = "crates/lvx-engine" }
 lvx-gfx = { path = "crates/lvx-gfx" }
 lvx-gui = { path = "crates/lvx-gui" }
+lvx-llm = { path = "crates/lvx-llm" }
 lvx-media = { path = "crates/lvx-media" }
 lvx-ui = { path = "crates/lvx-ui" }
 lvx-winres = { path = "crates/lvx-winres" }
