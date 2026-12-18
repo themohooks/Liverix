@@ -89,6 +89,8 @@ pub struct Runtime {
     on_air: Option<OnAir>,
     /// Item to resume once the encoder is back.
     resume: Option<Resume>,
+    /// The airing item is being restarted for new framing: not a new start.
+    reframing: bool,
     generation: u64,
     user_vars: HashMap<String, String>,
     lock: Option<InstanceLock>,
@@ -163,6 +165,7 @@ impl Runtime {
             opening: Default::default(),
             on_air: None,
             resume: None,
+            reframing: false,
             generation: 0,
             user_vars: HashMap::new(),
             lock: None,

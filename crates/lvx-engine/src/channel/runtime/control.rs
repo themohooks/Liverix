@@ -388,8 +388,15 @@ impl Runtime {
         if let Some(p) = &cur.play {
             p.stop();
         }
-        if !self.start_item(cur.item, target).await {
+        let aired_from = cur.aired_from;
+        self.reframing = true;
+        let ok = self.start_item(cur.item, target).await;
+        self.reframing = false;
+        if !ok {
             self.start_next().await;
+        } else if let Some(o) = self.on_air.as_mut() {
+            // the same as-run record goes on: it began at the first start
+            o.aired_from = aired_from;
         }
         true
     }

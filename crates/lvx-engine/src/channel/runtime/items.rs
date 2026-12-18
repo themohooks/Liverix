@@ -159,7 +159,9 @@ impl Runtime {
             Some(OnAir { item: item.clone(), started, aired_from: started, offset_ms, source, generation: self.generation, play: Some(play), framing });
         self.sync_graphics_config();
         self.update_graphics_state();
-        self.emit(Level::Info, EventKind::ItemStarted { item });
+        if !self.reframing {
+            self.emit(Level::Info, EventKind::ItemStarted { item });
+        }
         self.save_state();
         self.publish_status();
         true
