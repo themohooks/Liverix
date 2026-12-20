@@ -134,6 +134,12 @@ pub struct Cursor {
     pub pos: usize,
     /// How many full cycles were completed (drives reshuffling).
     pub cycle: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<u64>,
+}
+
+fn media_key(media: &str) -> u64 {
+    media.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
 impl Cursor {
@@ -144,6 +150,7 @@ impl Cursor {
         if order.is_empty() {
             return None;
         }
+        self.realign(pl, &order);
         if self.pos >= order.len() {
             if !pl.looped {
                 return None;
@@ -154,7 +161,19 @@ impl Cursor {
         }
         let idx = order[self.pos];
         self.pos += 1;
+        self.last = Some(media_key(&pl.entries[idx].media));
         Some(idx)
+    }
+
+    fn realign(&mut self, pl: &Playlist, order: &[usize]) {
+        let (Some(last), Some(prev)) = (self.last, self.pos.checked_sub(1)) else { return };
+        let is_last = |i: usize| media_key(&pl.entries[i].media) == last;
+        if order.get(prev).is_some_and(|&i| is_last(i)) {
+            return;
+        }
+        if let Some((p, _)) = order.iter().enumerate().filter(|(_, i)| is_last(**i)).min_by_key(|(p, _)| p.abs_diff(prev)) {
+            self.pos = p + 1;
+        }
     }
 }
 
@@ -179,6 +198,25 @@ mod tests {
         let got: Vec<_> = (0..5).map(|_| pl.entries[c.next(&pl, 1).unwrap()].media.clone()).collect();
         assert_eq!(got, ["a", "b", "c", "a", "b"]);
         assert_eq!(c.cycle, 1);
+    }
+
+    #[test]
+    fn goes_on_after_the_last_item_when_entries_shift() {
+        let take = |pl: &Playlist, c: &mut Cursor| pl.entries[c.next(pl, 1).unwrap()].media.clone();
+        let mut pl = Playlist::new("p").with_media(&["e1", "e2", "e3", "e4", "e5", "e6"]);
+        let mut c = Cursor::default();
+        for _ in 0..3 {
+            take(&pl, &mut c);
+        }
+        pl.entries.drain(..2);
+        assert_eq!(take(&pl, &mut c), "e4");
+        let mut pl = Playlist::new("p").with_media(&["a", "b", "c"]);
+        let mut c = Cursor::default();
+        take(&pl, &mut c);
+        take(&pl, &mut c);
+        pl.entries.insert(0, PlaylistEntry::new("new"));
+        assert_eq!(take(&pl, &mut c), "c");
+        assert_eq!(take(&pl, &mut c), "new");
     }
 
     #[test]
