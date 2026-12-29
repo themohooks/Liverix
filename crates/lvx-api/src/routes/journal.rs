@@ -54,6 +54,10 @@ fn needs_approval(label: &str) -> bool {
             | "Проверка медиатеки"
             | "Ночная проверка"
             | "Загрузка с сайта"
+            // videos never go on air by themselves
+            | "Новый видеоролик"
+            | "Изменение видеоролика"
+            | "Удаление видеоролика"
     )
 }
 
@@ -90,6 +94,9 @@ pub(crate) fn describe(method: &Method, rest: &str) -> Option<&'static str> {
         ("DELETE", ["playlists", _, "entries", _]) => "Удаление из плейлиста",
         ("POST", ["playlists", _, "move"]) => "Порядок в плейлисте",
         ("POST", ["playlists", _, "m3u"]) => "Импорт M3U в плейлист",
+        ("POST", ["videos"]) => "Новый видеоролик",
+        ("PUT", ["videos", _]) => "Изменение видеоролика",
+        ("DELETE", ["videos", _]) => "Удаление видеоролика",
         ("PUT", ["schedules"]) => "Расписание",
         ("PUT", ["rules"]) => "Правила",
         ("PUT", ["graphics"]) => "Графика",

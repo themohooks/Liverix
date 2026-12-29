@@ -1,0 +1,60 @@
+// "New video" dialog: a name and the playlist it is made of.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Dialog, DialogActions } from "../../components/dialog.slint";
+import { NameIdFields } from "../../components/name-id-fields.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { Select } from "../../components/select.slint";
+import { Videos } from "../../state/videos-state.slint";
+
+export component CreateVideoDialog inherits Dialog {
+    property <bool> ready: Videos.new-id != "" && Videos.new-id-error == "" && Videos.new-playlist >= 0;
+    open: Videos.create-open;
+    title: "Новый видеоролик";
+    text: "Плейлист, собранный в один видеофайл с графикой. Идентификатор — часть имени файла.";
+    has-icon: true;
+    icon: Icons.movie;
+    dismissed => {
+        Videos.create-open = false;
+    }
+
+    NameIdFields {
+        name <=> Videos.new-name;
+        identifier <=> Videos.new-id;
+        error: Videos.new-id-error;
+        reset: Videos.create-open;
+        id-edited(t) => {
+            Videos.validate-new-id(t);
+        }
+        accepted => {
+            if root.ready {
+                Videos.create();
+            }
+        }
+    }
+    Select {
+        label: "Плейлист";
+        options: Videos.playlists;
+        current-index <=> Videos.new-playlist;
+        placeholder: Videos.playlists.length == 0 ? "Сначала создайте плейлист" : "Выберите плейлист";
+        enabled: Videos.playlists.length > 0;
+        container-color: Theme.color.surface-container-high;
+    }
+    DialogActions {
+        Button {
+            text: "Отмена";
+            variant: ButtonVariant.text;
+            clicked => {
+                Videos.create-open = false;
+            }
+        }
+        Button {
+            text: "Создать";
+            enabled: root.ready;
+            clicked => {
+                Videos.create();
+            }
+        }
+    }
+}

@@ -123,6 +123,9 @@ pub struct AsRunRecord {
     pub started: WallTime,
     pub ended: WallTime,
     pub planned_duration_ms: Ms,
+    /// In point of the item in its file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seek_ms: Option<Ms>,
     pub played_ms: Ms,
     pub status: AsRunStatus,
     #[serde(default)]

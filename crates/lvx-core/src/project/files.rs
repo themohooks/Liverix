@@ -72,6 +72,7 @@ fn validate_settings(path: &Path, data: &[u8]) -> Result<()> {
         Some("rules.toml") => parse_toml::<crate::rules::RuleSet>(path, data).map(drop),
         Some("graphics.toml") => parse_toml::<crate::graphics::GraphicsConfig>(path, data).map(drop),
         Some("automation.json") => parse_json::<crate::automation::Automation>(path, data).map(drop),
+        Some("videos.json") => parse_json::<Vec<crate::video::VideoProject>>(path, data).map(drop),
         Some(super::LOCATION_FILE) if !Path::new(text(path, data)?.trim()).is_absolute() => {
             Err(CoreError::Invalid(format!("{} must specify an absolute channel directory", path.display())))
         }

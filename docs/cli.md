@@ -39,12 +39,16 @@ liverix [-p ПРОЕКТ] [-c КАНАЛ] [--token ТОКЕН] [--json] <ком�
 | `schedule duplicate ИЗ В` | копия шаблона дня |
 | `schedule exception ДАТА ШАБЛОН\|none` | исключение на дату |
 | `schedule export [FILE]` / `import FILE` | экспорт и импорт сетки (JSON) |
+| `video list` / `video render ID [--no-wait]` | сохранённые видеоролики; собрать ролик в файл (нужен работающий экземпляр) |
+| `export air --from ВРЕМЯ --to ВРЕМЯ [--fast] [--title T] [--to-library] [--preview] [--no-wait]` | отрезок эфира одним видеофайлом (нужен работающий экземпляр) |
 | `report [asrun\|stats] [--from] [--to] [--format table\|json\|csv] [--out FILE]` | журнал эфира и статистика |
 | `backup [--out FILE.zip]` / `restore FILE.zip [--force]` | резервная копия конфигурации |
 | `ctl …` | управление работающим экземпляром (ниже) |
 | `service install\|uninstall [--name N]` | служба Windows или systemd |
 
 Команды, которые меняют файлы (`media`, `playlist`, `schedule`), после сохранения просят работающий экземпляр перечитать конфигурацию.
+
+`video render` и `export air` ждут конца сборки и печатают путь к файлу; с `--no-wait` печатают номер задачи и завершаются. Время — `ГГГГ-ММ-ДДTЧЧ:ММ:СС`. `--preview` только показывает состав: сколько есть в записи, сколько будет собрано заново и что пропущено. `--fast` режет записи без перекодирования и требует записи всего отрезка. Подробно — [экспорт эфира и видеоролики](guides/video-export.md).
 
 ## ctl — управление эфиром через API
 
@@ -91,4 +95,8 @@ liverix -p /srv/tv report asrun --from 2026-10-01 --to 2026-10-31 --format csv -
 
 ```bash
 liverix -p /srv/tv --json ctl status
+```
+
+```bash
+liverix -p /srv/tv export air --from 2026-12-29T10:00:00 --to 2026-12-29T12:00:00 --title "Утренний эфир"
 ```

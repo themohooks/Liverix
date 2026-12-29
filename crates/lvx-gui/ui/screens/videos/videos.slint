@@ -1,0 +1,198 @@
+// Videos screen: the channel's videos | the selected one (contents with a
+// preview, graphics, clock, file), and the finished files. A narrow window
+// shows the list or the form.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { TabFade } from "../../components/tab-fade.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { IconButton } from "../../components/icon-button.slint";
+import { SegmentedButton } from "../../components/segmented-button.slint";
+import { Splitter } from "../../components/splitter.slint";
+import { StatusChip, StatusTone } from "../../components/indicators.slint";
+import { EmptyState } from "../../components/feedback.slint";
+import { Page, PageHeader } from "../../shell/page.slint";
+import { App } from "../../state/app-state.slint";
+import { Videos } from "../../state/videos-state.slint";
+import { VideoList } from "video-list.slint";
+import { VideoContents, VideoGraphics, VideoClock, VideoFormat, VideoProgress } from "video-form.slint";
+import { FilesTab } from "files.slint";
+
+component VideoTabs inherits SegmentedButton {
+    width: 340px;
+    segments: [{ text: "Ролики", icon: Icons.movie, has-icon: true }, { text: "Готовые файлы" }];
+    selected: Videos.tab;
+    changed(i) => {
+        Videos.tab = i;
+        Videos.tab-changed(i);
+    }
+}
+
+component VideoEditor inherits Rectangle {
+    // two columns in the contents; a flag, since a binding on the width
+    // would loop through the layout
+    property <bool> wide: true;
+    changed width => {
+        self.wide = self.width >= 780px;
+    }
+    if Videos.selected < 0: EmptyState {
+        icon: Icons.movie;
+        title: "Выберите ролик";
+        text: "Ролик собирается из плейлиста в отдельный видеофайл: с плашками, титрами и логотипом по правилам показа. На эфир это не влияет.";
+    }
+    if Videos.selected >= 0: sv := ScrollView {
+        content-width: self.visible-width;
+        horizontal-scrollbar-policy: always-off;
+        VerticalLayout {
+            width: sv.visible-width;
+            padding-right: Theme.sp3;
+            spacing: Theme.sp3;
+            alignment: start;
+            if Videos.progress >= 0: VideoProgress { }
+            VideoContents {
+                wide: root.wide;
+            }
+            VideoGraphics { }
+            VideoClock { }
+            VideoFormat { }
+        }
+    }
+}
+
+export component VideosScreen inherits Page {
+    property <bool> tabs-inline: !App.narrow && root.width >= 1160px;
+    VerticalLayout {
+        padding: Theme.sp4;
+        spacing: Theme.sp3;
+
+        PageHeader {
+            title: "Видеоролики";
+            if root.tabs-inline: VerticalLayout {
+                alignment: center;
+                VideoTabs { }
+            }
+            if Videos.tab == 0 && Videos.dirty && root.width >= 1240px: VerticalLayout {
+                alignment: center;
+                StatusChip {
+                    text: "Не сохранено";
+                    tone: StatusTone.warning;
+                    icon: Icons.edit;
+                }
+            }
+            if Videos.tab == 0 && Videos.selected >= 0: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.content-copy;
+                    tooltip: "Дублировать ролик";
+                    clicked => {
+                        Videos.duplicate();
+                    }
+                }
+            }
+            if Videos.tab == 0 && Videos.selected >= 0: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.delete;
+                    icon-tint: Theme.color.error;
+                    tooltip: "Удалить ролик";
+                    clicked => {
+                        Videos.remove();
+                    }
+                }
+            }
+            if Videos.tab == 0 && Videos.selected >= 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Сбросить";
+                    variant: ButtonVariant.text;
+                    enabled: Videos.dirty;
+                    clicked => {
+                        Videos.revert();
+                    }
+                }
+            }
+            if Videos.tab == 0 && Videos.selected >= 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Сохранить";
+                    icon: Icons.save;
+                    has-icon: true;
+                    variant: ButtonVariant.tonal;
+                    enabled: Videos.dirty;
+                    tooltip: "Ctrl+S";
+                    clicked => {
+                        Videos.save();
+                    }
+                }
+            }
+            if Videos.tab == 0 && Videos.selected >= 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Собрать видео";
+                    icon: Icons.movie;
+                    has-icon: true;
+                    enabled: App.online && Videos.progress < 0 && Videos.plan-error == "";
+                    tooltip: "Сохранить и собрать файл в фоне; эфир не прерывается";
+                    clicked => {
+                        Videos.render();
+                    }
+                }
+            }
+        }
+        if !root.tabs-inline: HorizontalLayout {
+            VideoTabs { }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        if Videos.tab == 1: TabFade {
+            vertical-stretch: 1;
+            FilesTab { }
+        }
+        if Videos.tab == 0 && !App.narrow: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.sp1;
+            VideoList {
+                width: min(Videos.list-width, root.width * 0.4);
+            }
+            Splitter {
+                size <=> Videos.list-width;
+                minimum: 240px;
+                maximum: 480px;
+                committed(s) => {
+                    App.panel-resized("videos.list", s);
+                }
+            }
+            VideoEditor {
+                horizontal-stretch: 1;
+            }
+        }
+        if Videos.tab == 0 && App.narrow && Videos.selected < 0: TabFade {
+            vertical-stretch: 1;
+            VideoList { }
+        }
+        if Videos.tab == 0 && App.narrow && Videos.selected >= 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.sp2;
+            HorizontalLayout {
+                Button {
+                    text: "Все ролики";
+                    icon: Icons.chevron-left;
+                    has-icon: true;
+                    variant: ButtonVariant.text;
+                    clicked => {
+                        Videos.select(-1);
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+            VideoEditor {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

@@ -29,7 +29,16 @@ pub fn config_files(root: &Path) -> Vec<PathBuf> {
     dirs.sort_by_key(|e| e.file_name());
     for e in dirs {
         let rel = PathBuf::from(CHANNELS_DIR).join(e.file_name());
-        for f in ["channel.toml", "library.json", "schedule.toml", "rules.toml", "graphics.toml", "automation.json", "state/state.json"] {
+        for f in [
+            "channel.toml",
+            "library.json",
+            "schedule.toml",
+            "rules.toml",
+            "graphics.toml",
+            "automation.json",
+            "videos.json",
+            "state/state.json",
+        ] {
             if files::exists(&root.join(&rel).join(f)) {
                 out.push(rel.join(f));
             }

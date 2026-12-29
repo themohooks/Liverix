@@ -71,6 +71,7 @@ liverix -p "D:/TV/MyChannel" playlist import morning "D:/TV/Import/list.m3u"
 ## Подробные сценарии
 
 - [Как закреплять, дублировать и временно исключать строки плейлиста](playlist-operations.md)
+- [Как собрать видеоролик из плейлиста и экспортировать эфир](video-export.md)
 
 ---
 

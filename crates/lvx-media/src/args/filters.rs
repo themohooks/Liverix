@@ -5,7 +5,7 @@ use lvx_core::media::MediaDisplay;
 use lvx_core::media::display::Rotate;
 
 use super::color::ffmpeg_color;
-use super::{fps_str, secs};
+use super::{Pace, fps_str, secs};
 
 /// Video normalisation: per-item clean-up and picture settings, size,
 /// aspect handling, SAR, fps, pixel format, optional fades (relative to the
@@ -14,7 +14,7 @@ use super::{fps_str, secs};
 /// The result goes between `[in]` and `[out]` labels of a filter graph; the
 /// blurred-background mode splits the stream internally.
 pub fn video_chain(v: &VideoFormat, d: &MediaDisplay, fade_in_ms: i64, fade_out_ms: i64, dur_ms: i64) -> String {
-    video_chain_with(v, d, fade_in_ms, fade_out_ms, dur_ms, (None, None))
+    video_chain_with(v, d, fade_in_ms, fade_out_ms, dur_ms, (None, None), Pace::Live)
 }
 
 /// [`video_chain`] with extra filters: `extra.0` first of all, `extra.1`
@@ -26,6 +26,7 @@ pub fn video_chain_with(
     fade_out_ms: i64,
     dur_ms: i64,
     extra: (Option<String>, Option<String>),
+    pace: Pace,
 ) -> String {
     let (w, h) = (v.width, v.height);
     let mut pre = source_filters(d);
@@ -68,6 +69,10 @@ pub fn video_chain_with(
     // at item boundaries in the encoder)
     f.push("setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709".into());
     f.push(format!("fps={}:start_time=0", fps_str(v.fps)));
+    if pace == Pace::Offline {
+        // a picture shorter than the item stays on its last frame
+        f.push("tpad=stop=-1:stop_mode=clone".into());
+    }
     f.push("format=yuv420p".into());
     if fade_in_ms > 0 {
         f.push(format!("fade=t=in:st=0:d={}", secs(fade_in_ms)));

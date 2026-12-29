@@ -43,6 +43,8 @@ fn prepare(mut data: ChannelData, root: &Path, parts: &Parts) -> (ChannelData, V
     }
     if !parts.playlists {
         data.playlists.clear();
+        // videos are made of playlists
+        data.videos.clear();
     }
     if !parts.schedules {
         data.schedules = Default::default();
@@ -52,6 +54,7 @@ fn prepare(mut data: ChannelData, root: &Path, parts: &Parts) -> (ChannelData, V
     }
     if !parts.graphics {
         data.graphics = Default::default();
+        data.videos.iter_mut().for_each(|v| v.graphics = Default::default());
     }
     let mut files = Vec::new();
     if parts.media {

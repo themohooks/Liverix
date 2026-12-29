@@ -34,7 +34,14 @@ fn managed_name(path: &Path) -> Option<&str> {
     let name = path.file_name()?.to_str()?;
     matches!(
         name,
-        super::APP_FILE | "channel.toml" | "schedule.toml" | "rules.toml" | "graphics.toml" | "automation.json" | super::LOCATION_FILE
+        super::APP_FILE
+            | "channel.toml"
+            | "schedule.toml"
+            | "rules.toml"
+            | "graphics.toml"
+            | "automation.json"
+            | "videos.json"
+            | super::LOCATION_FILE
     )
     .then_some(name)
 }

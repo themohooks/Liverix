@@ -1,0 +1,204 @@
+// Videos made of a playlist with graphics over it (src/bridge/videos/),
+// the finished files, and the export of a stretch of the air
+// (src/bridge/air_export.rs).
+
+import { DateValue } from "../components/date-field.slint";
+
+// File format of a video: indexes of the lists shown (src/bridge/format.rs).
+export struct FormatForm {
+    container: int,
+    codec: int,
+    size: int,
+    fps: int,
+    quality: int,
+    speed: int,
+    audio: int,
+}
+
+export struct VideoRow {
+    id: string,
+    title: string,
+    // playlist and its length
+    detail: string,
+    problem: string,
+    // a render of it is running: 0..1, -1 none
+    progress: float,
+}
+
+// One item of the video, in order.
+export struct VideoItemRow {
+    title: string,
+    at: string,
+    duration: string,
+    // it is the one the preview shows
+    current: bool,
+}
+
+// A rule of the channel graphics, on or off in this video.
+export struct VideoRuleRow {
+    id: string,
+    name: string,
+    element: string,
+    on: bool,
+}
+
+export struct ExportRow {
+    name: string,
+    detail: string,
+    // name of the media library item made of it
+    media: string,
+}
+
+export global Videos {
+    // 0 videos, 1 finished files
+    in-out property <int> tab;
+    callback tab-changed(int);
+    in property <[VideoRow]> rows;
+    in property <int> selected: -1;
+    in property <bool> dirty;
+    in-out property <string> query;
+    callback query-edited();
+    in-out property <length> list-width: 320px;
+
+    // the form: the selected video's draft
+    in-out property <string> f-name;
+    in property <string> f-id;
+    in property <[string]> playlists;
+    in-out property <int> f-playlist: -1;
+    // time of day on the clock of the video: 0 the moment it is made, 1 set
+    in-out property <int> f-clock;
+    in-out property <string> f-start;
+    in property <string> e-start;
+    in-out property <FormatForm> f-format;
+    in property <[string]> sizes;
+    in property <[string]> rates;
+    in property <[string]> qualities;
+    in property <[string]> speeds;
+    in property <[string]> sounds;
+    in-out property <bool> f-library;
+
+    // what it is made of
+    in property <string> summary;
+    in property <[VideoItemRow]> items;
+    in property <[string]> warnings;
+    in property <string> plan-error;
+    in property <float> duration-ms;
+
+    // graphics
+    in property <string> gfx-summary;
+    in-out property <bool> gfx-channel: true;
+    in property <[VideoRuleRow]> rules;
+    in property <string> rules-summary;
+
+    // preview frame
+    in-out property <float> at-ms;
+    in property <string> at-text;
+    in property <string> at-title;
+    in property <image> frame;
+    in property <bool> has-frame;
+    in property <bool> frame-loading;
+    in property <string> frame-error;
+
+    // the render of the selected video: 0..1, -1 none
+    in property <float> progress: -1;
+    in property <string> progress-text;
+
+    // finished files
+    in property <[ExportRow]> files;
+    in property <bool> files-loading;
+    // the server runs on this computer: files open here
+    in property <bool> local: true;
+
+    // "new video" dialog
+    in-out property <bool> create-open;
+    in-out property <string> new-name;
+    in-out property <string> new-id;
+    in property <string> new-id-error;
+    in-out property <int> new-playlist: -1;
+
+    callback select(int);
+    callback open-create();
+    callback validate-new-id(string);
+    callback create();
+    callback duplicate();
+    callback remove();
+    callback form-changed();
+    callback seek(float);
+    // the preview jumps to item `i`
+    callback go-to(int);
+    callback channel-toggled(bool);
+    callback rule-toggled(string, bool);
+    callback open-graphics();
+    callback save();
+    callback revert();
+    callback render();
+    callback cancel-render();
+    callback files-reload();
+    // "open", "reveal", "download", "delete"
+    callback file-action(string, string);
+}
+
+// Where a part of the exported air comes from.
+export struct SpanRow {
+    // "recording", "log", "plan", "missing"
+    source: string,
+    title: string,
+    time: string,
+    // share of the whole length, for the strip
+    share: float,
+}
+
+export global AirExport {
+    in-out property <bool> open;
+    // 0 today, 1 interval, 2 a programme of the log
+    in-out property <int> range;
+    in property <DateValue> today;
+    in property <DateValue> from-date;
+    in property <DateValue> to-date;
+    in-out property <string> from-time;
+    in-out property <string> to-time;
+    in property <string> e-from;
+    in property <string> e-to;
+    // programmes that aired on the chosen day
+    in property <DateValue> log-date;
+    in property <[string]> programmes;
+    in-out property <int> programme: -1;
+    in property <bool> programmes-loading;
+
+    // what the stretch is made of
+    in property <bool> loading;
+    in property <[SpanRow]> spans;
+    in property <string> summary;
+    in property <string> recorded;
+    in property <string> rebuilt;
+    in property <string> planned;
+    in property <string> missing;
+    in property <[string]> warnings;
+    in property <string> error;
+    in property <bool> ready;
+
+    // 0 exact, 1 fast
+    in-out property <int> mode;
+    in property <bool> can-fast;
+    in-out property <bool> x-format;
+    in-out property <FormatForm> f-format;
+    in property <[string]> sizes;
+    in property <[string]> rates;
+    in property <[string]> qualities;
+    in property <[string]> speeds;
+    in property <[string]> sounds;
+    in property <string> format-summary;
+    in-out property <bool> x-spans;
+    in-out property <string> title;
+    in-out property <bool> to-library;
+
+    // range to open on, -1: as it was
+    callback show(int);
+    callback range-changed(int);
+    // "from", "to", "log"; ДД.ММ.ГГГГ
+    callback date-picked(string, string);
+    callback time-edited();
+    callback programme-picked(int);
+    callback format-changed();
+    callback start();
+}

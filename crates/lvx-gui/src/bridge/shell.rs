@@ -14,8 +14,8 @@ use crate::prefs::ThemeMode as PrefTheme;
 use crate::shell::{App, AppWindow, StatusInfo, Theme, ThemeMode};
 
 /// Section ids in navigation order (Ctrl+1…0 follow it as well).
-pub const SECTIONS: [&str; 11] =
-    ["air", "playlists", "library", "scenes", "schedule", "rules", "graphics", "sources", "stats", "log", "settings"];
+pub const SECTIONS: [&str; 12] =
+    ["air", "playlists", "videos", "library", "scenes", "schedule", "rules", "graphics", "sources", "stats", "log", "settings"];
 
 thread_local! {
     static CLOCK: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
@@ -97,6 +97,7 @@ pub fn connect(ui: &AppWindow) {
     g.on_shortcut(|name| {
         with(move |c| match c.section().as_str() {
             "playlists" => super::playlists::shortcut(c, name.as_str()),
+            "videos" => super::videos::shortcut(c, name.as_str()),
             "library" => super::library::shortcut(c, name.as_str()),
             "schedule" => super::schedule::shortcut(c, name.as_str()),
             "rules" => super::rules::shortcut(c, name.as_str()),
@@ -227,7 +228,7 @@ pub fn navigate(c: &mut Ctx, id: &str) {
     c.prefs.save();
     // documents may have changed elsewhere (CLI, other operator); own
     // changes reload by themselves, so quick tab switching need not
-    if matches!(id, "playlists" | "library" | "scenes" | "schedule" | "rules" | "graphics" | "sources")
+    if matches!(id, "playlists" | "videos" | "library" | "scenes" | "schedule" | "rules" | "graphics" | "sources")
         && !c.loaded_within(Duration::from_secs(5))
     {
         c.reload_changed();
@@ -259,6 +260,9 @@ pub fn navigate(c: &mut Ctx, id: &str) {
         if c.window().is_some_and(|ui| ui.global::<crate::shell::Scenes>().get_tab() > 0) {
             super::rules::opened(c, "scenes");
         }
+    }
+    if id == "videos" {
+        super::videos::opened(c);
     }
     if id == "settings" {
         super::settings::opened(c);

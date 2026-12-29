@@ -164,6 +164,7 @@ mod tests {
             started: t + chrono::Duration::seconds(dev_s),
             ended: t + chrono::Duration::seconds(dev_s + 30),
             planned_duration_ms: 30_000,
+            seek_ms: None,
             played_ms: 30_000,
             status,
             note: String::new(),

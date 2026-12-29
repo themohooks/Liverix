@@ -10,6 +10,7 @@
 //! * [`download`] — downloading videos from sites with yt-dlp
 //! * [`ffmpeg_tool`] — checking FFmpeg and downloading a build when it is missing
 //! * [`edit`] — video editor: rendering an edited copy of a library video
+//! * [`export`] — video files: playlists with graphics, stretches of the air
 //! * [`jobs`] — background jobs with progress
 //! * [`transfer`] — channel export / import (ZIP)
 //! * [`stats`] — reports and CSV export
@@ -25,6 +26,7 @@ pub mod edit;
 pub mod engine;
 pub mod epg;
 pub mod error;
+pub mod export;
 pub mod ffmpeg_tool;
 pub mod google_fonts;
 pub mod jobs;

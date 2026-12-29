@@ -16,6 +16,7 @@ import { IconButton } from "../../components/icon-button.slint";
 import { Badge } from "../../components/indicators.slint";
 import { EmptyState, LinearProgress } from "../../components/feedback.slint";
 import { Page, PageHeader } from "../../shell/page.slint";
+import { AirExport } from "../../state/videos-state.slint";
 import { Log } from "../../state/log-state.slint";
 import { LogLineView, JournalLineView, ProposalLineView, NightLineView } from "log-row.slint";
 import { TextField } from "../../components/text-field.slint";
@@ -62,6 +63,15 @@ export component LogScreen inherits Page {
             title: "Журнал событий";
             if root.width >= 1300px: LogTabs {
                 width: 820px;
+            }
+            Button {
+                text: "Экспорт эфира…";
+                has-icon: true;
+                icon: Icons.movie;
+                variant: ButtonVariant.tonal;
+                clicked => {
+                    AirExport.show(2);
+                }
             }
         }
         if root.width < 1300px: HorizontalLayout {

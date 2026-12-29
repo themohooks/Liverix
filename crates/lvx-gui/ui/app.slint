@@ -24,6 +24,7 @@ import { Chan } from "state/channels-state.slint";
 import { Jobs } from "state/jobs-state.slint";
 import { ServerFiles } from "state/server-files-state.slint";
 import { Src } from "state/sources-state.slint";
+import { Videos, AirExport } from "state/videos-state.slint";
 import { Picker } from "state/picker-state.slint";
 import { Air } from "state/air-state.slint";
 import { Lib } from "state/library-state.slint";
@@ -43,6 +44,9 @@ import { MaintenanceDialog } from "screens/air/maintenance-dialog.slint";
 import { Gallery } from "screens/gallery/gallery.slint";
 import { AirScreen } from "screens/air/air.slint";
 import { PlaylistsScreen } from "screens/playlists/playlists.slint";
+import { VideosScreen } from "screens/videos/videos.slint";
+import { CreateVideoDialog } from "screens/videos/create-dialog.slint";
+import { AirExportDialog } from "screens/air/export-dialog.slint";
 import { CreatePlaylistDialog } from "screens/playlists/create-dialog.slint";
 import { LibraryScreen } from "screens/library/library.slint";
 import { ImportDialog } from "screens/library/import-dialog.slint";
@@ -96,6 +100,7 @@ export { Jobs, JobRow } from "state/jobs-state.slint";
 export { ServerFiles, ServerEntry } from "state/server-files-state.slint";
 export { Picker, PickRow } from "state/picker-state.slint";
 export { Scenes, SceneItemRow, MusicRow, TrackRow, SceneGfxRow } from "state/scenes-state.slint";
+export { Videos, AirExport, VideoRow, VideoItemRow, VideoRuleRow, ExportRow, SpanRow, FormatForm } from "state/videos-state.slint";
 export { NotifyWindow, Popups, NoticeRow } from "shell/notify-window.slint";
 export { CrashWindow } from "shell/crash-window.slint";
 export { ConnectWindow, SavedServer } from "shell/connect-window.slint";
@@ -192,7 +197,7 @@ export component AppWindow inherits Window {
                     current: App.section;
                     expanded <=> App.nav-expanded;
                     unsaved(id) => {
-                        id == "playlists" ? Pl.dirty : id == "schedule" ? Grid.dirty : id == "graphics" ? Gfx.dirty
+                        id == "playlists" ? Pl.dirty : id == "videos" ? Videos.dirty : id == "schedule" ? Grid.dirty : id == "graphics" ? Gfx.dirty
                             : id == "scenes" ? Scenes.dirty || (Rules.dirty && Rules.scope == "scenes")
                             : id == "rules" ? Rules.dirty && Rules.scope != "scenes" : false
                     }
@@ -220,6 +225,7 @@ export component AppWindow inherits Window {
                     }
                     if App.section == "air": AirScreen { }
                     if App.section == "playlists": PlaylistsScreen { }
+                    if App.section == "videos": VideosScreen { }
                     if App.section == "library": LibraryScreen { }
                     if App.section == "scenes": ScenesScreen { }
                     if App.section == "schedule": ScheduleScreen { }
@@ -250,6 +256,10 @@ export component AppWindow inherits Window {
     }
 
     if Pl.create-open: CreatePlaylistDialog { }
+
+    if Videos.create-open: CreateVideoDialog { }
+
+    if AirExport.open: AirExportDialog { }
 
     if Lib.import-open: ImportDialog { }
     if Lib.watch-open: WatchDialog { }

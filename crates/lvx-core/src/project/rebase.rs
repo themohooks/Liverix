@@ -3,12 +3,27 @@
 //! folder moves (id changed, channel duplicated or imported).
 
 use super::{CHANNELS_DIR, ChannelData};
-use crate::graphics::ElementKind;
+use crate::graphics::{ElementKind, GraphicsConfig};
 
 /// Stored-path prefix of files kept in a channel's own folder
 /// (`channels/<id>/`).
 pub fn channel_prefix(id: &str) -> String {
     format!("{CHANNELS_DIR}/{id}/")
+}
+
+/// Pictures and fonts of graphics elements.
+fn graphics_paths(g: &mut GraphicsConfig, f: &mut impl FnMut(&mut String)) {
+    for e in &mut g.elements {
+        if let ElementKind::Image { path } = &mut e.kind {
+            f(path);
+        }
+        if let Some(img) = e.kind.shape_mut().and_then(|s| s.image.as_mut()) {
+            f(img);
+        }
+        for font in e.kind.styles_mut().into_iter().filter_map(|s| s.font.as_mut()) {
+            f(font);
+        }
+    }
 }
 
 impl ChannelData {
@@ -17,16 +32,9 @@ impl ChannelData {
         for m in &mut self.library.items {
             f(&mut m.path);
         }
-        for e in &mut self.graphics.elements {
-            if let ElementKind::Image { path } = &mut e.kind {
-                f(path);
-            }
-            if let Some(img) = e.kind.shape_mut().and_then(|s| s.image.as_mut()) {
-                f(img);
-            }
-            for font in e.kind.styles_mut().into_iter().filter_map(|s| s.font.as_mut()) {
-                f(font);
-            }
+        graphics_paths(&mut self.graphics, &mut f);
+        for v in &mut self.videos {
+            graphics_paths(&mut v.graphics, &mut f);
         }
         let fb = &mut self.config.fallback;
         for p in [&mut fb.image, &mut fb.media].into_iter().flatten() {

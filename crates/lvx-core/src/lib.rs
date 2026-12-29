@@ -22,6 +22,7 @@ pub mod rundown;
 pub mod schedule;
 pub mod smart;
 pub mod validate;
+pub mod video;
 
 pub use duration::Dur;
 pub use error::{CoreError, Result};

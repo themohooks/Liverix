@@ -550,6 +550,89 @@ async fn graphics_editor_atlas_preserves_layers_and_legacy_png_requests() {
     }
 }
 
+#[tokio::test]
+async fn videos_are_kept_and_planned() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let videos = "/api/v1/channels/main/videos";
+    let ok = |(st, body): (StatusCode, String)| {
+        assert_eq!(st, StatusCode::OK, "{body}");
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()
+    };
+    ok(call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"p","name":"P","entries":[{"media":"a"},{"media":"a"}]}"#)).await);
+    ok(call(&app, "POST", videos, None, Some(r#"{"id":"v","name":"Ролик","playlist":"p","start":"10:00:00"}"#)).await);
+    // the same id, a bad id, a bad format, a rule without its element
+    for bad in [
+        r#"{"id":"v","playlist":"p"}"#,
+        r#"{"id":"../v","playlist":"p"}"#,
+        r#"{"id":"w","playlist":"p","format":{"crf":99}}"#,
+        r#"{"id":"w","playlist":"p","graphics":{"rules":[{"id":"r","element":"gone"}]}}"#,
+    ] {
+        let (st, body) = call(&app, "POST", videos, None, Some(bad)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    let list = ok(call(&app, "GET", videos, None, None).await);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let plan = ok(call(&app, "GET", &format!("{videos}/v/plan"), None, None).await);
+    assert_eq!(plan["duration_ms"], 120_000);
+    assert_eq!(plan["items"].as_array().unwrap().len(), 2);
+    // a project not saved yet is planned as it is
+    ok(call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"one","entries":[{"media":"a"}]}"#)).await);
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(r#"{"id":"v","playlist":"one"}"#)).await);
+    assert_eq!(plan["duration_ms"], 60_000);
+    let mut v = ok(call(&app, "GET", &format!("{videos}/v"), None, None).await);
+    v["hidden_rules"] = serde_json::json!(["logo"]);
+    ok(call(&app, "PUT", &format!("{videos}/v"), None, Some(&v.to_string())).await);
+    assert_eq!(ok(call(&app, "GET", &format!("{videos}/v"), None, None).await)["hidden_rules"][0], "logo");
+    ok(call(&app, "DELETE", &format!("{videos}/v"), None, None).await);
+    for (method, uri) in [("GET", "/v"), ("DELETE", "/v"), ("GET", "/v/plan"), ("POST", "/v/render"), ("GET", "/v/frame.jpg")] {
+        let (st, body) = call(&app, method, &format!("{videos}{uri}"), None, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{method} {uri}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn air_export_says_what_there_is() {
+    let dir = project(vec![ApiToken { name: "view".into(), token: "v".into(), role: Role::Viewer }]);
+    let app = app(&dir).await;
+    let base = "/api/v1/channels/main/export/air";
+    let past = r#"{"from":"2020-01-01T10:00:00","to":"2020-01-01T11:00:00"}"#;
+    let (st, body) = call(&app, "POST", &format!("{base}/preview"), Some("v"), Some(past)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((&v["duration_ms"], &v["fast"]), (&0.into(), &false.into()));
+    let (st, _) = call(&app, "POST", base, Some("v"), Some(past)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let backwards = r#"{"from":"2020-01-01T11:00:00","to":"2020-01-01T10:00:00"}"#;
+    let (st, _) = call(&app, "POST", &format!("{base}/preview"), Some("v"), Some(backwards)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn exported_files_are_served_from_their_folder_only() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let exports = "/api/v1/channels/main/exports";
+    let (st, body) = call(&app, "GET", exports, None, None).await;
+    assert_eq!((st, body.as_str()), (StatusCode::OK, "[]"));
+    let channel = Project::load(dir.path()).unwrap().channel_mut("main").unwrap().dir.clone();
+    std::fs::create_dir_all(channel.join("exports")).unwrap();
+    std::fs::write(channel.join("exports/a.mp4"), b"video").unwrap();
+    std::fs::write(channel.join("exports/b.mp4.part"), b"half").unwrap();
+    let (_, body) = call(&app, "GET", exports, None, None).await;
+    assert!(body.contains("a.mp4") && !body.contains("b.mp4"), "{body}");
+    assert_eq!(call(&app, "GET", &format!("{exports}/a.mp4"), None, None).await, (StatusCode::OK, "video".into()));
+    for bad in ["b.mp4.part", "..%2Fchannel.toml", "%2E%2E%5Cchannel.toml"] {
+        for method in ["GET", "DELETE"] {
+            let (st, _) = call(&app, method, &format!("{exports}/{bad}"), None, None).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{method} {bad}");
+        }
+    }
+    assert!(channel.join("channel.toml").exists());
+    assert_eq!(call(&app, "DELETE", &format!("{exports}/a.mp4"), None, None).await.0, StatusCode::OK);
+    assert!(!channel.join("exports/a.mp4").exists());
+}
+
 async fn call_full(
     app: &axum::Router,
     method: &str,

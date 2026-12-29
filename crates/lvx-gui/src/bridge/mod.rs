@@ -12,6 +12,7 @@
 //! [`thumbs`] (media thumbnails).
 
 pub mod air;
+pub mod air_export;
 pub mod archive;
 pub mod automation;
 pub mod avatars;
@@ -22,6 +23,7 @@ pub mod cues;
 pub mod download;
 pub mod editor;
 pub mod encoder;
+mod export_format;
 pub mod ffmpeg;
 pub mod folders;
 mod forms;
@@ -58,6 +60,7 @@ pub mod system;
 mod telegram;
 pub mod thumbs;
 pub mod update;
+pub mod videos;
 pub mod watch;
 
 use std::cell::RefCell;
@@ -121,6 +124,8 @@ pub struct Ctx {
     pub src: sources::SourcesState,
     pub picker: picker::PickerState,
     pub scenes: scenes::ScenesState,
+    pub videos: videos::VideosState,
+    pub air_export: air_export::AirExportState,
     pub notify: notifications::NotifyState,
     pub avatars: avatars::Avatars,
     pub system: system::SystemState,
@@ -220,6 +225,8 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         src: Default::default(),
         picker: Default::default(),
         scenes: Default::default(),
+        videos: Default::default(),
+        air_export: Default::default(),
         avatars: Default::default(),
         notify: Default::default(),
         system: Default::default(),
@@ -262,6 +269,8 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     system::connect(ui);
     sources::connect(ui);
     scenes::connect(ui);
+    videos::connect(ui);
+    air_export::connect(ui);
     encoder::connect(ui);
     record::connect(ui);
     settings::connect(ui);
@@ -285,6 +294,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         listen::apply_prefs(c);
         preview::apply_prefs(c);
         playlists::apply_prefs(c);
+        videos::apply_prefs(c);
         library::apply_prefs(c);
         c.load_channels();
         ffmpeg::check(c);
@@ -524,12 +534,14 @@ impl Ctx {
                 playlists::rows_changed(self);
                 playlists::add_results(self);
                 scenes::refresh(self);
+                videos::refresh(self);
                 graphics::scope::library_changed(self);
                 sponsor::library_changed(self);
             }
             Msg::Playlists(p) => {
                 self.model.playlists = p;
                 playlists::reloaded(self);
+                videos::refresh(self);
                 library::refresh(self);
                 schedule::stale(self);
                 schedule::refresh(self);
@@ -554,6 +566,7 @@ impl Ctx {
                 air::status_changed(self);
                 graphics::reloaded(self);
                 scenes::graphics_changed(self);
+                videos::refresh(self);
             }
             Msg::Preview(f) => {
                 shell::preview_changed(self, f);
@@ -613,6 +626,9 @@ impl Ctx {
             self.worker.invalidate();
             self.pl = Default::default();
             self.gfx = Default::default();
+            self.videos = Default::default();
+            self.air_export = Default::default();
+            self.model.videos.clear();
             self.lib.checked.clear();
             self.thumbs.clear();
             self.lib.loaded = false;
@@ -642,6 +658,9 @@ impl Ctx {
         self.poller.clear_channel();
         self.pl = Default::default();
         self.gfx = Default::default();
+        self.videos = Default::default();
+        self.air_export = Default::default();
+        self.model.videos.clear();
         self.lib.checked.clear();
         self.lib.loaded = false;
         self.thumbs.clear();
@@ -764,6 +783,17 @@ impl Ctx {
             Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
                 if !quiet || c.model.guests != g {
                     graphics::guests::loaded(c, g);
+                }
+            })))
+        });
+        let c = ch.clone();
+        self.worker.spawn(move |api| {
+            // an older server makes no videos; a lost connection takes away none
+            let v: Option<Vec<lvx_core::video::VideoProject>> = api.get(&format!("/channels/{c}/videos")).ok();
+            Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
+                let v = v.unwrap_or_else(|| c.model.videos.clone());
+                if !quiet || c.model.videos != v || !c.videos.loaded {
+                    videos::loaded(c, v);
                 }
             })))
         });

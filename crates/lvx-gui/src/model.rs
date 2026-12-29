@@ -259,6 +259,8 @@ pub struct Model {
     pub graphics: GraphicsConfig,
     /// Guests of the channel, for plates.
     pub guests: Vec<lvx_core::graphics::Guest>,
+    /// Videos made of playlists.
+    pub videos: Vec<lvx_core::video::VideoProject>,
     pub automation: lvx_core::automation::Automation,
     pub log: VecDeque<LogLine>,
 }

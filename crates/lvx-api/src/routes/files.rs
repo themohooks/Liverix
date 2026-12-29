@@ -144,9 +144,31 @@ fn plain(name: &str) -> Option<&str> {
 pub async fn download(State(s): State<AppState>, c: Caller, Path(file): Path<String>) -> ApiResult<Response> {
     c.require(Role::Admin)?;
     let name = plain(&file).ok_or_else(|| ApiError::not_found("no such download"))?;
-    let path = s.engine.project_root.join(EXPORTS_DIR).join(name);
-    let f = tokio::fs::File::open(&path).await.map_err(|_| ApiError::not_found("no such download"))?;
+    send_file(&s.engine.project_root.join(EXPORTS_DIR).join(name), "application/zip").await
+}
+
+/// `Content-Disposition` of a file; a name beyond ASCII goes in the
+/// extended form (RFC 6266).
+fn disposition(name: &str) -> String {
+    if name.is_ascii() {
+        return format!("attachment; filename=\"{name}\"");
+    }
+    let mut enc = String::new();
+    for b in name.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => enc.push(b as char),
+            _ => enc.push_str(&format!("%{b:02X}")),
+        }
+    }
+    let plain: String = name.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
+    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{enc}")
+}
+
+/// The whole file, streamed, to be saved under its own name.
+pub async fn send_file(path: &FsPath, mime: &'static str) -> ApiResult<Response> {
+    let f = tokio::fs::File::open(path).await.map_err(|_| ApiError::not_found("no such download"))?;
     let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let stream = futures_util::stream::unfold(f, |mut f| async move {
         use tokio::io::AsyncReadExt;
         let mut buf = vec![0u8; 256 * 1024];
@@ -161,9 +183,9 @@ pub async fn download(State(s): State<AppState>, c: Caller, Path(file): Path<Str
     });
     Ok((
         [
-            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_TYPE, mime.to_string()),
             (header::CONTENT_LENGTH, len.to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (header::CONTENT_DISPOSITION, disposition(&name)),
         ],
         Body::from_stream(stream),
     )
@@ -226,6 +248,12 @@ pub async fn delete_template(State(s): State<AppState>, c: Caller, Path(name): P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_keeps_its_name() {
+        assert_eq!(disposition("a b.mp4"), "attachment; filename=\"a b.mp4\"");
+        assert_eq!(disposition("я.mp4"), "attachment; filename=\"_.mp4\"; filename*=UTF-8''%D1%8F.mp4");
+    }
 
     #[test]
     fn plain_names_only() {

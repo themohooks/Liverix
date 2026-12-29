@@ -514,6 +514,12 @@ fn menu_action(c: &mut Ctx, action: &str) {
             mutate(c, |p| p.entries.clear());
             c.toast_with("Плейлист очищен (не сохранено)", "Отменить", undo);
         }
+        "video" => {
+            if c.pl.dirty() {
+                return c.toast("Сначала сохраните плейлист: ролик собирается из сохранённого", true);
+            }
+            super::videos::from_playlist(c, &id);
+        }
         "delete" => {
             let name = c.pl.draft.as_ref().map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() }).unwrap_or_default();
             c.ask(

@@ -17,6 +17,23 @@ pub(super) fn check(ch: &ChannelData, r: &mut Report) {
     rules(ch, r);
     graphics(ch, r);
     automation(ch, r);
+    videos(ch, r);
+}
+
+fn videos(ch: &ChannelData, r: &mut Report) {
+    for v in &ch.videos {
+        let loc = format!("videos/{}", v.id);
+        if ch.playlist(&v.playlist).is_none() {
+            r.warn(&loc, format!("unknown playlist '{}'", v.playlist));
+        }
+        if let Err(e) = v.check() {
+            r.error(&loc, e.to_string());
+        }
+        if ch.videos.iter().filter(|o| o.id == v.id).count() > 1 {
+            r.error(&loc, "duplicate video id");
+        }
+        graphics_doc(&v.graphics, &format!("{loc}/graphics"), r);
+    }
 }
 
 /// Unknown media, elements, ad breaks or macros make an action fail when it
@@ -247,7 +264,8 @@ fn graphics(ch: &ChannelData, r: &mut Report) {
     }
 }
 
-/// References inside one graphics document (the channel's or a scene's).
+/// References inside one graphics document (the channel's, a scene's or a
+/// video's).
 fn graphics_doc(g: &crate::graphics::GraphicsConfig, loc: &str, r: &mut Report) {
     for rule in &g.rules {
         if g.element(&rule.element).is_none() {

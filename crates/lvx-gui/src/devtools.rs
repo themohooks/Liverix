@@ -795,6 +795,21 @@ fn prepare_live(section: &str) {
             }
         });
     }
+    // `videos` with `LVX_SNAPSHOT_SELECT=<row>`, `LVX_SNAPSHOT_AT=<ms>` and
+    // `LVX_SNAPSHOT_TAB=1` (finished files)
+    if section == "videos" {
+        crate::bridge::with(|c| {
+            let num = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<i64>().ok());
+            crate::bridge::videos::demo_open(c, num("LVX_SNAPSHOT_SELECT").unwrap_or(0) as i32, num("LVX_SNAPSHOT_AT").unwrap_or(0));
+            if num("LVX_SNAPSHOT_TAB") == Some(1) {
+                crate::bridge::videos::show_files(c);
+            }
+        });
+    }
+    // `LVX_SNAPSHOT_EXPORT=<0..2>` (any section): the export of the air
+    if let Some(range) = std::env::var("LVX_SNAPSHOT_EXPORT").ok().and_then(|v| v.parse().ok()) {
+        crate::bridge::with(move |c| crate::bridge::air_export::show(c, Some(range)));
+    }
     if section == "scenes" && std::env::var("LVX_SNAPSHOT_SELECT").is_ok() {
         crate::bridge::with(|c| {
             let pick = std::env::var("LVX_SNAPSHOT_SELECT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);

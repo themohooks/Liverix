@@ -41,7 +41,7 @@ pub fn connect(g: &Scenes) {
     g.on_open_graphics(|| {
         with(|c| {
             if let Some(id) = c.scenes.selected.clone() {
-                super::super::graphics::scope::open_scene(c, id);
+                super::super::graphics::scope::open(c, super::super::graphics::scope::Scope::Scene(id));
             }
         })
     });
@@ -98,7 +98,7 @@ fn summary(g: Option<&GraphicsConfig>) -> String {
 /// Change the channel graphics and save them.
 fn change(c: &mut Ctx, done: &'static str, f: impl FnOnce(&mut GraphicsConfig)) {
     // the editor's unsaved draft of the channel graphics would overwrite it
-    if c.gfx.scope.is_none() && c.gfx.dirty() {
+    if c.gfx.scope == super::super::graphics::scope::Scope::Channel && c.gfx.dirty() {
         c.toast("Сначала сохраните или сбросьте изменения на экране графики", true);
         return;
     }

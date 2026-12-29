@@ -106,6 +106,15 @@
 | DELETE | `/playlists/{pl}/entries/{n}` | удалить позицию |
 | POST | `/playlists/{pl}/move` | `{"from": 3, "to": 0}` |
 | GET, POST | `/playlists/{pl}/m3u` | экспорт и импорт M3U (тело — текст M3U) |
+| GET, POST | `/videos` | видеоролики канала (`videos.json`); создать (operator): `{"id", "name", "playlist", "start": "19:00:00", "channel_graphics": true, "hidden_rules": ["ticker"], "profile", "graphics": GraphicsConfig, "format", "to_library"}` |
+| GET, PUT, DELETE | `/videos/{video}` | ролик; `PUT` создаёт, если его нет |
+| GET, POST | `/videos/{video}/plan` | состав: `{"start", "duration_ms", "items": [{"media", "title", "at_ms", "duration_ms"}], "warnings"}`; `POST` — то же для несохранённого ролика из тела запроса (operator) |
+| GET, POST | `/videos/{video}/frame.jpg?at=мс&w=960` | кадр ролика с графикой (ширина 32…1920); `POST` — для несохранённого ролика из тела (operator) |
+| POST | `/videos/{video}/render` | собрать видео (operator): ответ `{"job": id}`, задача `render_video` |
+| POST | `/export/air/preview` | состав отрезка эфира: `{"from", "to", "fast", "format", "title", "to_library"}` → `{"spans": [{"from", "to", "source", "title"}], "duration_ms", "recorded_ms", "rebuilt_ms", "planned_ms", "missing_ms", "fast", "warnings"}`; `fast` в ответе — можно ли резать без перекодирования |
+| POST | `/export/air` | экспорт отрезка (operator, тело то же, не больше 7 суток): `{"job": id}`, задача `export_air` |
+| GET | `/exports` | готовые видеофайлы: `[{"name", "path", "size", "created"}]` |
+| GET, DELETE | `/exports/{file}` | скачать; удалить (operator) |
 | GET | `/playlists/{pl}/preview` | смарт‑плейлист: какие ролики подходят сейчас (`count`, `duration_ms`, первые 500 в `items`) |
 | POST | `/smart/preview` | то же для черновика условий (тело — объект `smart`), ничего не сохраняется |
 | GET, PUT | `/schedules` | сетка (`ScheduleSet`) целиком |
@@ -126,6 +135,8 @@
 **Одобрение правок.** С `approvals = true` в channel.toml изменения оператора (роль operator) — расписание, правила, графика, плейлисты, правка и удаление роликов, настройки — не применяются сразу: ответ `202 {"proposal": id, "message": "Изменение отправлено на одобрение"}`, предложение ждёт решения администратора (`/proposals`). Работа в эфире (команды, запуск, остановка, макросы, переменные графики) и пополнение медиатеки одобрения не требуют.
 
 Изменения (`PUT`/`POST`) проверяются валидатором. Документ с ошибками отклоняется с кодом 400. Принятые изменения сохраняются на диск, и канал перечитывает конфигурацию.
+
+Формат видео (`format` у роликов и экспорта эфира): `{"container": "mp4"/"mkv"/"mov", "codec": "h264"/"h265", "width": 0, "height": 0, "fps": 0, "crf": 20, "preset": "veryfast", "audio_bitrate": "192k"}`; нули — как у канала. Результат обеих задач: `{"file", "path", "media", "warnings"}`, файл лежит в `channels/<id>/exports/`.
 
 ## Команды `POST /channels/{id}/command`
 

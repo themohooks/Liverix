@@ -152,10 +152,12 @@ export global Gfx {
     in-out property <int> tab;
     in property <bool> dirty;
     // what is edited: 0 the whole broadcast (channel graphics), then the
-    // scenes of the library ("Сцена: …"), each with its own graphics
+    // scenes of the library ("Сцена: …") and the videos ("Ролик: …"),
+    // each with its own graphics
     in property <[string]> scopes;
     in-out property <int> scope;
-    in property <bool> scene-scope;
+    in property <bool> own-scope;
+    in property <string> scope-hint;
     callback scope-changed(int);
     in property <bool> can-undo;
     in property <bool> can-redo;

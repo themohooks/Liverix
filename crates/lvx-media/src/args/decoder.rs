@@ -5,7 +5,7 @@ use lvx_core::config::{AudioFormat, VideoFormat};
 use super::filters::{audio_chain, audio_maps, audio_tail, silence_src, video_chain_with};
 use super::radio::{self, RadioJob};
 use super::subs::{BurnSubs, burn_filters};
-use super::{base_args, fps_str, frame_align_ms, intermediate_codec_args, secs, sv};
+use super::{Pace, base_args, fps_str, frame_align_ms, intermediate_codec_args, secs, sv};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputKind {
@@ -45,25 +45,26 @@ pub struct DecodeJob {
 }
 
 /// Build decoder arguments (without the program name).
-pub fn decoder_args(job: &DecodeJob, v: &VideoFormat, a: &AudioFormat, loglevel: &str) -> Vec<String> {
+pub fn decoder_args(job: &DecodeJob, v: &VideoFormat, a: &AudioFormat, loglevel: &str, pace: Pace) -> Vec<String> {
     let mut args = base_args(loglevel);
     match job.kind {
         InputKind::File => {
-            // real-time pacing per item: the encoder simply follows
-            args.extend(sv(&["-re", "-readrate_initial_burst", "0"]));
+            args.extend(pace.input());
             if job.seek_ms > 0 {
                 args.extend(sv(&["-ss", &secs(job.seek_ms)]));
             }
             args.extend(sv(&["-i", &job.input]));
         }
         InputKind::Image => {
-            args.extend(sv(&["-re", "-readrate_initial_burst", "0", "-loop", "1", "-framerate", &fps_str(v.fps), "-i", &job.input]));
+            args.extend(pace.input());
+            args.extend(sv(&["-loop", "1", "-framerate", &fps_str(v.fps), "-i", &job.input]));
         }
         InputKind::Stream => {
             if job.input.starts_with("http") {
                 args.extend(sv(&["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]));
             }
-            args.extend(sv(&["-re", "-readrate_initial_burst", "0", "-rw_timeout", "10000000", "-i", &job.input]));
+            args.extend(pace.input());
+            args.extend(sv(&["-rw_timeout", "10000000", "-i", &job.input]));
         }
     }
     let audio_from_input = job.has_audio && job.kind != InputKind::Image;
@@ -89,11 +90,11 @@ pub fn decoder_args(job: &DecodeJob, v: &VideoFormat, a: &AudioFormat, loglevel:
     let tail = if second.is_some() { "[a]" } else { audio_tail(a) };
     let mut fc = match radio {
         Some(r) => {
-            let vf = video_chain_with(v, &Default::default(), job.fade_in_ms, job.fade_out_ms, dur, (None, None));
+            let vf = video_chain_with(v, &Default::default(), job.fade_in_ms, job.fade_out_ms, dur, (None, None), pace);
             format!("{};[rpic]{vf}[v];[ra]{af}{tail}", radio::graph(r, &a_in, v))
         }
         None => {
-            let vf = video_chain_with(v, &job.display, job.fade_in_ms, job.fade_out_ms, dur, extra);
+            let vf = video_chain_with(v, &job.display, job.fade_in_ms, job.fade_out_ms, dur, extra, pace);
             format!("[0:v:0]{vf}[v];[{a_in}]{af}{tail}")
         }
     };
@@ -112,6 +113,14 @@ pub fn decoder_args(job: &DecodeJob, v: &VideoFormat, a: &AudioFormat, loglevel:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_is_not_paced_and_the_picture_lasts() {
+        let s =
+            decoder_args(&job(InputKind::File, true), &VideoFormat::default(), &AudioFormat::default(), "error", Pace::Offline).join(" ");
+        assert!(!s.contains("-re") && !s.contains("readrate"), "{s}");
+        assert!(s.contains("fps=25:start_time=0,tpad=stop=-1:stop_mode=clone,"), "{s}");
+    }
 
     fn job(kind: InputKind, has_audio: bool) -> DecodeJob {
         DecodeJob {
@@ -132,7 +141,7 @@ mod tests {
     }
 
     fn joined(j: &DecodeJob) -> String {
-        decoder_args(j, &VideoFormat::default(), &AudioFormat::default(), "warning").join(" ")
+        decoder_args(j, &VideoFormat::default(), &AudioFormat::default(), "warning", Pace::Live).join(" ")
     }
 
     #[test]
@@ -190,7 +199,7 @@ mod tests {
     #[test]
     fn second_language_track() {
         let a = AudioFormat { second_lang: Some("en".into()), ..Default::default() };
-        let run = |j: &DecodeJob| decoder_args(j, &VideoFormat::default(), &a, "warning").join(" ");
+        let run = |j: &DecodeJob| decoder_args(j, &VideoFormat::default(), &a, "warning", Pace::Live).join(" ");
         let mut j = job(InputKind::File, true);
         // the file has no English: the main sound twice
         let s = run(&j);

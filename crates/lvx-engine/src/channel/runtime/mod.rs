@@ -12,7 +12,7 @@ mod control;
 mod graphics;
 mod items;
 mod live;
-mod program;
+pub(crate) mod program;
 mod publish;
 mod signal;
 mod supervise;

@@ -53,7 +53,7 @@ pub struct Entry {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot(pub BTreeMap<String, Option<Vec<u8>>>);
 
-const FILES: [&str; 6] = ["channel.toml", "library.json", "schedule.toml", "rules.toml", "graphics.toml", "automation.json"];
+const FILES: [&str; 7] = ["channel.toml", "library.json", "schedule.toml", "rules.toml", "graphics.toml", "automation.json", "videos.json"];
 
 impl Snapshot {
     /// Read the followed files of channel directory `dir`.

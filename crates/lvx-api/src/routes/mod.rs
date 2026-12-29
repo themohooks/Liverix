@@ -9,6 +9,7 @@
 //! | downloads from sites (yt-dlp) | [`download`] |
 //! | video editor (frames, render job) | [`edit`] |
 //! | playlists | [`playlists`] |
+//! | videos made of playlists, export of the air | [`export`] |
 //! | schedules, rules, graphics, channel config | [`config`] |
 //! | graphics render (draft preview) | [`render`] |
 //! | fonts for graphics | [`fonts`] |
@@ -26,6 +27,7 @@ pub mod config;
 pub mod control;
 pub mod download;
 pub mod edit;
+pub mod export;
 pub mod files;
 pub mod fonts;
 pub mod guests;
@@ -117,6 +119,15 @@ pub fn router(state: AppState) -> Router {
         .route("/playlists/{pl}/move", post(playlists::move_entry))
         .route("/playlists/{pl}/m3u", get(playlists::export_m3u).post(playlists::import_m3u))
         .route("/playlists/{pl}/preview", get(playlists::preview))
+        .route("/videos", get(export::list).post(export::create))
+        .route("/videos/{video}", get(export::get_one).put(export::replace).delete(export::remove))
+        .route("/videos/{video}/plan", get(export::plan).post(export::plan_draft))
+        .route("/videos/{video}/frame.jpg", get(export::frame).post(export::frame_draft))
+        .route("/videos/{video}/render", post(export::render))
+        .route("/export/air", post(export::air))
+        .route("/export/air/preview", post(export::air_preview))
+        .route("/exports", get(export::files))
+        .route("/exports/{file}", get(export::download).delete(export::delete_file))
         .route("/smart/preview", post(playlists::preview_query))
         .route("/schedules", get(config::get_schedules).put(config::put_schedules))
         .route("/rules", get(config::get_rules).put(config::put_rules))

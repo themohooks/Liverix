@@ -9,6 +9,7 @@
 //!                      rules.toml
 //!                      graphics.toml
 //!                      automation.json
+//!                      videos.json (standalone videos, when there are any)
 //!                      state/      (runtime, not edited by hand)
 //!                      asrun/      (as-run logs, JSONL per day)
 //! ```
@@ -32,6 +33,7 @@ use crate::media::Library;
 use crate::playlist::Playlist;
 use crate::rules::RuleSet;
 use crate::schedule::ScheduleSet;
+use crate::video::VideoProject;
 
 pub const APP_FILE: &str = "liverix.toml";
 pub const CHANNELS_DIR: &str = "channels";
@@ -59,6 +61,8 @@ pub struct ChannelData {
     pub graphics: GraphicsConfig,
     /// Macros, scenarios, action schedule, premieres (`automation.json`).
     pub automation: Automation,
+    /// Standalone videos made of playlists (`videos.json`).
+    pub videos: Vec<VideoProject>,
     /// The project's shared library as this channel loaded it.
     pub shared: Option<SharedLink>,
 }
@@ -98,6 +102,7 @@ impl ChannelData {
             rules: RuleSet::default(),
             graphics: GraphicsConfig::default(),
             automation: Automation::default(),
+            videos: vec![],
             shared: None,
         }
     }
@@ -120,6 +125,10 @@ impl ChannelData {
 
     pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist> {
         self.playlists.iter_mut().find(|p| p.id == id)
+    }
+
+    pub fn video(&self, id: &str) -> Option<&VideoProject> {
+        self.videos.iter().find(|v| v.id == id)
     }
 
     /// Load a channel directory.
@@ -154,6 +163,7 @@ impl ChannelData {
             rules: files::read_toml_or_default(&dir.join("rules.toml"))?,
             graphics: files::read_toml_or_default(&dir.join("graphics.toml"))?,
             automation: files::read_json_or_default(&dir.join("automation.json"))?,
+            videos: files::read_json_or_default(&dir.join("videos.json"))?,
             shared,
         })
     }
@@ -188,7 +198,17 @@ impl ChannelData {
         files::write_toml(&self.dir.join("schedule.toml"), &self.schedules)?;
         files::write_toml(&self.dir.join("rules.toml"), &self.rules)?;
         files::write_toml(&self.dir.join("graphics.toml"), &self.graphics)?;
-        self.save_automation()
+        self.save_automation()?;
+        self.save_videos()
+    }
+
+    pub fn save_videos(&self) -> Result<()> {
+        let path = self.dir.join("videos.json");
+        // no file for a channel without videos
+        if self.videos.is_empty() && !files::exists(&path) {
+            return Ok(());
+        }
+        files::write_json(&path, &self.videos)
     }
 
     pub fn save_automation(&self) -> Result<()> {

@@ -1,0 +1,143 @@
+// Finished files: rendered videos and exports of the air.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { IconButton } from "../../components/icon-button.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { ListRow } from "../../components/list-row.slint";
+import { StatusChip, StatusTone } from "../../components/indicators.slint";
+import { EmptyState } from "../../components/feedback.slint";
+import { Videos, AirExport } from "../../state/videos-state.slint";
+
+export component FilesTab inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.color.surface-container-low;
+    clip: true;
+    VerticalLayout {
+        padding: Theme.sp3;
+        spacing: Theme.sp2;
+        HorizontalLayout {
+            padding-left: Theme.sp1;
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                text: "Ролики и экспорт эфира";
+                type-style: Theme.title-medium;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.refresh;
+                    tooltip: "Обновить список";
+                    clicked => {
+                        Videos.files-reload();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Экспорт эфира…";
+                    icon: Icons.live-tv;
+                    has-icon: true;
+                    variant: ButtonVariant.tonal;
+                    clicked => {
+                        AirExport.show(-1);
+                    }
+                }
+            }
+        }
+        if Videos.files.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.movie;
+            title: Videos.files-loading ? "Загрузка…" : "Готовых файлов нет";
+            text: Videos.files-loading ? "" : "Соберите ролик или экспортируйте часть эфира — файлы появятся здесь.";
+        }
+        if Videos.files.length > 0: ListView {
+            vertical-stretch: 1;
+            for f in Videos.files: ListRow {
+                height: Theme.row-height-tall;
+                radius: Theme.radius-s;
+                focusable: false;
+                double-clicked => {
+                    if Videos.local {
+                        Videos.file-action("open", f.name);
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.movie;
+                        tint: Theme.color.on-surface-variant;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Label {
+                        text: f.name;
+                        type-style: Theme.label-large;
+                    }
+                    Label {
+                        text: f.detail;
+                        type-style: Theme.body-small;
+                        color: Theme.color.on-surface-variant;
+                    }
+                }
+                if f.media != "": VerticalLayout {
+                    alignment: center;
+                    StatusChip {
+                        text: "В медиатеке";
+                        tone: StatusTone.info;
+                        icon: Icons.video-library;
+                    }
+                }
+                if Videos.local: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.play-arrow;
+                        tooltip: "Открыть";
+                        clicked => {
+                            Videos.file-action("open", f.name);
+                        }
+                    }
+                }
+                if Videos.local: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.folder-open;
+                        tooltip: "Показать в папке";
+                        clicked => {
+                            Videos.file-action("reveal", f.name);
+                        }
+                    }
+                }
+                if !Videos.local: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.download;
+                        tooltip: "Скачать на этот компьютер";
+                        clicked => {
+                            Videos.file-action("download", f.name);
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.delete;
+                        tooltip: f.media == "" ? "Удалить файл" : "Файл в медиатеке: удалите его там";
+                        enabled: f.media == "";
+                        clicked => {
+                            Videos.file-action("delete", f.name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

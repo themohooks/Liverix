@@ -9,7 +9,7 @@
 //! * [`plate_editor`] — the advanced plate editor (preview, styles)
 //! * [`guests`] — guests put into plates
 //! * [`presets`] — ready-made elements of the "add graphics" dialog
-//! * [`scope`] — the channel graphics or the own graphics of a scene
+//! * [`scope`] — the channel graphics or the own graphics of a scene or a video
 
 mod design;
 mod fonts;
@@ -91,7 +91,7 @@ pub struct GraphicsState {
     /// Layer ids of `add-layer-names` (the new-layer entry after them).
     add_layer_ids: Vec<i32>,
     /// Scene whose own graphics are edited (`None`: the channel's).
-    pub(crate) scope: Option<String>,
+    pub(crate) scope: scope::Scope,
     /// Drafts drawn in this process when the project is on this computer.
     local: local::LocalRender,
     /// The graphics last sent to be saved: the server may put copies of
@@ -1262,9 +1262,10 @@ fn toggle_flag(c: &mut Ctx, i: usize, hidden: bool) {
 
 fn live(c: &mut Ctx, action: &str) {
     let Some(id) = c.gfx.selected.and_then(|i| c.gfx.draft.as_ref().and_then(|d| d.elements.get(i))).map(|e| e.id.clone()) else { return };
-    if c.gfx.scope.is_some() {
-        c.toast("Графика сцены показывается сама, пока сцена в эфире — по своим правилам", false);
-        return;
+    match c.gfx.scope {
+        scope::Scope::Channel => {}
+        scope::Scope::Scene(_) => return c.toast("Графика сцены показывается сама, пока сцена в эфире — по своим правилам", false),
+        scope::Scope::Video(_) => return c.toast("Графика ролика показывается только в самом ролике — по своим правилам", false),
     }
     if c.gfx.saved.as_ref().is_some_and(|s| !s.elements.iter().any(|e| e.id == id)) {
         c.toast("Элемент ещё не сохранён — сохраните оформление, чтобы показать его в эфире", true);

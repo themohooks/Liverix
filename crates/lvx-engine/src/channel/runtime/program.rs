@@ -52,25 +52,25 @@ impl ProgramLog {
 impl Runtime {
     /// The programme of the item on air.
     pub(super) fn program_clock(&self) -> Option<ProgramClock> {
-        let o = self.on_air.as_ref()?;
-        let it = &o.item;
-        let Some(key) = program_key(it, self.program.key.as_deref()) else {
-            return Some(ProgramClock { current: Some((it.kind, it.duration_ms)), ..Default::default() });
+        let it = &self.on_air.as_ref()?.item;
+        Some(self.program.clock(it, &self.sched.rundown.items))
+    }
+}
+
+impl ProgramLog {
+    /// The programme of `it`, on air now, with `upcoming` after it.
+    pub(crate) fn clock(&self, it: &RundownItem, upcoming: &[RundownItem]) -> ProgramClock {
+        let Some(key) = program_key(it, self.key.as_deref()) else {
+            return ProgramClock { current: Some((it.kind, it.duration_ms)), ..Default::default() };
         };
-        let past = if self.program.key.as_ref() == Some(&key) {
+        let past = if self.key.as_ref() == Some(&key) {
             // the item on air may have aired in part before a restart
-            self.program.past.iter().filter(|(uid, ..)| *uid != it.uid).map(|(_, k, ms)| (*k, *ms)).collect()
+            self.past.iter().filter(|(uid, ..)| *uid != it.uid).map(|(_, k, ms)| (*k, *ms)).collect()
         } else {
             Vec::new()
         };
-        let future = self
-            .sched
-            .rundown
-            .items
-            .iter()
-            .take_while(|i| program_key(i, Some(&key)).as_ref() == Some(&key))
-            .map(|i| (i.kind, i.duration_ms))
-            .collect();
-        Some(ProgramClock { past, current: Some((it.kind, it.duration_ms)), future })
+        let future =
+            upcoming.iter().take_while(|i| program_key(i, Some(&key)).as_ref() == Some(&key)).map(|i| (i.kind, i.duration_ms)).collect();
+        ProgramClock { past, current: Some((it.kind, it.duration_ms)), future }
     }
 }

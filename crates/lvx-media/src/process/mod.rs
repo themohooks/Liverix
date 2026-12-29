@@ -29,6 +29,24 @@ pub fn command(program: &str) -> Command {
     c
 }
 
+/// [`command`] for work that must not take the processor from the broadcast.
+pub fn background_command(program: &str) -> Command {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let mut c = command(program);
+        c.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        let mut c = Command::new("nice");
+        c.args(["-n", "10"]).arg(bundled_program(program)).kill_on_drop(true);
+        c
+    }
+}
+
 static INSTALLED_DIR: std::sync::RwLock<Option<std::path::PathBuf>> = std::sync::RwLock::new(None);
 
 /// Folder where Liverix installed FFmpeg itself (`<project>/tools/ffmpeg`):

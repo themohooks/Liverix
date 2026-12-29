@@ -349,7 +349,7 @@ fn serve(latest: &Mutex<LiveFrame>, mut stream: TcpStream, fps: f64, stop: &Atom
 /// socket, and a whole frame does not fit its buffer. A write timeout here
 /// is no reason to give up; only a closed socket or a stop request is.
 /// The stream needs a read timeout, or `peer_closed` blocks.
-fn write_frame(stream: &mut TcpStream, frame: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
+pub(crate) fn write_frame(stream: &mut TcpStream, frame: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
     use std::io::ErrorKind;
     let mut off = 0;
     while off < frame.len() {
@@ -384,7 +384,7 @@ fn peer_closed(stream: &TcpStream) -> bool {
 static EMPTY_STATS: std::sync::LazyLock<lvx_core::graphics::LiveStats> = std::sync::LazyLock::new(Default::default);
 
 /// Evaluate the active set and render one frame at `at`.
-fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at: WallTime) {
+pub(crate) fn render_frame(shared: &SharedGfx, comp: &mut Compositor, version: &mut u64, at: WallTime) {
     let (active, vars, remaining, next_ms, program, stats) = {
         let mut st = lock(shared);
         if st.cfg_version != *version {
