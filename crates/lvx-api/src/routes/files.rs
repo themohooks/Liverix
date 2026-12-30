@@ -169,7 +169,20 @@ pub async fn send_file(path: &FsPath, mime: &'static str) -> ApiResult<Response>
     let f = tokio::fs::File::open(path).await.map_err(|_| ApiError::not_found("no such download"))?;
     let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stream = futures_util::stream::unfold(f, |mut f| async move {
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (header::CONTENT_DISPOSITION, disposition(&name)),
+        ],
+        stream(f),
+    )
+        .into_response())
+}
+
+/// The rest of an open file as a response body.
+pub fn stream(f: tokio::fs::File) -> Body {
+    Body::from_stream(futures_util::stream::unfold(f, |mut f| async move {
         use tokio::io::AsyncReadExt;
         let mut buf = vec![0u8; 256 * 1024];
         match f.read(&mut buf).await {
@@ -180,16 +193,7 @@ pub async fn send_file(path: &FsPath, mime: &'static str) -> ApiResult<Response>
             }
             Err(e) => Some((Err(e), f)),
         }
-    });
-    Ok((
-        [
-            (header::CONTENT_TYPE, mime.to_string()),
-            (header::CONTENT_LENGTH, len.to_string()),
-            (header::CONTENT_DISPOSITION, disposition(&name)),
-        ],
-        Body::from_stream(stream),
-    )
-        .into_response())
+    }))
 }
 
 fn templates_dir(s: &AppState) -> PathBuf {

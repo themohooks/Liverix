@@ -17,6 +17,7 @@
 //! | as-run, statistics, logs | [`reports`] |
 //! | background jobs | [`jobs`] |
 //! | channel export / import | [`transfer`] |
+//! | moving a channel to a server, synchronisation | [`mirror`] |
 //! | server settings, backups, storage | [`server`] |
 //! | the project's shared media library | [`shared`] |
 //! | simulcast premieres of a channel | [`simulcast`] |
@@ -34,6 +35,7 @@ pub mod guests;
 pub mod jobs;
 pub mod journal;
 pub mod library;
+pub mod mirror;
 pub mod monitor;
 pub mod play;
 pub mod playlists;
@@ -67,6 +69,18 @@ pub fn router(state: AppState) -> Router {
         .route("/", put(status::update_channel).delete(status::delete_channel))
         .route("/duplicate", post(status::duplicate_channel))
         .route("/export", post(transfer::export))
+        .route("/mirror", get(mirror::manifest).put(mirror::write).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/read", post(mirror::read).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/files", post(mirror::files).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/file", get(mirror::file))
+        .route("/mirror/air", get(mirror::get_air).put(mirror::put_air).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route(
+            "/mirror/remote",
+            get(mirror::get_remote)
+                .put(mirror::put_remote)
+                .delete(mirror::delete_remote)
+                .layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)),
+        )
         .route("/status", get(status::status))
         .route("/avatar.png", get(avatar::get))
         .route(

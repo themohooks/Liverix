@@ -28,18 +28,7 @@ pub fn connect(ui: &AppWindow) {
             crate::shell::open_channel_on(place, id.to_string());
         }
     });
-    g.on_select(|id| {
-        with(move |c| {
-            let id = id.to_string();
-            if c.model.channel.as_deref() != Some(&id) {
-                c.model.channel = Some(id.clone());
-                c.channel_selected(&id);
-                super::shell::channels_changed(c);
-                c.load_all();
-            }
-            refresh(c);
-        })
-    });
+    g.on_select(|id| with(move |c| select(c, id.to_string())));
     g.on_rename(|id| with(move |c| open_form(c, "rename", id.as_str())));
     g.on_duplicate(|id| with(move |c| open_form(c, "duplicate", id.as_str())));
     g.on_validate_id(|id| with(move |c| validate(c, id.as_str())));
@@ -49,6 +38,16 @@ pub fn connect(ui: &AppWindow) {
     g.on_avatar_pick(|| with(super::avatars::pick));
     g.on_avatar_remove(|| with(super::avatars::remove));
     super::archive::connect(ui);
+}
+
+pub(super) fn select(c: &mut Ctx, id: String) {
+    if c.model.channel.as_deref() != Some(&id) {
+        c.model.channel = Some(id.clone());
+        c.channel_selected(&id);
+        super::shell::channels_changed(c);
+        c.load_all();
+    }
+    refresh(c);
 }
 
 /// Fetch the channel list without reloading the documents of the channel.
@@ -126,8 +125,9 @@ fn show_others(c: &mut Ctx) {
                                     id: e.id.as_str().into(),
                                     name: e.label().into(),
                                     initial: e.initial().into(),
-                                    state_text: state_text(&e.state).into(),
+                                    state_text: state_label(e).into(),
                                     on_air: e.state != "stopped",
+                                    mirror: if p.local { mirror_hint(e) } else { "" }.into(),
                                 })
                                 .collect()
                         })
@@ -139,6 +139,23 @@ fn show_others(c: &mut Ctx) {
     let g = ui.global::<Chan>();
     g.set_current_place(crate::shell::current_place().into());
     g.set_others(vec_model(groups));
+}
+
+/// A channel handed over to a server is not simply stopped here.
+fn state_label(e: &ChannelEntry) -> &'static str {
+    match &e.remote {
+        Some(r) if r.on_air && e.state == "stopped" => "Вещает с сервера",
+        _ => state_text(&e.state),
+    }
+}
+
+/// Tooltip of the button that opens «Канал на сервере».
+fn mirror_hint(e: &ChannelEntry) -> &'static str {
+    if e.remote.is_some() {
+        "Канал на сервере: синхронизация и эфир"
+    } else {
+        "Перенести на сервер…"
+    }
 }
 
 fn state_text(state: &str) -> &'static str {
@@ -164,7 +181,8 @@ pub fn refresh(c: &mut Ctx) {
             initial: e.initial().into(),
             avatar: super::avatars::get(c, &e.id).map(|a| a.image).unwrap_or_default(),
             has_avatar: super::avatars::get(c, &e.id).is_some(),
-            state_text: state_text(&e.state).into(),
+            state_text: state_label(e).into(),
+            mirror: if c.remote { "" } else { mirror_hint(e) }.into(),
             on_air: e.state != "stopped",
             autostart: e.autostart,
             current: c.model.channel.as_deref() == Some(e.id.as_str()),

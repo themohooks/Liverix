@@ -45,6 +45,7 @@ Liverix автоматизирует вещание интернет-телек�
 ## Решение проблем и обслуживание
 
 - [Каталог неполадок](troubleshooting/index.md), [FAQ](faq.md), [поддержка](support.md).
+- [Перенести канал на сервер и вещать с него](guides/move-to-server.md).
 - [Перенести канал через ZIP](guides/transfer-channel.md), [сделать и восстановить копию](guides/backup-restore.md).
 - [Данные и хранение](data-and-backup.md), [обновление и удаление](update-and-uninstall.md).
 - [Совместимость](compatibility.md), [ограничения](known-limitations.md), [конфиденциальность](privacy-and-security.md).

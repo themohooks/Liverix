@@ -13,6 +13,8 @@ export struct ChannelRow {
     on-air: bool,
     autostart: bool,
     current: bool,
+    // tooltip of the button «Канал на сервере»; "": no button
+    mirror: string,
 }
 
 // A channel of another place (this computer while a server is open, or a
@@ -23,6 +25,7 @@ export struct OtherChannel {
     initial: string,
     state-text: string,
     on-air: bool,
+    mirror: string,
 }
 
 export struct PlaceGroup {

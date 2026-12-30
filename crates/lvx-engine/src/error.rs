@@ -10,6 +10,9 @@ pub enum EngineError {
     Core(#[from] lvx_core::CoreError),
     #[error(transparent)]
     Media(#[from] lvx_media::MediaError),
+    /// Somebody else changed it meanwhile.
+    #[error("{0}")]
+    Conflict(String),
     #[error("i/o: {0}")]
     Io(#[from] std::io::Error),
     #[error("channel task stopped")]

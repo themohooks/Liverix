@@ -10,6 +10,7 @@ use lvx_core::config::{EpgMode, Role};
 use lvx_core::rules::RuleSet;
 use lvx_core::rundown::Rundown;
 use lvx_core::schedule::ScheduleSet;
+use lvx_engine::mirror::remote;
 use lvx_engine::{ChannelHandle, ChannelStatus};
 
 use super::channel;
@@ -19,8 +20,18 @@ use crate::error::{ApiError, ApiResult};
 
 /// What this API offers beyond the first version, for clients that work
 /// with older servers.
-pub const FEATURES: &[&str] =
-    &["uploads", "fs_browse", "downloads", "templates", "revisions", "preview_resize", "epg", "smart_playlists", "watch_folders"];
+pub const FEATURES: &[&str] = &[
+    "uploads",
+    "fs_browse",
+    "downloads",
+    "templates",
+    "revisions",
+    "preview_resize",
+    "epg",
+    "smart_playlists",
+    "watch_folders",
+    "channel_mirror",
+];
 
 /// File in the project root keeping the server's id.
 const SERVER_ID_FILE: &str = ".server_id";
@@ -70,9 +81,20 @@ pub async fn system(c: Caller) -> ApiResult<Json<lvx_engine::system::SystemInfo>
     Ok(Json(info))
 }
 
-pub async fn channels(State(s): State<AppState>, c: Caller) -> ApiResult<Json<Vec<ChannelStatus>>> {
+pub async fn channels(State(s): State<AppState>, c: Caller) -> ApiResult<Json<Vec<ListedChannel>>> {
     c.require(Role::Viewer)?;
-    Ok(Json(s.engine.channels().iter().filter(|h| c.sees(h.id())).map(|h| h.status()).collect()))
+    let list = s.engine.channels().into_iter().filter(|h| c.sees(h.id()));
+    Ok(Json(list.map(|h| ListedChannel { remote: remote::load(&h.read(|d| d.state_dir())), status: h.status() }).collect()))
+}
+
+/// A channel in the list.
+#[derive(serde::Serialize)]
+pub struct ListedChannel {
+    #[serde(flatten)]
+    pub status: ChannelStatus,
+    /// The server it was moved to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<remote::Remote>,
 }
 
 #[derive(Deserialize)]
@@ -85,6 +107,10 @@ pub struct NewChannel {
     pub copy_from: Option<String>,
     #[serde(default)]
     pub directory: Option<std::path::PathBuf>,
+    /// Without the ready-made backgrounds: the content comes from another
+    /// server (see [`super::mirror`]).
+    #[serde(default)]
+    pub empty: bool,
 }
 
 /// Create a channel while running (admin).
@@ -92,7 +118,9 @@ pub async fn create_channel(State(s): State<AppState>, c: Caller, Json(v): Json<
     c.require(Role::Admin)?;
     let h = s.engine.create_channel_at(v.id.trim(), &v.name, v.copy_from.as_deref().filter(|x| !x.is_empty()), v.directory.as_deref())?;
     // every channel comes with ready-made backgrounds (copied in the background)
-    lvx_engine::library::backgrounds::spawn(&s.engine, h.clone());
+    if !v.empty {
+        lvx_engine::library::backgrounds::spawn(&s.engine, h.clone());
+    }
     Ok(Json(h.status()))
 }
 

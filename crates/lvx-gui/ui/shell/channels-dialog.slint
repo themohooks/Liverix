@@ -14,6 +14,7 @@ import { Button, ButtonVariant } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
 import { App } from "../state/app-state.slint";
 import { Chan, ChannelRow, OtherChannel, PlaceGroup } from "../state/channels-state.slint";
+import { Mirror } from "../state/mirror-state.slint";
 import { Avatar } from "../components/avatar.slint";
 
 component ChannelLine inherits ListRow {
@@ -87,6 +88,16 @@ component ChannelLine inherits ListRow {
             }
         }
     }
+    if ch.mirror != "": VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.cloud-done;
+            tooltip: ch.mirror;
+            clicked => {
+                Mirror.show(ch.id);
+            }
+        }
+    }
     VerticalLayout {
         alignment: center;
         IconButton {
@@ -151,6 +162,16 @@ component OtherLine inherits ListRow {
             tone: ch.on-air ? StatusTone.live : StatusTone.idle;
         }
     }
+    if ch.mirror != "": VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.cloud-done;
+            tooltip: ch.mirror;
+            clicked => {
+                Mirror.show(ch.id);
+            }
+        }
+    }
     VerticalLayout {
         alignment: center;
         IconButton {
@@ -195,7 +216,7 @@ component PlaceHeading inherits HorizontalLayout {
 
 export component ChannelsDialog inherits Dialog {
     open: Chan.open && Chan.form == "";
-    dialog-width: 760px;
+    dialog-width: 880px;
     title: "Каналы";
     text: Chan.others.length > 0
         ? "Щелчок по строке переключает на канал — и на другой сервер, если канал там. Эфир этого компьютера при этом продолжается в фоне. Автозапуск — канал выходит в эфир сам при запуске программы."

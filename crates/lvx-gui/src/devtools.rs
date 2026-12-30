@@ -360,12 +360,32 @@ fn demo_overlay(ui: &AppWindow, name: &str) {
         on_air: on,
         autostart: auto,
         current: cur,
+        mirror: "Перенести на сервер…".into(),
         initial: name.chars().next().map(|c| c.to_string()).unwrap_or_default().into(),
         ..Default::default()
     };
     c.set_rows(model(vec![r("main", "Основной канал", true, true, true), r("kids", "Детский", false, false, false)]));
     match name {
         "channels" => c.set_open(true),
+        "mirror-setup" | "mirror-linked" | "mirror-conflicts" => {
+            let g = ui.global::<crate::shell::Mirror>();
+            g.set_channel_name("Основной канал".into());
+            g.set_view(name.trim_start_matches("mirror-").into());
+            g.set_servers(model(vec!["http://192.168.0.10:8080".into()]));
+            g.set_id("main".into());
+            g.set_volume("Файлов: 340, 12,4 ГБ".into());
+            g.set_insecure(true);
+            g.set_problem("На сервере уже есть канал с таким идентификатором: укажите другой".into());
+            g.set_place("Сервер 192.168.0.10:8080 · канал «main»".into());
+            g.set_server_air(true);
+            g.set_complete(true);
+            g.set_synced("31.12.2026 12:40".into());
+            g.set_note("Часы сервера отстают на 3 ч: сетка на сервере идёт по его времени.".into());
+            g.set_conflict_count(2);
+            let row = |label: &str, server| crate::shell::MirrorConflict { label: label.into(), server };
+            g.set_conflicts(model(vec![row("Материал «Концерт»", false), row("Расписание", true)]));
+            g.set_open(true);
+        }
         "graphics-fonts" | "graphics-fonts-installed" => {
             let g = ui.global::<crate::shell::Gfx>();
             let row = |f: &str, d: bool| crate::shell::GFontRow {

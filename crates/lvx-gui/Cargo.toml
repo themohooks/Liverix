@@ -51,6 +51,14 @@ wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulka
 # Slint also uses ksni with async-io; keep a single runtime across the GUI.
 ksni = { version = "0.3.7", default-features = false, features = ["blocking", "async-io"] }
 
+[dev-dependencies]
+# two servers for the tests of net/mirror
+axum = "0.8.9"
+lvx-api = { workspace = true }
+lvx-engine = { workspace = true }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["full"] }
+
 [features]
 # Headless PNG snapshots of the UI for visual review (`cargo run -p lvx-gui --example snapshot --features snapshot`).
 snapshot = []

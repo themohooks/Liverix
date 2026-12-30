@@ -3879,6 +3879,7 @@ dependencies = [
 name = "lvx-gui"
 version = "0.5.1"
 dependencies = [
+ "axum",
  "chrono",
  "dirs",
  "flate2",
@@ -3886,7 +3887,9 @@ dependencies = [
  "image",
  "keyring",
  "ksni",
+ "lvx-api",
  "lvx-core",
+ "lvx-engine",
  "lvx-gfx",
  "lvx-media",
  "lvx-ui",
@@ -3897,6 +3900,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "slint",
+ "tempfile",
+ "tokio",
  "tray-icon",
  "tungstenite 0.30.0",
  "ureq",

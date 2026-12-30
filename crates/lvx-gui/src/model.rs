@@ -157,7 +157,12 @@ impl LogLine {
             "message" => v["text"].as_str().unwrap_or("").to_string(),
             "encoder_stopped" => format!("кодировщик остановлен: {}", crate::ru::server(v["error"].as_str().unwrap_or(""))),
             "encoder_started" => format!("кодировщик запущен ({})", v["codec"].as_str().unwrap_or("")),
-            "mode_changed" => if v["manual"].as_bool() == Some(true) { "ручной режим включён" } else { "ручной режим выключен" }.to_string(),
+            "mode_changed" => if v["manual"].as_bool() == Some(true) {
+                "ручной режим включён"
+            } else {
+                "ручной режим выключен"
+            }
+            .to_string(),
             "schedule_switched" => format!("расписание: {}", v["schedule"].as_str().unwrap_or("автоматически")),
             "media_watched" => format!(
                 "отслеживаемая папка {}: добавлено роликов — {}",
@@ -195,6 +200,8 @@ pub struct ChannelEntry {
     pub autostart: bool,
     /// Avatar version (`None`: no avatar).
     pub avatar: Option<u64>,
+    /// The server it was moved to.
+    pub remote: Option<crate::net::mirror::run::Remote>,
 }
 
 impl ChannelEntry {
@@ -205,6 +212,7 @@ impl ChannelEntry {
             state: v["state"].as_str().unwrap_or("stopped").to_string(),
             autostart: v["autostart"].as_bool().unwrap_or(false),
             avatar: v["avatar"].as_u64(),
+            remote: serde_json::from_value(v["remote"].clone()).ok(),
         })
     }
 

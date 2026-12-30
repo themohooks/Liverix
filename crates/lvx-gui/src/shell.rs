@@ -250,9 +250,16 @@ pub fn current_place() -> String {
     })
 }
 
-fn place_label(url: &str) -> String {
+pub fn place_label(url: &str) -> String {
     let u = url.split("://").nth(1).unwrap_or(url);
     format!("Сервер {}", u.trim_end_matches('/'))
+}
+
+/// The API of this computer's engine, on screen or in the background.
+pub fn local_api() -> Option<crate::net::api::Api> {
+    let current = CURRENT.with(|c| c.borrow().clone()).filter(|o| !o.remote);
+    let o = current.or_else(|| BACKGROUND.with(|b| b.borrow().clone()))?;
+    Some(crate::net::api::Api::aside(&o.base_url, o.token))
 }
 
 /// Places other than the current one whose channels can be listed.

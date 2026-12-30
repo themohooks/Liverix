@@ -40,7 +40,7 @@ impl From<lvx_engine::EngineError> for ApiError {
         let status = match &e {
             E::Core(c) => return ApiError::from_core(c),
             E::UnknownChannel(_) => StatusCode::NOT_FOUND,
-            E::AlreadyRunning(_) => StatusCode::CONFLICT,
+            E::AlreadyRunning(_) | E::Conflict(_) => StatusCode::CONFLICT,
             E::Other(_) | E::InvalidConfig(_) => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };

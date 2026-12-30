@@ -70,6 +70,8 @@ pub(crate) fn describe(method: &Method, rest: &str) -> Option<&'static str> {
         ("PUT", [""]) => "Канал: название и настройки",
         ("DELETE", [""]) => "Удаление канала",
         ("PUT" | "DELETE", ["avatar"]) => "Аватар канала",
+        ("PUT", ["mirror"]) => "Синхронизация с другим сервером",
+        ("PUT", ["mirror", "air"]) => "Перенос эфира",
         ("POST", ["start"]) => "Запуск эфира",
         ("POST", ["stop"]) => "Остановка эфира",
         ("POST", ["skip"]) => "Пропуск ролика",

@@ -134,7 +134,7 @@ impl Engine {
     }
 
     /// End the channel's actor and forget it.
-    async fn retire(&self, h: &ChannelHandle) {
+    pub(crate) async fn retire(&self, h: &ChannelHandle) {
         if let Err(e) = h.send(Command::Shutdown).await {
             tracing::warn!(channel = %h.id(), "shutdown: {e}");
         }

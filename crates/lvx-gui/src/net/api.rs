@@ -27,19 +27,39 @@ pub struct Api {
     /// it back (`If-Match`), so a save over someone else's changes is
     /// refused instead of silently replacing them.
     etags: Arc<Mutex<HashMap<String, String>>>,
+    /// Not the server the window works with: losing this session does not
+    /// sign the window out.
+    aside: bool,
 }
 
 impl Api {
     pub fn new(base: &str, token: Option<String>) -> Self {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(20))).build();
-        Api { base: base.trim_end_matches('/').to_string(), token, agent: ureq::Agent::new_with_config(cfg), etags: Default::default() }
+        Api {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            agent: ureq::Agent::new_with_config(cfg),
+            etags: Default::default(),
+            aside: false,
+        }
+    }
+
+    /// A client for a place other than the one the window works with.
+    pub fn aside(base: &str, token: Option<String>) -> Self {
+        Api { aside: true, ..Api::new(base, token) }
     }
 
     /// The same client with a longer timeout, for requests where the
     /// server itself waits on the internet (font downloads).
     pub fn patient(&self, secs: u64) -> Api {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(secs))).build();
-        Api { base: self.base.clone(), token: self.token.clone(), agent: ureq::Agent::new_with_config(cfg), etags: self.etags.clone() }
+        Api {
+            base: self.base.clone(),
+            token: self.token.clone(),
+            agent: ureq::Agent::new_with_config(cfg),
+            etags: self.etags.clone(),
+            aside: self.aside,
+        }
     }
 
     fn remember_etag(&self, path: &str, res: &Result<ureq::http::Response<ureq::Body>, ureq::Error>) {
@@ -80,11 +100,11 @@ impl Api {
     /// The answer to a change that waits for approval.
     pub const PROPOSED: &str = "Отправлено на одобрение: изменение вступит в силу, когда его одобрит продюсер";
 
-    fn finish(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, String> {
+    fn finish(&self, res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, String> {
         let mut res = res.map_err(|e| format!("Нет связи с сервером: {e}"))?;
         let status = res.status().as_u16();
         let body = res.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())?;
-        if status == 401 {
+        if status == 401 && !self.aside {
             SESSION_LOST.store(true, Ordering::Release);
         }
         // kept as a proposal (approvals on): not applied, so not "saved"
@@ -106,7 +126,7 @@ impl Api {
         }
         let res = r.call();
         self.remember_etag(path, &res);
-        Self::finish(res)
+        self.finish(res)
     }
 
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -133,7 +153,7 @@ impl Api {
         if method == "PUT" {
             self.remember_etag(path, &res);
         }
-        let bytes = Self::finish(res)?;
+        let bytes = self.finish(res)?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -151,7 +171,7 @@ impl Api {
         }
         let response = r.send(json.as_str());
         let value = response.as_ref().ok().and_then(|r| r.headers().get(header)).and_then(|v| v.to_str().ok()).map(str::to_string);
-        Self::finish(response).map(|bytes| (bytes, value))
+        self.finish(response).map(|bytes| (bytes, value))
     }
 
     /// PUT of raw bytes (pictures).
@@ -160,7 +180,7 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        let out = Self::finish(r.send(bytes))?;
+        let out = self.finish(r.send(bytes))?;
         Ok(serde_json::from_slice(&out).unwrap_or(Value::Null))
     }
 
@@ -177,7 +197,7 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        let bytes = Self::finish(r.call())?;
+        let bytes = self.finish(r.call())?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -196,7 +216,7 @@ impl Api {
         }
         let res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
         if res.status().as_u16() >= 400 {
-            return Err(Self::finish(Ok(res)).err().unwrap_or_default());
+            return Err(self.finish(Ok(res)).err().unwrap_or_default());
         }
         Ok(res.into_body().into_with_config().limit(u64::MAX).reader())
     }
@@ -212,7 +232,7 @@ impl Api {
         let mut res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
         let status = res.status().as_u16();
         if status >= 400 {
-            return Self::finish(Ok(res)).map(|_| ());
+            return self.finish(Ok(res)).map(|_| ());
         }
         let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
         let part = to.with_extension("part");

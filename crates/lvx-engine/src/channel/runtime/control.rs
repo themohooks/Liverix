@@ -451,6 +451,10 @@ impl Runtime {
             return Ok(());
         }
         self.closing = None;
+        let state_dir = self.shared.data.read().unwrap_or_else(|e| e.into_inner()).state_dir();
+        if let Some(reason) = crate::mirror::remote::blocks_start(&state_dir) {
+            return Err(reason);
+        }
         let (report, dir) = {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
             (validate_channel_full(&data, &self.shared.root), data.state_dir())

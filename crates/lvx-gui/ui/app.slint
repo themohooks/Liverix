@@ -21,6 +21,7 @@ import { Dl } from "state/download-state.slint";
 import { Ved } from "state/editor-state.slint";
 import { Auto } from "state/automation-state.slint";
 import { Chan } from "state/channels-state.slint";
+import { Mirror } from "state/mirror-state.slint";
 import { Jobs } from "state/jobs-state.slint";
 import { ServerFiles } from "state/server-files-state.slint";
 import { Src } from "state/sources-state.slint";
@@ -31,6 +32,7 @@ import { Lib } from "state/library-state.slint";
 import { AppBar } from "shell/app-bar.slint";
 import { NewChannelDialog } from "shell/new-channel-dialog.slint";
 import { EncoderErrorDialog } from "shell/encoder-error-dialog.slint";
+import { MirrorDialog } from "shell/mirror-dialog.slint";
 import { ChannelsDialog, ChannelFormDialog } from "shell/channels-dialog.slint";
 import { ChannelExportDialog, ChannelImportDialog } from "shell/channel-archive-dialog.slint";
 import { JobsDialog } from "shell/jobs-dialog.slint";
@@ -95,6 +97,7 @@ export { Stats, StatRow, Kpi, SysCard, SysProc, SysLine } from "state/stats-stat
 export { Src, OutRow, Fact } from "state/sources-state.slint";
 export { Settings, KeyBind, InfoLine, SettingsHit } from "state/settings-state.slint";
 export { Upd } from "state/update-state.slint";
+export { Mirror, MirrorConflict } from "state/mirror-state.slint";
 export { Chan, ChannelRow, OtherChannel, PlaceGroup } from "state/channels-state.slint";
 export { Jobs, JobRow } from "state/jobs-state.slint";
 export { ServerFiles, ServerEntry } from "state/server-files-state.slint";
@@ -291,6 +294,8 @@ export component AppWindow inherits Window {
     if Chan.form == "export": ChannelExportDialog { }
 
     if Chan.form == "import": ChannelImportDialog { }
+
+    if Mirror.open: MirrorDialog { }
 
     if Jobs.open: JobsDialog { }
 

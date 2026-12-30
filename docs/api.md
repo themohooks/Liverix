@@ -24,8 +24,8 @@
 | POST | `/telegram/bot` | проверить токен бота (admin): `{"token"}` → `{"name": "@bot"}` |
 | POST | `/telegram/chats` | чаты, где бот недавно получал сообщения (admin): `{"token"}` → `[{"id", "name"}]` |
 | GET | `/system` | загрузка компьютера: процессор (общая и по ядрам), память, файл подкачки, диски (место, чтение/запись в секунду), сеть, время работы, процессы Liverix и FFmpeg |
-| GET | `/channels` | состояние всех каналов |
-| POST | `/channels` | создать канал (admin): `{"id", "name", "copy_from", "directory"}` — настройки копируются без выходов, автозапуск выключен; необязательный `directory` — абсолютный путь существующей родительской папки на сервере, внутри создаётся `<id>` |
+| GET | `/channels` | состояние всех каналов; у перенесённого на сервер есть `remote`: `{"url", "label", "channel", "on_air", "synced_at"}` |
+| POST | `/channels` | создать канал (admin): `{"id", "name", "copy_from", "directory", "empty"}` — `empty: true` создаёт канал без готовых фонов; настройки копируются без выходов, автозапуск выключен; необязательный `directory` — абсолютный путь существующей родительской папки на сервере, внутри создаётся `<id>` |
 | GET | `/events` | WebSocket: события всех каналов |
 | GET | `/shared` | общая медиатека проекта: `{"exists", "folder", "items", "default", "access", "channels": [{"id", "name", "access"}]}`; `access` — `none` / `use` (только эфир) / `edit` (эфир и правка) |
 | PUT | `/shared` | создать общую медиатеку или изменить доступ (admin): `{"default", "access": {"<канал>": "use"}}`; каналы перечитывают её сразу. Ролики общей медиатеки меняются через `/channels/{id}/media` канала с доступом `edit` (папка «Общая медиатека…»); у канала с `use` такое изменение отклоняется с 400 и не сохраняется |
@@ -203,11 +203,11 @@
 
 ## Удалённая работа
 
-Эти маршруты нужны окну программы, которое подключено к серверу на другом компьютере. Какие возможности есть у сервера, видно в `GET /version` → `features`: `uploads`, `fs_browse`, `downloads`, `templates`, `revisions`, `preview_resize`. Сервер со входом по паролю (`liverix-server`) дополнительно сообщает `login`. Кроме того, `/version` возвращает `api_level` и постоянный `server_id`.
+Эти маршруты нужны окну программы, которое подключено к серверу на другом компьютере. Какие возможности есть у сервера, видно в `GET /version` → `features`: `uploads`, `fs_browse`, `downloads`, `templates`, `revisions`, `preview_resize`, `channel_mirror`. Сервер со входом по паролю (`liverix-server`) дополнительно сообщает `login`. Кроме того, `/version` возвращает `api_level` и постоянный `server_id`.
 
 | Метод | Путь | Описание |
 |---|---|---|
-| POST | `/channels/{id}/uploads`, `/uploads` | начать загрузку файла: `{"kind": "media"\|"font"\|"asset"\|"archive", "name", "size"}` → `{"id", "offset"}`. Для `archive` используется путь без канала. |
+| POST | `/channels/{id}/uploads`, `/uploads` | начать загрузку файла: `{"kind": "media"\|"font"\|"asset"\|"archive"\|"mirror", "name", "size"}` → `{"id", "offset"}`. Для `archive` используется путь без канала. |
 | PUT | `/uploads/{up}?offset=N` | следующая часть файла (до 64 МиБ), тело — байты. Ответ: `{"offset"}`. |
 | GET / DELETE | `/uploads/{up}` | сколько байт уже принято (для продолжения после обрыва) / отменить загрузку |
 | POST | `/uploads/{up}/finish` | завершить загрузку. `media`: `{"kind", "category", "folder"}`, ответ `{"job"}` — импорт выполняется как фоновая задача. `font`, `asset`: ответ `{"path"}` в папке канала. `archive`: ответ `{"path"}` для `/archives/inspect` и `/archives/import`. |
@@ -220,6 +220,20 @@
 | GET | `/channels/{id}/preview.jpg?w=1280&q=75` | кадр эфира, уменьшенный до ширины `w` с качеством JPEG `q` |
 
 **Ревизии документов.** Ответы GET и PUT для `/schedules`, `/rules`, `/graphics` и `/config` содержат заголовок `ETag`. Если PUT отправлен с `If-Match` и документ за это время изменил другой оператор, сервер отвечает **409**, и чужие правки не затираются. Без `If-Match` запрос работает как раньше.
+
+### Перенос и синхронизация канала
+
+Все маршруты требуют роль admin: документы содержат ключи трансляций. Канал делится на разделы (`config`, `item/<id>`, `playlist/<id>`, `schedules`, `rules`, `graphics` и другие), у каждого есть хеш. Пути к файлам переносимые: относительно папки канала.
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/channels/{id}/mirror` | `version`, хеши разделов `sections`, список `files` (`path`, `size`, `modified`, `linked`, `missing`), время `now`, свободное место `free` |
+| POST | `/channels/{id}/mirror/read` | содержимое разделов: `{"keys": […]}` → `{"sections", "hashes"}` |
+| PUT | `/channels/{id}/mirror` | записать разделы: `{"changes": [{"key", "expected", "value"}]}`; без `value` раздел удаляется. Если хеш раздела уже не `expected` — **409**, и ничего не записано. Ответ содержит новые `hashes` |
+| POST | `/channels/{id}/mirror/files` | размер и время файлов: `{"paths": […]}` |
+| GET | `/channels/{id}/mirror/file?path=&offset=` | содержимое файла с позиции `offset`. Принимаются файлы обычной загрузкой вида `mirror`, где `name` — путь файла |
+| GET / PUT | `/channels/{id}/mirror/air` | место в эфире остановленного канала: прочитать / принять |
+| GET / PUT / DELETE | `/channels/{id}/mirror/remote` | связь канала с сервером. Пока в ней `on_air: true`, канал здесь не запускается |
 
 **Токен для WebSocket** передаётся в заголовке `Authorization: Bearer …`. Параметр `?token=` по-прежнему принимается.
 

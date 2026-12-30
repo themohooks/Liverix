@@ -34,10 +34,12 @@ pub mod library;
 pub mod listen;
 pub mod log;
 pub mod media_display;
+pub mod mirror;
 pub mod notifications;
 pub mod picker;
 pub mod playlists;
 pub mod preview;
+mod profile;
 pub mod record;
 pub mod rules;
 pub mod scenes;
@@ -54,7 +56,6 @@ pub mod stats;
 pub mod storage;
 #[cfg(debug_assertions)]
 mod stress;
-mod profile;
 pub mod symbols;
 pub mod system;
 mod telegram;
@@ -246,6 +247,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
     forms::connect(ui);
     shell::connect(ui);
     channels::connect(ui);
+    mirror::connect(ui);
     jobs::connect(ui);
     server_files::connect(ui);
     air::connect(ui);
