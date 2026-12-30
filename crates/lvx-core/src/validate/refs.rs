@@ -26,6 +26,9 @@ fn videos(ch: &ChannelData, r: &mut Report) {
         if ch.playlist(&v.playlist).is_none() {
             r.warn(&loc, format!("unknown playlist '{}'", v.playlist));
         }
+        if let Some(b) = v.block.as_deref().filter(|b| ch.schedules.find_block(b).is_none()) {
+            r.warn(&loc, format!("unknown block '{b}'"));
+        }
         if let Err(e) = v.check() {
             r.error(&loc, e.to_string());
         }

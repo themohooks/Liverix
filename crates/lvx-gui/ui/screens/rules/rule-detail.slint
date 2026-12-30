@@ -49,7 +49,7 @@ export component RuleDetail inherits Rectangle {
     if !Rules.has-form: EmptyState {
         icon: Icons.rule;
         title: "Выберите правило";
-        text: Rules.scope == "ads" ? "Правило задаёт, когда и куда вставлять рекламу и анонсы; рекламный блок под списком правил — из каких роликов она состоит. Выберите правило или блок слева." : Rules.scope == "scenes" ? "Правила вставляют сцены в эфир автоматически. Порядок: выше приоритет — раньше." : "Правила вставляют заставки, рекламу и анонсы автоматически. Порядок: выше приоритет — раньше.";
+        text: Rules.scope == "ads" ? "Правило задаёт, когда и куда вставлять рекламу и анонсы; рекламный блок под списком правил — из каких роликов она состоит. Выберите правило или блок слева." : Rules.scope == "scenes" ? "Правила вставляют сцены в эфир автоматически. Порядок: выше приоритет — раньше." : "Правила вставляют заставки автоматически, по одной между передачами. При равном приоритете они чередуются.";
     }
 
     if Rules.has-form: sv := ScrollView {
@@ -114,6 +114,30 @@ export component RuleDetail inherits Rectangle {
                     items: Rules.problems;
                     icon: Icons.error;
                     tint: Theme.color.on-error-container;
+                }
+            }
+
+            if Rules.queue-note != "": Rectangle {
+                border-radius: Theme.radius-m;
+                background: Rules.queue-warn ? Theme.status.warning-container : Theme.color.secondary-container;
+                HorizontalLayout {
+                    padding: Theme.sp3;
+                    spacing: Theme.sp2;
+                    VerticalLayout {
+                        alignment: start;
+                        Icon {
+                            source: Rules.queue-warn ? Icons.warning : Icons.info;
+                            size: 16px;
+                            tint: note.color;
+                        }
+                    }
+                    note := Label {
+                        horizontal-stretch: 1;
+                        text: Rules.queue-note;
+                        type-style: Theme.body-small;
+                        color: Rules.queue-warn ? Theme.status.on-warning-container : Theme.color.on-secondary-container;
+                        wrap: word-wrap;
+                    }
                 }
             }
 

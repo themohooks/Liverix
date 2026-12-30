@@ -12,9 +12,10 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use lvx_core::media::MediaDisplay;
+use lvx_core::video::Device;
 use lvx_media::args::Pace;
 use lvx_media::args::decoder::{DecodeJob, InputKind, decoder_args};
-use lvx_media::args::offline::{Cut, OfflineJob, at_offset, concat_list, copy_args, offline_args};
+use lvx_media::args::offline::{Cut, OfflineJob, at_offset, concat_list, copy_args, cpu_encoder, offline_args};
 use lvx_media::args::slate::slate_args;
 use lvx_media::process::{Decoder, background_command};
 use lvx_media::progress::{EncoderStats, ProgressParser};
@@ -36,21 +37,66 @@ pub async fn render(a: Assembly, ffmpeg: &str, loglevel: &str, out: &Path, ctl: 
     if a.pieces.is_empty() {
         return Err("there is nothing to export".into());
     }
-    let a = Arc::new(a);
+    let gpu = match a.format.device {
+        Device::Cpu => return attempt(&Arc::new(a), None, ffmpeg, loglevel, out, ctl).await,
+        Device::Gpu => {
+            ctl.progress(0.0, "поиск видеокарты");
+            lvx_media::hw::gpu_encoder(ffmpeg, &a.data.config.video, &a.format).await
+        }
+    };
+    ctl.check()?;
+    on_gpu(Arc::new(a), gpu, ffmpeg, loglevel, out, ctl).await
+}
+
+/// With `gpu` (ffmpeg's encoder), or on the processor when there is none or
+/// it fails: a busy or broken card must not cost the user the file.
+pub(super) async fn on_gpu(
+    a: Arc<Assembly>,
+    gpu: Option<&str>,
+    ffmpeg: &str,
+    loglevel: &str,
+    out: &Path,
+    ctl: &JobCtl,
+) -> Result<Vec<String>, String> {
+    let why = match gpu {
+        None => "no graphics card here can encode this video; the processor did it".to_string(),
+        Some(_) => match attempt(&a, gpu, ffmpeg, loglevel, out, ctl).await {
+            Err(e) if !ctl.cancelled() && check_space(out.parent().unwrap_or(out)).is_ok() => {
+                tracing::warn!(encoder = gpu, "export on the graphics card failed, starting over on the processor: {e}");
+                format!("the graphics card failed ({e}); the processor made the video")
+            }
+            done => return done,
+        },
+    };
+    let mut warnings = attempt(&a, None, ffmpeg, loglevel, out, ctl).await?;
+    warnings.insert(0, why);
+    Ok(warnings)
+}
+
+async fn attempt(
+    a: &Arc<Assembly>,
+    gpu: Option<&str>,
+    ffmpeg: &str,
+    loglevel: &str,
+    out: &Path,
+    ctl: &JobCtl,
+) -> Result<Vec<String>, String> {
     let total = a.duration_ms();
-    ctl.progress(0.0, "сборка видео");
-    let feed = if Painter::idle(&a) { None } else { Some(Feed::spawn(a.clone()).map_err(|e| format!("graphics: {e}"))?) };
+    let what = if gpu.is_some() { "сборка видео на видеокарте" } else { "сборка видео" };
+    ctl.progress(0.0, what);
+    let feed = if Painter::idle(a) { None } else { Some(Feed::spawn(a.clone()).map_err(|e| format!("graphics: {e}"))?) };
     let args = offline_args(&OfflineJob {
         video: &a.data.config.video,
         audio: &a.data.config.audio,
         format: &a.format,
+        encoder: gpu.unwrap_or_else(|| cpu_encoder(a.format.codec)),
         gfx_port: feed.as_ref().map(|f| f.port),
         duration_ms: total,
         out: &out.to_string_lossy(),
         loglevel,
     });
-    let mut enc = Encoder::spawn(ffmpeg, &args, true)?;
-    let done = assemble(&a, &mut enc, ffmpeg, loglevel, out, total, ctl).await;
+    let mut enc = Encoder::spawn(ffmpeg, &args, true, what)?;
+    let done = assemble(a, &mut enc, ffmpeg, loglevel, out, total, ctl).await;
     // the graphics thread waits for the encoder: end that first
     let done = match done {
         Ok(w) => enc.finish(total, ctl).await.map(|()| w),
@@ -224,10 +270,19 @@ struct Encoder {
     stats: watch::Receiver<EncoderStats>,
     errors: Option<JoinHandle<String>>,
     checked: Instant,
+    /// What it does, for the user.
+    what: &'static str,
+}
+
+fn report(stats: &watch::Receiver<EncoderStats>, what: &str, total: i64, ctl: &JobCtl) {
+    let s = stats.borrow();
+    let f = if total > 0 { (s.out_time_ms as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let speed = if s.speed > 0.0 { format!(" · {:.1}×", s.speed) } else { String::new() };
+    ctl.progress(f * 0.97, format!("{what}{speed}"));
 }
 
 impl Encoder {
-    fn spawn(ffmpeg: &str, args: &[String], stdin: bool) -> Result<Self, String> {
+    fn spawn(ffmpeg: &str, args: &[String], stdin: bool, what: &'static str) -> Result<Self, String> {
         let mut child = background_command(ffmpeg)
             .args(args)
             .stdin(if stdin { Stdio::piped() } else { Stdio::null() })
@@ -260,14 +315,11 @@ impl Encoder {
                 last
             })
         });
-        Ok(Encoder { stdin: child.stdin.take(), child, stats, errors, checked: Instant::now() })
+        Ok(Encoder { stdin: child.stdin.take(), child, stats, errors, checked: Instant::now(), what })
     }
 
     fn report(&self, total: i64, ctl: &JobCtl) {
-        let s = self.stats.borrow();
-        let f = if total > 0 { (s.out_time_ms as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
-        let speed = if s.speed > 0.0 { format!(" · {:.1}×", s.speed) } else { String::new() };
-        ctl.progress(f * 0.97, format!("сборка видео{speed}"));
+        report(&self.stats, self.what, total, ctl);
     }
 
     /// Pass everything a decoder makes on to the encoder.
@@ -298,9 +350,7 @@ impl Encoder {
                     w = &mut write => break w.map_err(|e| format!("the encoder stopped: {e}"))?,
                     _ = tick.tick() => {
                         ctl.check()?;
-                        let s = self.stats.borrow().clone();
-                        let f = if total > 0 { (s.out_time_ms as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
-                        ctl.progress(f * 0.97, format!("сборка видео · {:.1}×", s.speed));
+                        report(&self.stats, self.what, total, ctl);
                     }
                 }
             }
@@ -367,7 +417,7 @@ pub async fn copy(
     std::fs::write(&list, concat_list(cuts)).map_err(|e| format!("{}: {e}", list.display()))?;
     let total = cuts.iter().map(|c| c.to_ms - c.from_ms).sum();
     let args = copy_args(&list, container, &out.to_string_lossy(), loglevel);
-    let done = match Encoder::spawn(ffmpeg, &args, false) {
+    let done = match Encoder::spawn(ffmpeg, &args, false, "сборка видео") {
         Ok(mut enc) => enc.finish(total, ctl).await,
         Err(e) => Err(e),
     };

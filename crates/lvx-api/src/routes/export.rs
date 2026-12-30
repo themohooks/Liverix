@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use lvx_core::config::Role;
 use lvx_core::project::ChannelData;
+use lvx_core::rundown::Origin;
 use lvx_core::validate::{Report, Severity, validate_channel};
 use lvx_core::video::VideoProject;
 use lvx_core::{CoreError, WallTime};
@@ -132,6 +133,8 @@ pub async fn remove(State(s): State<AppState>, c: Caller, Path((id, video)): Pat
 pub struct PlanLine {
     pub media: String,
     pub title: String,
+    /// `main`: of the playlist; else what a rule put there.
+    pub origin: Origin,
     pub at_ms: i64,
     pub duration_ms: i64,
 }
@@ -150,7 +153,13 @@ fn plan_of(h: &ChannelHandle, v: &VideoProject) -> ApiResult<Json<VideoPlan>> {
     let items: Vec<PlanLine> = r
         .items
         .into_iter()
-        .map(|i| PlanLine { at_ms: lvx_core::diff_ms(i.start, start), duration_ms: i.duration_ms, media: i.media, title: i.title })
+        .map(|i| PlanLine {
+            at_ms: lvx_core::diff_ms(i.start, start),
+            duration_ms: i.duration_ms,
+            origin: i.origin,
+            media: i.media,
+            title: i.title,
+        })
         .collect();
     let duration_ms = items.last().map_or(0, |i| i.at_ms + i.duration_ms);
     Ok(Json(VideoPlan { start, duration_ms, items, warnings: r.warnings.into_iter().map(|w| w.message).collect() }))

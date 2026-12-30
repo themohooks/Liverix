@@ -25,7 +25,7 @@ use crate::logic::filter;
 use crate::logic::rule_check::{self, action_kind, action_text, rule_scope, trigger_text};
 use crate::logic::undo::History;
 use crate::net::Msg;
-use crate::shell::{AppWindow, MediaPick, RuleRow, Rules};
+use crate::shell::{AppWindow, MediaPick, OrderStep, RuleRow, Rules};
 
 #[derive(Default)]
 pub struct RulesState {
@@ -252,6 +252,41 @@ fn bools(v: Vec<bool>) -> slint::ModelRc<bool> {
     vec_model(v)
 }
 
+fn rule_row(set: &RuleSet, i: usize, r: &InsertionRule, cats: &HashSet<String>) -> RuleRow {
+    let mut problem = rule_check::problems(set, i, cats).into_iter().next().unwrap_or_default();
+    if problem.is_empty() && rule_check::never_airs(set, i) {
+        problem = rule_check::queue_note(set, i);
+    }
+    RuleRow {
+        index: i as i32,
+        id: s(r.id.clone()),
+        name: s(if r.name.is_empty() { r.id.clone() } else { r.name.clone() }),
+        summary: s(format!("{} → {}", trigger_text(&r.trigger), action_text(&r.action))),
+        kind: s(action_kind(&r.action)),
+        enabled: r.enabled,
+        badge: s(rule_check::badge(set, i)),
+        group: s(r.group.clone().unwrap_or_default()),
+        problem: s(problem),
+    }
+}
+
+/// «Порядок в эфире» of the jingle rules as they are in the draft.
+fn jingle_order(c: &Ctx, set: &RuleSet) {
+    let Some(ui) = c.window() else { return };
+    let order = if c.rules.scope == "jingles" { crate::logic::jingle_order::order(set, &c.model.library) } else { vec![] };
+    let steps = order
+        .into_iter()
+        .map(|i| {
+            let r = i.and_then(|i| set.rules.get(i));
+            OrderStep {
+                name: s(r.map(|r| if r.name.is_empty() { r.id.clone() } else { r.name.clone() }).unwrap_or_default()),
+                current: i.is_some() && i == c.rules.selected,
+            }
+        })
+        .collect();
+    ui.global::<Rules>().set_order(vec_model(steps));
+}
+
 /// Push the whole screen state (list, form, breaks, policies).
 pub fn refresh(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
@@ -265,23 +300,14 @@ pub fn refresh(c: &mut Ctx) {
         .enumerate()
         .filter(|(_, r)| in_scope(c, r))
         .filter(|(_, r)| search.is_empty() || r.name.to_lowercase().contains(&search) || r.id.to_lowercase().contains(&search))
-        .map(|(i, r)| RuleRow {
-            index: i as i32,
-            id: s(r.id.clone()),
-            name: s(if r.name.is_empty() { r.id.clone() } else { r.name.clone() }),
-            summary: s(format!("{} → {}", trigger_text(&r.trigger), action_text(&r.action))),
-            kind: s(action_kind(&r.action)),
-            enabled: r.enabled,
-            priority: r.priority,
-            group: s(r.group.clone().unwrap_or_default()),
-            problem: s(rule_check::problems(&set, i, &cats).into_iter().next().unwrap_or_default()),
-        })
+        .map(|(i, r)| rule_row(&set, i, r, &cats))
         .collect();
     if c.rules.selected.is_some_and(|i| set.rules.get(i).is_none_or(|r| !in_scope(c, r))) {
         c.rules.selected = None;
     }
     g.set_rules(vec_model(rows));
     g.set_selected(c.rules.selected.map(|i| i as i32).unwrap_or(-1));
+    jingle_order(c, &set);
     g.set_playlists(vec_model(
         c.model
             .playlists
@@ -594,30 +620,17 @@ fn form_changed(c: &mut Ctx) {
     analysis(c);
 }
 
-/// Update the list and the save flags without touching the form.
+/// Update the list, the example order and the save flags without touching
+/// the form.
 fn list_and_flags(c: &mut Ctx) {
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Rules>();
     let set = c.rules.draft.clone().unwrap_or_default();
     let cats = categories(c);
-    let rows: Vec<RuleRow> = set
-        .rules
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| in_scope(c, r))
-        .map(|(i, r)| RuleRow {
-            index: i as i32,
-            id: s(r.id.clone()),
-            name: s(if r.name.is_empty() { r.id.clone() } else { r.name.clone() }),
-            summary: s(format!("{} → {}", trigger_text(&r.trigger), action_text(&r.action))),
-            kind: s(action_kind(&r.action)),
-            enabled: r.enabled,
-            priority: r.priority,
-            group: s(r.group.clone().unwrap_or_default()),
-            problem: s(rule_check::problems(&set, i, &cats).into_iter().next().unwrap_or_default()),
-        })
-        .collect();
+    let rows: Vec<RuleRow> =
+        set.rules.iter().enumerate().filter(|(_, r)| in_scope(c, r)).map(|(i, r)| rule_row(&set, i, r, &cats)).collect();
     g.set_rules(vec_model(rows));
+    jingle_order(c, &set);
     g.set_dirty(c.rules.dirty());
     g.set_can_undo(c.rules.history.can_undo());
     g.set_can_redo(c.rules.history.can_redo());
@@ -639,6 +652,8 @@ fn analysis(c: &mut Ctx) {
     let cats = categories(c);
     g.set_problems(vec_model(rule_check::problems(&set, i, &cats).into_iter().map(SharedString::from).collect()));
     g.set_deps(vec_model(rule_check::dependencies(&set, i).into_iter().map(SharedString::from).collect()));
+    g.set_queue_note(s(rule_check::queue_note(&set, i)));
+    g.set_queue_warn(rule_check::yields(&set, i));
     if let Some(r) = set.rules.get(i) {
         g.set_cond_summary(s(rule_check::conditions_summary(&r.conditions)));
         g.set_limits_summary(s(rule_check::limits_summary(r)));

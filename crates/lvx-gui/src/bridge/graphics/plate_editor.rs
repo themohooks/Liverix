@@ -56,12 +56,18 @@ pub struct EditorState {
 
 /// `GET /graphics/video`.
 #[derive(Debug, Clone, Deserialize)]
-struct VideoAbout {
+pub(super) struct VideoAbout {
     width: u32,
     height: u32,
     duration_ms: u32,
     codec: String,
     area: [f32; 4],
+}
+
+impl VideoAbout {
+    pub(super) fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
 }
 
 /// What a freshly read video sets in the fields.
@@ -172,6 +178,7 @@ fn about(c: &mut Ctx, defaults: Defaults) {
             match r {
                 Ok(v) => {
                     show_about(&g, &v);
+                    super::video_size_known(c, &path, v.size());
                     if defaults != Defaults::None {
                         set_defaults(&g, &v, defaults == Defaults::All);
                         if defaults == Defaults::All {
@@ -406,6 +413,8 @@ fn remove_style(c: &mut Ctx, i: usize) {
 }
 
 pub fn open(c: &mut Ctx) {
+    // a drag on the canvas whose release was lost would hold every render
+    super::drag_end(c);
     if let Some(ui) = c.window() {
         let g = ui.global::<Gfx>();
         g.set_pe_open(true);
@@ -470,9 +479,9 @@ pub fn preview(c: &mut Ctx) {
         c.gfx.pe.again = true;
         return;
     }
+    let Some(el) = cfg.elements.get(sel) else { return };
     c.gfx.pe.busy = true;
     g.set_pe_busy(true);
-    let Some(el) = cfg.elements.get(sel) else { return };
     let phase = match &el.kind {
         ElementKind::Plate { video: Some(v), .. } => Some(phase(&shown(&g, v), &el.animation, g.get_pe_time().max(0.0) as u32)),
         _ => None,
@@ -490,6 +499,10 @@ pub fn preview(c: &mut Ctx) {
         let mut body = json!({ "config": cfg, "vars": vars, "elements": [id], "t_ms": t_ms, "hiding_ms": hiding_ms });
         if frame {
             body["width"] = json!(FRAME_W);
+        } else if video {
+            // all of it, also what is outside the frame: the text area is
+            // set on the whole video
+            body["whole"] = json!(true);
         }
         let r = api.post_bytes_header(&format!("/channels/{ch}/graphics/render"), &body, "x-lvx-plate-box");
         let (b, header) = r.ok().unzip();
@@ -542,6 +555,9 @@ fn phase(v: &PlateVideo, anim: &lvx_core::graphics::Animation, t: u32) -> (Optio
     if v.mode.has_outro() && t > v.mark_b_ms { (None, Some((t - v.mark_b_ms) as i64)) } else { (Some(d_in + t as i64), None) }
 }
 
+/// Largest side of a video plate (as the server draws it).
+const MAX_BOX: i64 = 4096;
+
 /// Width of the «На кадре» preview picture.
 const FRAME_W: u32 = 960;
 
@@ -580,17 +596,17 @@ fn whole(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 /// PNG → the plate's whole picture (a video plate keeps its frame steady
-/// while the video plays; transparent parts stay).
+/// while the video plays; transparent parts stay). What is outside the frame
+/// picture is left empty: the text area is counted from the whole video.
 fn crop_to_box(png: &[u8], [x, y, w, h]: [i64; 4]) -> Option<(u32, u32, Vec<u8>)> {
     let img = image::load_from_memory(png).ok()?.to_rgba8();
     let (iw, ih) = (img.width() as i64, img.height() as i64);
-    let (x0, y0) = (x.clamp(0, iw), y.clamp(0, ih));
-    let (x1, y1) = ((x + w).clamp(0, iw), (y + h).clamp(0, ih));
-    if x1 <= x0 || y1 <= y0 {
+    if x >= iw || y >= ih || x + w <= 0 || y + h <= 0 || w > MAX_BOX || h > MAX_BOX {
         return None;
     }
-    let sub = image::imageops::crop_imm(&img, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image();
-    Some((sub.width(), sub.height(), sub.into_raw()))
+    let mut whole = image::RgbaImage::new(w as u32, h as u32);
+    image::imageops::replace(&mut whole, &img, -x, -y);
+    Some((whole.width(), whole.height(), whole.into_raw()))
 }
 
 /// PNG → the box of its visible pixels plus a margin (`None`: nothing drawn).
@@ -819,6 +835,24 @@ mod tests {
             assert_eq!(fields[0].text, "Иван", "{name}");
             assert_eq!(fields[1].text, "{title}", "{name}");
         }
+    }
+
+    #[test]
+    fn a_video_past_the_frame_keeps_its_size() {
+        let mut img = image::RgbaImage::new(200, 100);
+        img.put_pixel(150, 80, image::Rgba([255, 0, 0, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        // cut by the right and the bottom edge: the picture is still the
+        // whole video, the text area is counted from its size
+        let (w, h, px) = crop_to_box(&png, [120, 60, 160, 70]).unwrap();
+        assert_eq!((w, h), (160, 70));
+        assert_eq!(px[((20 * 160 + 30) * 4) as usize], 255);
+        // past the left and the top
+        let (w, h, px) = crop_to_box(&png, [-40, -10, 200, 100]).unwrap();
+        assert_eq!((w, h), (200, 100));
+        assert_eq!(px[((90 * 200 + 190) * 4) as usize], 255);
+        assert!(crop_to_box(&png, [300, 0, 50, 50]).is_none());
     }
 
     #[test]

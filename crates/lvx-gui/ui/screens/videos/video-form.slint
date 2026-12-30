@@ -17,7 +17,7 @@ import { SegmentedButton } from "../../components/segmented-button.slint";
 import { LinearProgress, EmptyState, CircularProgress } from "../../components/feedback.slint";
 import { FormatFields } from "../../components/format-fields.slint";
 import { FormSection } from "../rules/form-parts.slint";
-import { Videos } from "../../state/videos-state.slint";
+import { Videos, VideoRuleRow } from "../../state/videos-state.slint";
 
 // The render under way.
 export component VideoProgress inherits Rectangle {
@@ -130,7 +130,7 @@ component Contents inherits VerticalLayout {
         options: Videos.playlists;
         current-index <=> Videos.f-playlist;
         placeholder: "Выберите плейлист";
-        supporting: "Идёт один раз, без вставок по правилам";
+        supporting: "Идёт один раз от начала до конца";
         selected => {
             Videos.form-changed();
         }
@@ -168,6 +168,12 @@ component Contents inherits VerticalLayout {
                     text: r.title;
                     vertical-alignment: center;
                     color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface;
+                }
+                if r.inserted: Label {
+                    text: "вставка";
+                    type-style: Theme.body-small;
+                    vertical-alignment: center;
+                    color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
                 }
                 Label {
                     text: r.duration;
@@ -217,6 +223,93 @@ export component VideoContents inherits FormSection {
     if !root.wide: Preview { }
     if !root.wide: Contents {
         list-height: 220px;
+    }
+}
+
+// Rules of the channel with a tick each.
+component RuleChecks inherits VerticalLayout {
+    in property <[VideoRuleRow]> rules;
+    callback toggled(string, bool);
+    for r in root.rules: HorizontalLayout {
+        height: 40px;
+        spacing: Theme.sp3;
+        VerticalLayout {
+            alignment: center;
+            Checkbox {
+                text: r.name;
+                checked: r.on;
+                toggled(on) => {
+                    root.toggled(r.id, on);
+                }
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: r.detail;
+            vertical-alignment: center;
+            type-style: Theme.body-small;
+            color: Theme.color.on-surface-variant;
+        }
+    }
+}
+
+export component VideoRules inherits FormSection {
+    in-out property <bool> rules-open;
+    title: "Правила эфира";
+    hint: "заставки, реклама, анонсы и сцены";
+    icon: Icons.rule;
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked: Videos.air-rules;
+                toggled(on) => {
+                    Videos.air-rules-toggled(on);
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label {
+                text: "Вставки по правилам канала";
+                type-style: Theme.label-large;
+            }
+            Label {
+                text: Videos.air-rules ? Videos.insert-summary : "В ролик попадёт только то, что есть в плейлисте.";
+                wrap: word-wrap;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+        if Videos.air-rules && Videos.insert-rules.length > 0: VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.rules-open ? "Свернуть" : "Выбрать правила";
+                icon: root.rules-open ? Icons.expand-less : Icons.expand-more;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                clicked => {
+                    root.rules-open = !root.rules-open;
+                }
+            }
+        }
+    }
+    if Videos.air-rules && root.rules-open: RuleChecks {
+        rules: Videos.insert-rules;
+        toggled(id, on) => {
+            Videos.insert-rule-toggled(id, on);
+        }
+    }
+    Select {
+        label: "Как передача сетки";
+        options: Videos.blocks;
+        current-index <=> Videos.f-block;
+        supporting: "Сработают правила вставок и графики, заданные для этой передачи";
+        selected => {
+            Videos.form-changed();
+        }
     }
 }
 
@@ -294,27 +387,10 @@ export component VideoGraphics inherits FormSection {
             }
         }
     }
-    if Videos.gfx-channel && root.rules-open: VerticalLayout {
-        for r in Videos.rules: HorizontalLayout {
-            height: 40px;
-            spacing: Theme.sp3;
-            VerticalLayout {
-                alignment: center;
-                Checkbox {
-                    text: r.name;
-                    checked: r.on;
-                    toggled(on) => {
-                        Videos.rule-toggled(r.id, on);
-                    }
-                }
-            }
-            Label {
-                horizontal-stretch: 1;
-                text: r.element;
-                vertical-alignment: center;
-                type-style: Theme.body-small;
-                color: Theme.color.on-surface-variant;
-            }
+    if Videos.gfx-channel && root.rules-open: RuleChecks {
+        rules: Videos.rules;
+        toggled(id, on) => {
+            Videos.rule-toggled(id, on);
         }
     }
 }

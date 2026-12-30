@@ -317,6 +317,9 @@ pub struct AirArgs {
     /// Cut recordings without encoding again (the whole stretch must be recorded).
     #[arg(long)]
     pub fast: bool,
+    /// Encode on the graphics card; the processor stands in when it cannot.
+    #[arg(long, conflicts_with = "fast")]
+    pub gpu: bool,
     /// Title of the file.
     #[arg(long)]
     pub title: Option<String>,

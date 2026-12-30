@@ -8,6 +8,7 @@ import { DateValue } from "../components/date-field.slint";
 export struct FormatForm {
     container: int,
     codec: int,
+    device: int,
     size: int,
     fps: int,
     quality: int,
@@ -30,15 +31,19 @@ export struct VideoItemRow {
     title: string,
     at: string,
     duration: string,
+    // put there by a rule of the channel, not listed in the playlist
+    inserted: bool,
     // it is the one the preview shows
     current: bool,
 }
 
-// A rule of the channel graphics, on or off in this video.
+// A rule of the channel (of graphics or of insertions), on or off in this
+// video.
 export struct VideoRuleRow {
     id: string,
     name: string,
-    element: string,
+    // the element it shows, or what it does
+    detail: string,
     on: bool,
 }
 
@@ -84,6 +89,14 @@ export global Videos {
     in property <string> plan-error;
     in property <float> duration-ms;
 
+    // insertions by the channel's rules
+    in property <bool> air-rules;
+    in property <[VideoRuleRow]> insert-rules;
+    in property <string> insert-summary;
+    // programmes of the grid it can air as; 0 none
+    in property <[string]> blocks;
+    in-out property <int> f-block;
+
     // graphics
     in property <string> gfx-summary;
     in-out property <bool> gfx-channel: true;
@@ -126,6 +139,8 @@ export global Videos {
     callback seek(float);
     // the preview jumps to item `i`
     callback go-to(int);
+    callback air-rules-toggled(bool);
+    callback insert-rule-toggled(string, bool);
     callback channel-toggled(bool);
     callback rule-toggled(string, bool);
     callback open-graphics();

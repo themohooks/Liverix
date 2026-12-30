@@ -2,6 +2,7 @@
 
 mod ads_promos;
 mod grid;
+mod jingles;
 mod rules;
 mod sequential;
 mod smart;

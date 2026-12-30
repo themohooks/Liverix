@@ -13,12 +13,16 @@ use serde_json::{Value, json};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use lvx_core::graphics::GraphicsConfig;
+use lvx_core::rules::RuleSet;
+use lvx_core::rundown::Origin;
+use lvx_core::schedule::ScheduleSet;
 use lvx_core::video::VideoProject;
 
 use super::export_format::{self, Choices};
 use super::graphics::scope::{self, Scope};
 use super::{Ctx, vec_model, with};
 use crate::fmt::hms;
+use crate::logic::rule_check::{action_text, trigger_text};
 use crate::net::Msg;
 use crate::net::api::enc;
 use crate::shell::{AppWindow, ExportRow, VideoItemRow, VideoRow, VideoRuleRow, Videos};
@@ -55,8 +59,15 @@ struct PlanLine {
     #[serde(default)]
     title: String,
     media: String,
+    #[serde(default = "listed")]
+    origin: Origin,
     at_ms: i64,
     duration_ms: i64,
+}
+
+/// A server that does not tell has only what the playlist lists.
+fn listed() -> Origin {
+    Origin::Main
 }
 
 #[derive(serde::Deserialize)]
@@ -129,6 +140,29 @@ pub fn connect(ui: &AppWindow) {
             graphics(c);
             touched(c);
             frame(c);
+        })
+    });
+    g.on_air_rules_toggled(|on| {
+        with(move |c| {
+            if let Some(v) = c.videos.draft.as_mut() {
+                v.channel_rules = on;
+            }
+            insertions(c);
+            touched(c);
+            preview(c);
+        })
+    });
+    g.on_insert_rule_toggled(|id, on| {
+        with(move |c| {
+            if let Some(v) = c.videos.draft.as_mut() {
+                v.skipped_rules.retain(|r| *r != id.as_str());
+                if !on {
+                    v.skipped_rules.push(id.to_string());
+                }
+            }
+            insertions(c);
+            touched(c);
+            preview(c);
         })
     });
     g.on_open_graphics(|| {
@@ -295,6 +329,7 @@ fn form(c: &mut Ctx) {
         g.set_sounds(choices.sounds());
         g.set_f_format(choices.form(&v.format));
     }
+    insertions(c);
     graphics(c);
     progress(c);
 }
@@ -302,6 +337,69 @@ fn form(c: &mut Ctx) {
 fn choices(c: &Ctx) -> Choices {
     let f = c.videos.base.as_ref().map(|v| v.format.clone()).unwrap_or_default();
     Choices::new(&f, export_format::channel(c))
+}
+
+/// The channel's insertion rules as the video takes them.
+fn insert_rules(set: &RuleSet, v: &VideoProject) -> Vec<VideoRuleRow> {
+    set.rules
+        .iter()
+        // switched off in the channel: nothing to switch here
+        .filter(|r| r.enabled)
+        .map(|r| VideoRuleRow {
+            id: r.id.as_str().into(),
+            name: if r.name.is_empty() { r.id.as_str() } else { r.name.as_str() }.into(),
+            detail: format!("{} → {}", trigger_text(&r.trigger), action_text(&r.action)).into(),
+            on: !v.skipped_rules.contains(&r.id),
+        })
+        .collect()
+}
+
+/// Programmes of the grid a video can air as, `(id, name)`, in the order of
+/// the list shown (which has "none" before them). `chosen` is there even
+/// when the grid has lost it.
+fn blocks(grid: &ScheduleSet, chosen: Option<&str>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for b in grid.schedules.iter().flat_map(|s| &s.templates).flat_map(|t| &t.blocks) {
+        if !out.iter().any(|(id, _)| *id == b.id) {
+            out.push((b.id.clone(), if b.title.is_empty() { b.id.clone() } else { b.title.clone() }));
+        }
+    }
+    // two programmes of one name are told apart by their ids
+    let names: Vec<String> = out.iter().map(|(_, n)| n.clone()).collect();
+    for (id, name) in &mut out {
+        if names.iter().filter(|n| *n == name).count() > 1 && id != name {
+            *name = format!("{name} ({id})");
+        }
+    }
+    out.sort_by_key(|(_, name)| name.to_lowercase());
+    if let Some(id) = chosen.filter(|c| !out.iter().any(|(id, _)| id == c)) {
+        out.push((id.to_string(), format!("{id} — нет в сетке")));
+    }
+    out
+}
+
+/// The rules of the air in the form.
+fn insertions(c: &mut Ctx) {
+    let Some(ui) = c.window() else { return };
+    let g = ui.global::<Videos>();
+    let Some(v) = c.videos.draft.as_ref() else { return };
+    let rules = insert_rules(&c.model.rules, v);
+    let on = rules.iter().filter(|r| r.on).count();
+    g.set_insert_summary(
+        match rules.len() {
+            0 => "У канала нет включённых правил вставок.".to_string(),
+            n if on == n => format!("Работают как в эфире, правил: {n}."),
+            n => format!("Работают как в эфире, правил: {on} из {n}."),
+        }
+        .into(),
+    );
+    g.set_insert_rules(vec_model(rules));
+    g.set_air_rules(v.channel_rules);
+    let blocks = blocks(&c.model.schedules, v.block.as_deref());
+    let i = v.block.as_ref().and_then(|b| blocks.iter().position(|(id, _)| id == b)).map_or(0, |i| i as i32 + 1);
+    let names = std::iter::once("Не выбрана".into()).chain(blocks.into_iter().map(|(_, n)| n.into()));
+    g.set_blocks(vec_model(names.collect()));
+    g.set_f_block(i);
 }
 
 /// The graphics block of the form.
@@ -318,7 +416,7 @@ fn graphics(c: &mut Ctx) {
         .map(|r| VideoRuleRow {
             id: r.id.as_str().into(),
             name: if r.name.is_empty() { r.id.as_str() } else { r.name.as_str() }.into(),
-            element: cfg
+            detail: cfg
                 .element(&r.element)
                 .map(|e| if e.name.is_empty() { e.id.as_str() } else { e.name.as_str() })
                 .unwrap_or(&r.element)
@@ -383,6 +481,10 @@ fn form_changed(c: &mut Ctx) {
     if let Some(p) = usize::try_from(g.get_f_playlist()).ok().and_then(|i| c.model.playlists.get(i)) {
         v.playlist = p.id.clone();
     }
+    v.block = usize::try_from(g.get_f_block() - 1)
+        .ok()
+        .and_then(|i| blocks(&c.model.schedules, before.block.as_deref()).into_iter().nth(i))
+        .map(|(id, _)| id);
     if g.get_f_clock() == 0 {
         v.start = None;
         c.videos.bad_start = false;
@@ -401,7 +503,7 @@ fn form_changed(c: &mut Ctx) {
     g.set_e_start(if c.videos.bad_start { "ЧЧ:ММ:СС" } else { "" }.into());
     v.to_library = g.get_f_library();
     v.format = choices(c).format(&g.get_f_format());
-    let contents = v.playlist != before.playlist || v.start != before.start;
+    let contents = v.playlist != before.playlist || v.start != before.start || v.block != before.block;
     let picture = contents || (v.format.width, v.format.height) != (before.format.width, before.format.height);
     c.videos.draft = Some(v);
     touched(c);
@@ -490,7 +592,7 @@ fn planned(c: &mut Ctx, r: Result<Plan, String>) {
     match r {
         Ok(p) => {
             g.set_plan_error("".into());
-            g.set_summary(format!("Длительность {} · элементов: {}", hms(p.duration_ms), p.items.len()).into());
+            g.set_summary(contents_text(&p).into());
             g.set_warnings(vec_model(p.warnings.iter().map(|w| crate::ru::server(w).into()).collect()));
             g.set_duration_ms(p.duration_ms as f32);
             if g.get_at_ms() > p.duration_ms as f32 {
@@ -508,6 +610,12 @@ fn planned(c: &mut Ctx, r: Result<Plan, String>) {
     }
     position(c);
     frame(c);
+}
+
+fn contents_text(p: &Plan) -> String {
+    let inserted = p.items.iter().filter(|i| i.origin != Origin::Main).count();
+    let by_rules = if inserted > 0 { format!(", из них вставок: {inserted}") } else { String::new() };
+    format!("Длительность {} · элементов: {}{by_rules}", hms(p.duration_ms), p.items.len())
 }
 
 /// Index of the item on screen at `at`.
@@ -533,6 +641,7 @@ fn position(c: &mut Ctx) {
             title: title(l).into(),
             at: hms(l.at_ms).into(),
             duration: hms(l.duration_ms).into(),
+            inserted: l.origin != Origin::Main,
             current: Some(i) == now,
         })
         .collect();
@@ -957,12 +1066,45 @@ mod tests {
 
     #[test]
     fn the_item_under_the_slider() {
-        let l = |at_ms| PlanLine { title: String::new(), media: "a".into(), at_ms, duration_ms: 1000 };
+        let l = |at_ms| PlanLine { title: String::new(), media: "a".into(), origin: Origin::Main, at_ms, duration_ms: 1000 };
         let v = [l(0), l(1000), l(2000)];
         assert_eq!(item_at(&v, 0), Some(0));
         assert_eq!(item_at(&v, 1999), Some(1));
         assert_eq!(item_at(&v, 9000), Some(2));
         assert_eq!(item_at(&[], 0), None);
+    }
+
+    #[test]
+    fn rules_of_the_air_in_a_video() {
+        let set: RuleSet = serde_json::from_value(json!({"rules": [
+            {"id": "a", "name": "Заставка", "trigger": {"type": "every_n_items", "n": 2}, "action": {"type": "jingle"}},
+            {"id": "b", "trigger": {"type": "block_end"}, "action": {"type": "promos", "count": 1}},
+            {"id": "off", "enabled": false, "trigger": {"type": "block_end"}, "action": {"type": "jingle"}},
+        ]}))
+        .unwrap();
+        let v = VideoProject { skipped_rules: vec!["b".into()], ..VideoProject::new("v", "p") };
+        let rows = insert_rules(&set, &v);
+        assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.on)).collect::<Vec<_>>(), [("Заставка", true), ("b", false)]);
+        assert!(rows.iter().all(|r| r.detail.contains(" → ")));
+        let p: Plan = serde_json::from_value(json!({"duration_ms": 65_000, "items": [
+            {"media": "a", "origin": "main", "at_ms": 0, "duration_ms": 60_000},
+            {"media": "j", "origin": "rule", "at_ms": 60_000, "duration_ms": 5_000},
+        ]}))
+        .unwrap();
+        assert_eq!(contents_text(&p), "Длительность 00:01:05 · элементов: 2, из них вставок: 1");
+    }
+
+    #[test]
+    fn programmes_a_video_can_air_as() {
+        let block = |id: &str, title: &str| json!({"id": id, "title": title, "source": {"type": "media", "items": []}});
+        let day = json!([block("news-1", "Новости"), block("film", "Кино"), block("news-2", "Новости"), block("x", "")]);
+        let grid: ScheduleSet = serde_json::from_value(json!({"schedules": [{"id": "s", "templates": [
+            {"id": "mon", "blocks": day}, {"id": "tue", "blocks": [block("film", "Кино")]},
+        ]}]}))
+        .unwrap();
+        let of = |chosen| blocks(&grid, chosen).into_iter().map(|(_, n)| n).collect::<Vec<_>>();
+        assert_eq!(of(Some("film")), ["x", "Кино", "Новости (news-1)", "Новости (news-2)"]);
+        assert_eq!(of(Some("gone")).last().unwrap(), "gone — нет в сетке");
     }
 
     #[test]

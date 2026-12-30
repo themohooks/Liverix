@@ -394,6 +394,35 @@ mod tests {
         assert!((news.1 - at(7, 0)).num_seconds().abs() <= 6, "news at {}", news.1);
     }
 
+    /// Jingle rules take turns, one per junction, however often the channel
+    /// is replanned, also right after a restart.
+    #[test]
+    fn jingle_rules_take_turns_through_replans() {
+        let mut d = data();
+        for id in ["j1", "j2"] {
+            d.library.upsert(MediaItem::new(id, format!("{id}.mp4"), MediaKind::Jingle, Dur::secs(10)));
+            let rule =
+                format!(r#"{{"id":"{id}","trigger":{{"type":"every_n_items","n":1}},"action":{{"type":"jingle","items":["{id}"]}}}}"#);
+            d.rules.rules.push(serde_json::from_str(&rule).unwrap());
+        }
+        d.schedules.schedules[0].templates[0].blocks.truncate(1);
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        let mut now = at(6, 0);
+        s.replan_hard(&d, now);
+        let mut aired = vec![];
+        for _ in 0..8 {
+            let Some(it) = s.take_next(&d, now) else { break };
+            s.on_start(&it);
+            let end = add_ms(now, it.duration_ms);
+            s.replan_soft(&d, &it, end);
+            s.plan = serde_json::from_str(&serde_json::to_string(&s.plan).unwrap()).unwrap();
+            s.replan_hard(&d, end);
+            aired.push(it.media.clone());
+            now = end;
+        }
+        assert_eq!(aired, ["a", "j1", "b", "j2", "a", "j1", "b", "j2"]);
+    }
+
     /// Hard replans while the intro of a block is on air (before its first
     /// main item) must not put the intro in again (issue #42).
     #[test]

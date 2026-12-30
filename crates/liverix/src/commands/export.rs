@@ -8,6 +8,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use lvx_core::fmt_ms;
+use lvx_core::video::{Device, ExportFormat};
 
 use crate::api_client::Client;
 use crate::cli::{AirArgs, ExportCmd, VideoCmd};
@@ -68,7 +69,11 @@ fn air_body(a: &AirArgs) -> Result<Value> {
     if a.to <= a.from {
         return Err(bail(Code::Invalid, "--to must be later than --from"));
     }
-    Ok(json!({ "from": a.from, "to": a.to, "fast": a.fast, "title": a.title.as_deref().unwrap_or(""), "to_library": a.to_library }))
+    let device = if a.gpu { Device::Gpu } else { Device::Cpu };
+    Ok(json!({
+        "from": a.from, "to": a.to, "fast": a.fast, "title": a.title.as_deref().unwrap_or(""), "to_library": a.to_library,
+        "format": ExportFormat { device, ..Default::default() },
+    }))
 }
 
 fn text(v: &Value) -> String {
@@ -155,6 +160,9 @@ mod tests {
         // the engine reads what we send
         let r: lvx_engine::export::air::AirRequest = serde_json::from_value(b).unwrap();
         r.check().unwrap();
+        assert_eq!(r.format, ExportFormat::default());
+        let gpu = air(&["--from", "2026-12-29T10:00:00", "--to", "2026-12-29T11:30:00", "--gpu"]);
+        assert_eq!(air_body(&gpu).unwrap()["format"]["device"], "gpu");
         let wrong = air(&["--from", "2026-12-29T11:00:00", "--to", "2026-12-29T11:00:00"]);
         assert_eq!(code_of(&air_body(&wrong).unwrap_err()), Code::Invalid);
     }

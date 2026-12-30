@@ -7,7 +7,7 @@ use crate::rundown::WarningKind;
 use crate::schedule::{Block, BlockInstance};
 use crate::{WallTime, diff_ms};
 
-use super::context::{Inst, Planner};
+use super::context::{Inst, MatchCtxOwned, Planner};
 use super::{MAX_ITEMS, PlanRequest};
 
 impl<'a, 'h> Planner<'a, 'h>
@@ -64,6 +64,7 @@ where
                     t = self.resolve_window(window_start, t, fixed, prev_block.as_ref());
                     window_start = self.out.len();
                 }
+                self.settled = self.out.len();
             } else if let Some(prev) = &prev_block {
                 self.between_blocks(prev, &mut t);
             }
@@ -94,6 +95,36 @@ where
         if t < until && self.out.is_empty() {
             self.slate(t, diff_ms(until, t), None);
         }
+    }
+
+    /// One block between the opening and the closing of the broadcast.
+    pub(super) fn plan_video(&mut self, block: &'a Block, from: WallTime, until: WallTime) {
+        let inst = Inst { key: format!("video:{}", block.id), block, fixed: None };
+        let mut t = from;
+        self.broadcast_edge(&mut t, true);
+        t = self.fill_block(&inst, t, None, false, 0, false, until);
+        if block.rules {
+            self.between_blocks(&inst, &mut t);
+        }
+        self.broadcast_edge(&mut t, false);
+    }
+
+    /// Rules that open (`opening`) or close the broadcast.
+    pub(super) fn broadcast_edge(&mut self, t: &mut WallTime, opening: bool) {
+        let ctx = MatchCtxOwned { at: *t, category: None, playlist: None, block: None, media: None, kind: None };
+        if opening {
+            // whatever aired before the channel went off is another junction
+            self.st.jingles.clear();
+        }
+        let edge = if opening { Trigger::BroadcastStart } else { Trigger::BroadcastEnd };
+        for r in self.firing_rules(|r| r.trigger == edge, &ctx) {
+            self.apply_rule(r, t, None);
+        }
+    }
+
+    /// The next fixed start of the grid after `t`.
+    pub(super) fn next_on_grid(&self, t: WallTime) -> Option<WallTime> {
+        self.instances(t, t).into_iter().filter_map(|i| i.fixed).filter(|f| *f > t).min()
     }
 
     /// Rules with the `between_blocks` trigger.

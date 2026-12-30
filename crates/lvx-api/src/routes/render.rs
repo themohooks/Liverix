@@ -97,6 +97,10 @@ pub struct RenderBody {
     /// Interactive atlas for local move/resize; three vertically stacked planes.
     #[serde(default)]
     pub edit_layer: Option<String>,
+    /// With a single plate in `elements`: its whole picture alone, also what
+    /// is outside the frame, instead of the frame (`width` is not used).
+    #[serde(default)]
+    pub whole: bool,
     #[serde(default)]
     pub interactive: bool,
     #[serde(default)]
@@ -194,6 +198,7 @@ pub async fn render(State(s): State<AppState>, c: Caller, Path(id): Path<String>
         let out_w = b.width.unwrap_or(w).min(w).max(1);
         let scale = out_w as f32 / w as f32;
         // and what to watch for: lines hard to read, out of title safe
+        let mut alone = None;
         let plate_box = match b.elements.as_deref() {
             Some([id]) => comp.plate_box(id).map(|r| {
                 let [x, y, bw, bh] = r.map(|v| (v * scale).round() as i64);
@@ -204,11 +209,20 @@ pub async fn render(State(s): State<AppState>, c: Caller, Path(id): Path<String>
                 if comp.plate_frame(id).is_some_and(|f| !inside_title_safe(f, w as f32, hgt as f32)) {
                     v.push_str(";unsafe");
                 }
+                // drawn last: the notes are about the plate in the frame
+                if b.whole
+                    && let Some((png, w, h)) = comp.png_plate(id, &ctx)
+                {
+                    let notes = v.split_once(';').map_or(String::new(), |(_, n)| format!(";{n}"));
+                    v = format!("0,0,{w},{h}{notes}");
+                    alone = Some(png);
+                }
                 v
             }),
             _ => None,
         };
-        Ok::<_, String>((comp.png_scaled(b.width.unwrap_or(w)), comp.pending_web() || video_pending, plate_box))
+        let png = alone.or_else(|| comp.png_scaled(b.width.unwrap_or(w)));
+        Ok::<_, String>((png, comp.pending_web() || video_pending, plate_box))
     })
     .await
     .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?

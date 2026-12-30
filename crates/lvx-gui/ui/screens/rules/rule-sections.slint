@@ -542,7 +542,7 @@ export component LimitsSection inherits FormSection {
                 label: "Приоритет";
                 text <=> Rules.f-priority;
                 error: Rules.e-priority;
-                supporting: "больше — раньше";
+                supporting: Rules.f-action == 0 ? "равный — по очереди" : "больше — раньше";
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();

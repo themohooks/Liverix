@@ -104,7 +104,7 @@ where
                 }
             }
         }
-        if rem > 0 {
+        if rem > 0 && !self.video {
             let mut s = self.slate_item(t, rem);
             s.rule = Some(tag.key.clone());
             s.optional = tag.optional;

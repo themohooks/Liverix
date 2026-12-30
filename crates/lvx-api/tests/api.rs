@@ -260,6 +260,37 @@ async fn graphics_render_draws_the_draft() {
 }
 
 #[tokio::test]
+async fn a_plate_past_the_frame_is_returned_whole() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let cfg = |whole: bool| {
+        serde_json::json!({ "config": { "elements": [{ "id": "p", "type": "plate", "color": "#FF0000", "width": 600, "radius": 0,
+            "fields": [{ "text": "НАЗВАНИЕ" }], "placement": { "anchor": "top_left", "x": -400, "y": 0 } }] },
+            "elements": ["p"], "whole": whole })
+        .to_string()
+    };
+    let render = async |body: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/channels/main/graphics/render")
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let header = res.headers()["x-lvx-plate-box"].to_str().unwrap().to_string();
+        let png = axum::body::to_bytes(res.into_body(), 16 << 20).await.unwrap();
+        (header, image::load_from_memory(&png).unwrap().to_rgba8())
+    };
+    let (_, frame) = render(cfg(false)).await;
+    let (header, plate) = render(cfg(true)).await;
+    assert!(frame.width() > 600);
+    assert_eq!(plate.width(), 600, "the part left of the frame is there: {header}");
+    assert!(header.starts_with(&format!("0,0,600,{}", plate.height())), "{header}");
+    assert_eq!(plate.get_pixel(3, plate.height() / 2).0, [255, 0, 0, 255]);
+}
+
+#[tokio::test]
 async fn media_thumbnails() {
     let dir = project(vec![]);
     let app = app(&dir).await;
@@ -559,7 +590,14 @@ async fn videos_are_kept_and_planned() {
         assert_eq!(st, StatusCode::OK, "{body}");
         serde_json::from_str::<serde_json::Value>(&body).unwrap()
     };
-    ok(call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"p","name":"P","entries":[{"media":"a"},{"media":"a"}]}"#)).await);
+    ok(call(
+        &app,
+        "POST",
+        "/api/v1/channels/main/playlists",
+        None,
+        Some(r#"{"id":"p","name":"P","entries":[{"media":"a"},{"media":"a"}]}"#),
+    )
+    .await);
     ok(call(&app, "POST", videos, None, Some(r#"{"id":"v","name":"Ролик","playlist":"p","start":"10:00:00"}"#)).await);
     // the same id, a bad id, a bad format, a rule without its element
     for bad in [
@@ -584,6 +622,21 @@ async fn videos_are_kept_and_planned() {
     v["hidden_rules"] = serde_json::json!(["logo"]);
     ok(call(&app, "PUT", &format!("{videos}/v"), None, Some(&v.to_string())).await);
     assert_eq!(ok(call(&app, "GET", &format!("{videos}/v"), None, None).await)["hidden_rules"][0], "logo");
+    // the channel's rules, when the video asks for them
+    let rule = r#"{"rules":[{"id":"r","trigger":{"type":"every_n_items","n":1},"action":{"type":"media","items":["a"]}}]}"#;
+    ok(call(&app, "PUT", "/api/v1/channels/main/rules", None, Some(rule)).await);
+    let origins = |plan: &serde_json::Value| -> Vec<String> {
+        plan["items"].as_array().unwrap().iter().map(|i| i["origin"].as_str().unwrap().to_string()).collect()
+    };
+    let plan = ok(call(&app, "GET", &format!("{videos}/v/plan"), None, None).await);
+    assert_eq!(origins(&plan), ["main", "main"]);
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(r#"{"id":"v","playlist":"p","channel_rules":true}"#)).await);
+    let with_rules = origins(&plan);
+    assert_eq!(with_rules.len(), 4);
+    assert_ne!(with_rules[1], "main");
+    let off = r#"{"id":"v","playlist":"p","channel_rules":true,"skipped_rules":["r"]}"#;
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(off)).await);
+    assert_eq!(origins(&plan), ["main", "main"]);
     ok(call(&app, "DELETE", &format!("{videos}/v"), None, None).await);
     for (method, uri) in [("GET", "/v"), ("DELETE", "/v"), ("GET", "/v/plan"), ("POST", "/v/render"), ("GET", "/v/frame.jpg")] {
         let (st, body) = call(&app, method, &format!("{videos}{uri}"), None, None).await;

@@ -134,6 +134,109 @@ async fn a_playlist_with_graphics_becomes_a_file() {
     }
 }
 
+/// A jingle after every clip, one of them cut by the clock, and channel
+/// graphics bound to the programme the video airs as.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ffmpeg"]
+async fn the_rules_of_the_air_get_into_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    clip(root, "a.mp4", "red", 4.0, Some(4.0));
+    clip(root, "b.mp4", "green", 6.0, Some(6.0));
+    clip(root, "j.mp4", "blue", 2.0, Some(2.0));
+    let mut d = channel(root);
+    d.library = Library::new(vec![media("a", 4, true), media("b", 6, true), media("j", 2, true)]);
+    d.playlists = vec![Playlist::new("p").with_media(&["a", "b"])];
+    d.schedules = serde_json::from_value(json!({"schedules": [{"id": "s", "templates": [{"id": "t", "blocks": [
+        {"id": "news", "title": "News", "source": {"type": "media", "items": ["a"]}},
+    ]}]}]}))
+    .unwrap();
+    d.rules = serde_json::from_value(json!({"rules": [
+        {"id": "each", "trigger": {"type": "after_media", "items": ["a"]}, "conditions": {"blocks": ["news"]},
+         "action": {"type": "media", "items": ["j"]}},
+        {"id": "clock", "trigger": {"type": "at_times", "times": ["10:00:10"]}, "time_conflict": "truncate",
+         "action": {"type": "media", "items": ["j"]}},
+    ]}))
+    .unwrap();
+    d.graphics = graphics();
+    d.graphics.rules[0].conditions.blocks = vec!["news".into()];
+    let mut v = VideoProject::new("v", "p");
+    v.start = chrono::NaiveTime::from_hms_opt(10, 0, 0);
+    v.channel_rules = true;
+    v.block = Some("news".into());
+    let out = root.join("out.mp4.part");
+    let j = job(video::assembly(&d, root, &v).unwrap(), out.clone(), false).await;
+    assert_eq!(j.state, JobState::Done, "{}", j.message);
+    let (vl, al) = lengths(&out);
+    // a 0-4, j 4-6, b 6-10 (cut at 10:00:10), j 10-12
+    assert!((vl - 12.0).abs() < 0.05 && (al - 12.0).abs() < 0.06, "{vl} {al}");
+    for (at, want) in [(1.0, RED), (3.0, WHITE), (4.5, BLUE), (6.5, GREEN), (9.0, WHITE), (10.5, BLUE), (11.8, BLUE)] {
+        assert!(close(color(&out, at), want), "at {at}: {:?}, not {want:?}", color(&out, at));
+    }
+}
+
+/// A card that gives up (here: an encoder that does not exist) costs time,
+/// not the file.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ffmpeg"]
+async fn the_processor_stands_in_for_the_graphics_card() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    clip(root, "a.mp4", "red", 6.0, Some(6.0));
+    let mut d = channel(root);
+    d.library = Library::new(vec![media("a", 6, true)]);
+    d.playlists = vec![Playlist::new("p").with_media(&["a"])];
+    let mut v = VideoProject::new("v", "p");
+    v.graphics = graphics();
+    let a = Arc::new(video::assembly(&d, root, &v).unwrap());
+    for (gpu, why) in [(None, "no graphics card"), (Some("h264_none"), "the graphics card failed (ffmpeg: ")] {
+        let (out, a) = (root.join("out.mp4.part"), a.clone());
+        let jobs = Jobs::default();
+        let o = out.clone();
+        let id =
+            jobs.spawn("t", "t", None, move |ctl| async move { Ok(json!(render::on_gpu(a, gpu, "ffmpeg", "error", &o, &ctl).await?)) });
+        while jobs.get(id).unwrap().state == JobState::Running {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let j = jobs.get(id).unwrap();
+        assert_eq!(j.state, JobState::Done, "{}", j.message);
+        let w = j.result.unwrap();
+        assert_eq!(w.as_array().unwrap().len(), 1, "{w}");
+        assert!(w[0].as_str().unwrap().starts_with(why), "{w}");
+        assert!((lengths(&out).0 - 6.0).abs() < 0.05);
+        assert!(close(color(&out, 1.0), RED) && close(color(&out, 3.0), WHITE));
+        std::fs::remove_file(&out).unwrap();
+    }
+}
+
+/// Whatever the computer has: the file is the same.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ffmpeg"]
+async fn a_file_made_on_the_graphics_card() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    clip(root, "a.mp4", "red", 6.0, Some(6.0));
+    let mut d = channel(root);
+    d.library = Library::new(vec![media("a", 6, true)]);
+    d.playlists = vec![Playlist::new("p").with_media(&["a"])];
+    let mut v = VideoProject::new("v", "p");
+    v.graphics = graphics();
+    v.format.device = lvx_core::video::Device::Gpu;
+    for codec in lvx_core::video::VideoCodec::ALL {
+        v.format.codec = codec;
+        let a = video::assembly(&d, root, &v).unwrap();
+        let card = lvx_media::hw::gpu_encoder("ffmpeg", &a.data.config.video, &a.format).await;
+        println!("{codec:?}: {card:?}");
+        let out = root.join("out.mp4.part");
+        let j = job(a, out.clone(), false).await;
+        assert_eq!(j.state, JobState::Done, "{}", j.message);
+        assert_eq!(j.result.unwrap().as_array().unwrap().is_empty(), card.is_some());
+        let (vl, al) = lengths(&out);
+        assert!((vl - 6.0).abs() < 0.05 && (al - 6.0).abs() < 0.06, "{vl} {al}");
+        assert!(close(color(&out, 1.0), RED) && close(color(&out, 3.0), WHITE) && close(color(&out, 5.9), RED));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs ffmpeg"]
 async fn recordings_and_rebuilt_pieces_join_up() {

@@ -394,7 +394,11 @@ fn video_codec_args_for(j: &EncodeJob, e: &EncoderConfig) -> Vec<String> {
             if nvenc {
                 a.extend(sv(&["-rc", "vbr", "-cq", &crf, "-b:v", "0"]));
             } else if amf {
-                a.extend(sv(&["-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-qp_b", &crf]));
+                a.extend(sv(&["-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf]));
+                // AMD's HEVC encoder has no B-frames, nor the option
+                if codec.starts_with("h264") {
+                    a.extend(sv(&["-qp_b", &crf]));
+                }
             } else if qsv {
                 a.extend(sv(&["-global_quality", &crf]));
             } else if vaapi {

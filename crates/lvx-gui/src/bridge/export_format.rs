@@ -2,7 +2,7 @@
 //! A value the lists do not have (set through the API) is kept as an extra
 //! line, so that saving the form never changes it by itself.
 
-use lvx_core::video::{Container, ExportFormat, VideoCodec};
+use lvx_core::video::{Container, Device, ExportFormat, VideoCodec};
 use slint::{ModelRc, SharedString};
 
 use super::{Ctx, vec_model};
@@ -88,6 +88,7 @@ impl Choices {
         FormatForm {
             container: Container::ALL.iter().position(|c| *c == f.container).unwrap_or(0) as i32,
             codec: VideoCodec::ALL.iter().position(|c| *c == f.codec).unwrap_or(0) as i32,
+            device: Device::ALL.iter().position(|d| *d == f.device).unwrap_or(0) as i32,
             size: index(&self.sizes, &(f.width, f.height)),
             fps: index(&self.rates, &f.fps),
             quality: index(&self.qualities, &f.crf),
@@ -101,6 +102,7 @@ impl Choices {
         ExportFormat {
             container: Container::ALL.get(f.container as usize).copied().unwrap_or_default(),
             codec: VideoCodec::ALL.get(f.codec as usize).copied().unwrap_or_default(),
+            device: Device::ALL.get(f.device as usize).copied().unwrap_or_default(),
             width,
             height,
             fps: at(&self.rates, f.fps),
@@ -138,7 +140,8 @@ impl Choices {
             VideoCodec::H264 => "H.264",
             VideoCodec::H265 => "H.265",
         };
-        format!("{} · {codec} · {size}", v.container.extension().to_uppercase())
+        let device = if v.device == Device::Gpu { " · видеокарта" } else { "" };
+        format!("{} · {codec} · {size}{device}", v.container.extension().to_uppercase())
     }
 }
 
@@ -157,6 +160,7 @@ mod tests {
         let custom = ExportFormat {
             container: Container::Mov,
             codec: VideoCodec::H265,
+            device: Device::Gpu,
             width: 720,
             height: 576,
             fps: 29.97,
@@ -178,5 +182,7 @@ mod tests {
         assert_eq!(c.rates[0].1, "Как у канала (25)");
         assert_eq!(rate(29.97), "29,97");
         assert_eq!(c.summary(&c.form(&ExportFormat::default())), "MP4 · H.264 · Как у канала (1920×1080)");
+        let gpu = ExportFormat { device: Device::Gpu, width: 1280, height: 720, ..Default::default() };
+        assert_eq!(c.summary(&c.form(&gpu)), "MP4 · H.264 · 1280×720 (HD) · видеокарта");
     }
 }

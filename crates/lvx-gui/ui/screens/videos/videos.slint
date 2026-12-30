@@ -16,7 +16,7 @@ import { Page, PageHeader } from "../../shell/page.slint";
 import { App } from "../../state/app-state.slint";
 import { Videos } from "../../state/videos-state.slint";
 import { VideoList } from "video-list.slint";
-import { VideoContents, VideoGraphics, VideoClock, VideoFormat, VideoProgress } from "video-form.slint";
+import { VideoContents, VideoRules, VideoGraphics, VideoClock, VideoFormat, VideoProgress } from "video-form.slint";
 import { FilesTab } from "files.slint";
 
 component VideoTabs inherits SegmentedButton {
@@ -53,6 +53,7 @@ component VideoEditor inherits Rectangle {
             VideoContents {
                 wide: root.wide;
             }
+            VideoRules { }
             VideoGraphics { }
             VideoClock { }
             VideoFormat { }

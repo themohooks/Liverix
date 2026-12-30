@@ -106,9 +106,9 @@
 | DELETE | `/playlists/{pl}/entries/{n}` | удалить позицию |
 | POST | `/playlists/{pl}/move` | `{"from": 3, "to": 0}` |
 | GET, POST | `/playlists/{pl}/m3u` | экспорт и импорт M3U (тело — текст M3U) |
-| GET, POST | `/videos` | видеоролики канала (`videos.json`); создать (operator): `{"id", "name", "playlist", "start": "19:00:00", "channel_graphics": true, "hidden_rules": ["ticker"], "profile", "graphics": GraphicsConfig, "format", "to_library"}` |
+| GET, POST | `/videos` | видеоролики канала (`videos.json`); создать (operator): `{"id", "name", "playlist", "start": "19:00:00", "channel_rules": false, "skipped_rules": ["promo"], "block": "news", "channel_graphics": true, "hidden_rules": ["ticker"], "profile", "graphics": GraphicsConfig, "format", "to_library"}`. `channel_rules` — вставки по правилам канала, кроме `skipped_rules`; `block` — блок сетки, как который собирается ролик |
 | GET, PUT, DELETE | `/videos/{video}` | ролик; `PUT` создаёт, если его нет |
-| GET, POST | `/videos/{video}/plan` | состав: `{"start", "duration_ms", "items": [{"media", "title", "at_ms", "duration_ms"}], "warnings"}`; `POST` — то же для несохранённого ролика из тела запроса (operator) |
+| GET, POST | `/videos/{video}/plan` | состав: `{"start", "duration_ms", "items": [{"media", "title", "origin", "at_ms", "duration_ms"}], "warnings"}`, `origin` — `main` для элементов плейлиста, иначе вставка (`rule`, `block_bookend`, `filler`); `POST` — то же для несохранённого ролика из тела запроса (operator) |
 | GET, POST | `/videos/{video}/frame.jpg?at=мс&w=960` | кадр ролика с графикой (ширина 32…1920); `POST` — для несохранённого ролика из тела (operator) |
 | POST | `/videos/{video}/render` | собрать видео (operator): ответ `{"job": id}`, задача `render_video` |
 | POST | `/export/air/preview` | состав отрезка эфира: `{"from", "to", "fast", "format", "title", "to_library"}` → `{"spans": [{"from", "to", "source", "title"}], "duration_ms", "recorded_ms", "rebuilt_ms", "planned_ms", "missing_ms", "fast", "warnings"}`; `fast` в ответе — можно ли резать без перекодирования |
@@ -130,13 +130,13 @@
 | GET | `/asrun?from=YYYY-MM-DD&to=…&format=json\|csv` | журнал фактического эфира |
 | GET | `/stats?from=…&to=…&format=json\|csv` | статистика: показы, реклама, анонсы, отклонения |
 
-Для интерактивного холста `/graphics/render` принимает `interactive: true` (не ждать запуска HTML/SWF) и `edit_layer: "id"`. Для выбранного элемента верхнего уровня PNG содержит три вертикально расположенные плоскости одинакового размера: графика под ним, сам элемент, графика над ним. Это позволяет перемещать и масштабировать выбранный слой локально. Если элемент не найден среди верхнего уровня, возвращается обычный PNG. Заголовок `x-lvx-preview-pending: 1` означает, что первый кадр HTML/SWF ещё загружается и предпросмотр следует запросить повторно. `refresh: true` сбрасывает кэш предпросмотра, например после замены файла по тому же пути. Остальные запросы сохраняют обычный формат PNG.
+Для интерактивного холста `/graphics/render` принимает `interactive: true` (не ждать запуска HTML/SWF) и `edit_layer: "id"`. Для выбранного элемента верхнего уровня PNG содержит три вертикально расположенные плоскости одинакового размера: графика под ним, сам элемент, графика над ним. Это позволяет перемещать и масштабировать выбранный слой локально. Если элемент не найден среди верхнего уровня, возвращается обычный PNG. Заголовок `x-lvx-preview-pending: 1` означает, что первый кадр HTML/SWF ещё загружается и предпросмотр следует запросить повторно. `refresh: true` сбрасывает кэш предпросмотра, например после замены файла по тому же пути. `whole: true` вместе с одной плашкой в `elements` возвращает только её картинку целиком, включая то, что не поместилось в кадр (`width` не учитывается). Остальные запросы сохраняют обычный формат PNG.
 
 **Одобрение правок.** С `approvals = true` в channel.toml изменения оператора (роль operator) — расписание, правила, графика, плейлисты, правка и удаление роликов, настройки — не применяются сразу: ответ `202 {"proposal": id, "message": "Изменение отправлено на одобрение"}`, предложение ждёт решения администратора (`/proposals`). Работа в эфире (команды, запуск, остановка, макросы, переменные графики) и пополнение медиатеки одобрения не требуют.
 
 Изменения (`PUT`/`POST`) проверяются валидатором. Документ с ошибками отклоняется с кодом 400. Принятые изменения сохраняются на диск, и канал перечитывает конфигурацию.
 
-Формат видео (`format` у роликов и экспорта эфира): `{"container": "mp4"/"mkv"/"mov", "codec": "h264"/"h265", "width": 0, "height": 0, "fps": 0, "crf": 20, "preset": "veryfast", "audio_bitrate": "192k"}`; нули — как у канала. Результат обеих задач: `{"file", "path", "media", "warnings"}`, файл лежит в `channels/<id>/exports/`.
+Формат видео (`format` у роликов и экспорта эфира): `{"container": "mp4"/"mkv"/"mov", "codec": "h264"/"h265", "device": "cpu"/"gpu", "width": 0, "height": 0, "fps": 0, "crf": 20, "preset": "veryfast", "audio_bitrate": "192k"}`; нули — как у канала. `"gpu"` — первый работающий кодировщик видеокарты; если его нет или он отказал, файл делает процессор, а причина попадает в `warnings`. Результат обеих задач: `{"file", "path", "media", "warnings"}`, файл лежит в `channels/<id>/exports/`.
 
 ## Команды `POST /channels/{id}/command`
 

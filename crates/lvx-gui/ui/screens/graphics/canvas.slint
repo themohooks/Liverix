@@ -39,7 +39,7 @@ component Handle inherits Rectangle {
                 root.start-y = self.absolute-position.y + self.mouse-y;
                 Gfx.drag-start(root.element, root.handle);
             }
-            if e.kind == PointerEventKind.up {
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
                 Gfx.drag-end();
             }
         }
@@ -101,7 +101,7 @@ component ItemBox inherits Rectangle {
                     Gfx.drag-start(root.item.index, -1);
                 }
             }
-            if e.kind == PointerEventKind.up && !root.item.locked {
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && !root.item.locked {
                 Gfx.drag-end();
             }
         }
