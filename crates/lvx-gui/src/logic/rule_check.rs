@@ -174,7 +174,11 @@ pub fn queue_note(set: &RuleSet, i: usize) -> String {
     let quoted = |names: Vec<&str>| names.iter().map(|n| format!("«{n}»")).collect::<Vec<_>>().join(", ");
     let above = outranked_by(set, i);
     if let Some(top) = above.iter().map(|o| o.priority).max() {
-        let effect = if never_airs(set, i) { "Не выйдет в эфир" } else { "Выйдет, только если другие правила промолчат" };
+        let effect = if never_airs(set, i) {
+            "Не выйдет в эфир"
+        } else {
+            "Выйдет, только если другие правила промолчат"
+        };
         let names = quoted(above.iter().map(|o| title(o)).collect());
         return format!("{effect}: приоритет выше у {names}. Чтобы правила чередовались, поставьте приоритет {top}.");
     }
