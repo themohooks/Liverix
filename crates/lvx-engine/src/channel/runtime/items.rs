@@ -269,7 +269,7 @@ impl Runtime {
         self.publish_status();
     }
 
-    async fn start_next_if_running(&mut self) {
+    pub(super) async fn start_next_if_running(&mut self) {
         if self.running && self.output.running() {
             self.start_next().await;
         }

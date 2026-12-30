@@ -8,6 +8,8 @@ import { Icons } from "../../theme/icons.slint";
 import { Label } from "../../components/label.slint";
 import { TextField } from "../../components/text-field.slint";
 import { Select } from "../../components/select.slint";
+import { MultiPick } from "../../components/multi-pick.slint";
+import { FormChoices } from "../../components/name-id-fields.slint";
 import { Switch } from "../../components/switch.slint";
 import { Radio } from "../../components/checkbox.slint";
 import { Slider } from "../../components/slider.slint";
@@ -439,27 +441,42 @@ export component ConditionsSection inherits FormSection {
         open: self.count > 0;
         HorizontalLayout {
             spacing: Theme.sp3;
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
-                label: "Только в блоках (id)";
+                // equal thirds whatever the names are
+                preferred-width: 0px;
+                label: "Только в блоках";
+                options: FormChoices.blocks;
+                placeholder: "Все блоки";
+                empty-text: "В сетке нет блоков";
                 text <=> Rules.f-blocks;
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();
                 }
             }
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
+                // equal thirds whatever the names are
+                preferred-width: 0px;
                 label: "Только в плейлистах";
+                options: FormChoices.playlists;
+                placeholder: "Все плейлисты";
+                empty-text: "Плейлистов нет";
                 text <=> Rules.f-playlists;
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();
                 }
             }
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
+                // equal thirds whatever the names are
+                preferred-width: 0px;
                 label: "Кроме роликов";
+                options: FormChoices.media;
+                placeholder: "Без исключений";
+                empty-text: "Медиатека пуста";
                 text <=> Rules.f-xmedia;
                 container-color: root.field-bg;
                 edited => {

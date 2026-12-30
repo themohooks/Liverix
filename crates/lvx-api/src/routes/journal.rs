@@ -115,6 +115,7 @@ fn command_detail(body: &[u8]) -> String {
         "stop" => "Остановка".into(),
         "skip" => "Пропуск ролика".into(),
         "restart" => "Ролик сначала".into(),
+        "restart_schedule" => "Сетка запущена с самого начала".into(),
         "restart_encoder" => "Перезапуск кодировщика".into(),
         "seek" => "Перемотка".into(),
         "manual" => if v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false) {

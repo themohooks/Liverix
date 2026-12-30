@@ -3,6 +3,15 @@ import { IconSet } from "../theme/icon-set.slint";
 import { Theme } from "../theme/tokens.slint";
 import { TextField } from "text-field.slint";
 
+// An entry of a `MultiPick` dropdown.
+export struct PickOption {
+    id: string,
+    title: string,
+    note: string,
+    // ticked, but no longer exists
+    missing: bool,
+}
+
 export global FormChoices {
     callback slug(string) -> string;
     in-out property <[string]> categories: ["Без категории"];
@@ -22,6 +31,18 @@ export global FormChoices {
     pure callback category-index(string) -> int;
     pure callback category-labels(string) -> string;
     callback toggle-category(string, string) -> string;
+    // lists of the `MultiPick` dropdowns
+    in property <[PickOption]> playlists;
+    in property <[PickOption]> blocks;
+    in property <[PickOption]> media;
+    // names of the ids in "a, b"
+    pure callback pick-labels([PickOption], string) -> string;
+    // the ids of "a, b" that are not in the list
+    pure callback pick-missing([PickOption], string) -> string;
+    pure callback pick-has(string, string) -> bool;
+    callback pick-toggle(string, string) -> string;
+    // (list, ids, search)
+    callback pick-rows([PickOption], string, string) -> [PickOption];
 }
 
 export component NameIdFields inherits VerticalLayout {

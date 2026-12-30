@@ -118,6 +118,12 @@ pub fn transport(c: &mut Ctx, action: &str) {
         ),
         "skip" => c.command(cmd("skip")),
         "restart" => c.command(cmd("restart")),
+        "restart-schedule" => c.ask(
+            "Начать сетку с самого начала?",
+            "Сейчас выйдет первый блок сегодняшней сетки, плейлисты начнутся с первой строки. Текущий ролик прервётся, ручной режим и профилактика закончатся, очередь оператора очистится. Блоки, время которых ещё не наступило, начнутся вовремя.",
+            "Начать сначала",
+            |c| c.command(cmd("restart_schedule")),
+        ),
         "manual-on" => c.command(json!({ "cmd": "manual", "enabled": true })),
         "manual-off" => c.command(json!({ "cmd": "manual", "enabled": false })),
         "clear-queue" => c.ask(

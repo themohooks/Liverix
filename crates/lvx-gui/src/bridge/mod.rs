@@ -540,6 +540,7 @@ impl Ctx {
             }
             Msg::Playlists(p) => {
                 self.model.playlists = p;
+                forms::refresh(self);
                 playlists::reloaded(self);
                 videos::refresh(self);
                 library::refresh(self);

@@ -1,0 +1,251 @@
+// M3 outlined dropdown with check marks: picks several entries of a long list
+// (playlists, blocks, library items). Shows names, keeps ids in `text`
+// ("a, b"). The menu stays open while entries are ticked; long lists get a
+// search line. Ids that no longer exist are listed too, so they can be
+// unticked.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Icon } from "icon.slint";
+import { Label } from "label.slint";
+import { MenuBounds } from "menu.slint";
+import { Interactive } from "interactive.slint";
+import { SearchField } from "search-field.slint";
+import { FormChoices, PickOption } from "name-id-fields.slint";
+
+component PickLine inherits Interactive {
+    in property <PickOption> option;
+    in property <bool> checked;
+
+    radius: 0;
+    background: root.checked ? Theme.color.secondary-container : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.option.title;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        self.clicked();
+    }
+    HorizontalLayout {
+        padding-left: Theme.sp3;
+        padding-right: Theme.sp3;
+        spacing: Theme.sp2;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.check;
+                size: Theme.icon-small;
+                opacity: root.checked ? 1 : 0;
+                tint: Theme.color.on-secondary-container;
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: root.option.title;
+            color: root.option.missing ? Theme.color.error
+                : root.checked ? Theme.color.on-secondary-container : Theme.color.on-surface;
+        }
+        if root.option.note != "": Label {
+            max-width: root.width * 0.45;
+            text: root.option.note;
+            type-style: Theme.body-small;
+            color: root.option.missing ? Theme.color.error : Theme.color.on-surface-variant;
+        }
+    }
+}
+
+export component MultiPick inherits VerticalLayout {
+    in property <string> label;
+    in property <[PickOption]> options;
+    in-out property <string> text;
+    // shown when nothing is picked
+    in property <string> placeholder: "Все";
+    in property <string> empty-text: "Список пуст";
+    in property <color> container-color: Theme.color.surface;
+    callback edited(string);
+
+    // set when the menu opens or the search changes, not on every tick: the
+    // list keeps its place and an unticked missing id can be ticked again
+    property <[PickOption]> rows;
+    property <string> query;
+    property <string> shown: FormChoices.pick-labels(root.options, root.text);
+    property <string> lost: FormChoices.pick-missing(root.options, root.text);
+    property <bool> searchable: root.options.length > 8;
+    property <length> list-height: min(max(1, root.rows.length) * Theme.row-height, 320px);
+
+    // missing ids can make even a short list long
+    property <bool> long: root.rows.length * Theme.row-height > 320px;
+
+    function toggle(id: string) {
+        root.text = FormChoices.pick-toggle(root.text, id);
+        root.edited(root.text);
+    }
+
+    function open() {
+        focus.focus();
+        root.query = "";
+        root.rows = FormChoices.pick-rows(root.options, root.text, "");
+        popup.show();
+    }
+
+    spacing: Theme.sp1;
+    alignment: start;
+    min-width: 120px;
+
+    field := Rectangle {
+        height: Theme.control-height + Theme.dense(0px, 8px);
+        border-radius: Theme.radius-xs;
+        background: root.container-color;
+        border-width: focus.has-focus ? 2px : 1px;
+        border-color: root.lost != "" ? Theme.color.error
+            : focus.has-focus ? Theme.color.primary
+            : touch.has-hover ? Theme.color.on-surface
+            : Theme.color.outline;
+        animate border-color { duration: Theme.motion-short; easing: ease-out; }
+        accessible-role: combobox;
+        accessible-label: root.label;
+        accessible-value: root.shown;
+        accessible-action-default => {
+            root.open();
+        }
+
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                root.open();
+            }
+        }
+
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == " " || e.text == Key.Return || e.text == Key.DownArrow {
+                    root.open();
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 12px;
+            padding-left: Theme.sp4;
+            padding-right: Theme.sp2;
+            spacing: Theme.sp2;
+            Label {
+                horizontal-stretch: 1;
+                text: root.shown != "" ? root.shown : root.placeholder;
+                type-style: Theme.body-large;
+                color: root.shown != "" ? Theme.color.on-surface : Theme.color.on-surface-variant;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.expand-more;
+                    tint: Theme.color.on-surface-variant;
+                }
+            }
+        }
+
+        Rectangle {
+            x: Theme.sp3 - 4px;
+            y: 2px;
+            width: label-text.preferred-width + 8px;
+            height: label-text.preferred-height;
+            label-text := Label {
+                text: root.label;
+                type-style: Theme.body-small;
+                color: root.lost != "" ? Theme.color.error
+                    : focus.has-focus ? Theme.color.primary : Theme.color.on-surface-variant;
+            }
+        }
+
+        popup := PopupWindow {
+            // several entries are ticked in one go
+            close-policy: close-on-click-outside;
+            // room for the whole list even while the search shortens it: the
+            // menu must not jump under the pointer
+            property <length> full: 16px + (root.searchable ? Theme.control-height + Theme.sp2 : 0px)
+                + (root.searchable ? 320px : root.list-height);
+            x: min(0px, MenuBounds.width - field.absolute-position.x - self.width - 8px);
+            y: field.absolute-position.y + field.height + self.full + 8px <= MenuBounds.height
+                ? field.height + 2px : max(8px - field.absolute-position.y, -self.full - 2px);
+            width: min(MenuBounds.width - 16px, max(field.width, 320px));
+            height: self.full;
+            Rectangle {
+                background: Theme.color.surface-container;
+                border-color: Theme.color.outline-variant;
+                border-width: 1px;
+                border-radius: Theme.radius-xs;
+                drop-shadow-blur: 8px;
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: Theme.color.shadow.with-alpha(Theme.dark ? 0.5 : 0.2);
+                VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    if root.searchable: HorizontalLayout {
+                        padding-left: Theme.sp2;
+                        padding-right: Theme.sp2;
+                        padding-bottom: Theme.sp2;
+                        search := SearchField {
+                            property <bool> focused;
+                            // one frame later: showing the popup resets the focus
+                            Timer {
+                                interval: 16ms;
+                                running: !search.focused;
+                                triggered => {
+                                    search.focused = true;
+                                    search.focus-input();
+                                }
+                            }
+                            text: root.query;
+                            edited(t) => {
+                                root.query = t;
+                                root.rows = FormChoices.pick-rows(root.options, root.text, t);
+                            }
+                        }
+                    }
+                    if root.rows.length == 0: Label {
+                        vertical-stretch: 1;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: root.query != "" ? "Ничего не найдено" : root.empty-text;
+                        color: Theme.color.on-surface-variant;
+                    }
+                    // a short list is a plain column: a list view keeps a gutter
+                    // for its scrollbar
+                    if !root.searchable && !root.long: VerticalLayout {
+                        for o in root.rows: PickLine {
+                            height: Theme.row-height;
+                            option: o;
+                            checked: FormChoices.pick-has(root.text, o.id);
+                            clicked => {
+                                root.toggle(o.id);
+                            }
+                        }
+                    }
+                    // only the visible rows exist: a library has thousands
+                    if root.rows.length > 0 && (root.searchable || root.long): ListView {
+                        vertical-stretch: 1;
+                        for o in root.rows: PickLine {
+                            height: Theme.row-height;
+                            option: o;
+                            checked: FormChoices.pick-has(root.text, o.id);
+                            clicked => {
+                                root.toggle(o.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.lost != "": Label {
+        text: "Не найдено: " + root.lost;
+        type-style: Theme.body-small;
+        color: Theme.color.error;
+        wrap: word-wrap;
+    }
+}

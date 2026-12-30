@@ -102,6 +102,11 @@ pub struct PlanState {
     /// among them, the junction needs no other.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jingles: Vec<String>,
+    /// The operator started the grid from its beginning at this moment: the
+    /// first block of that day airs from here, and the blocks whose time had
+    /// already passed follow it in order. Later fixed starts stay as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_start: Option<WallTime>,
 }
 
 /// See [`PlanState::last_main`].

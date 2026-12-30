@@ -369,6 +369,12 @@ pub enum CtlCmd {
     },
     Skip,
     Restart,
+    /// Start the whole schedule over from its first block (asks for
+    /// confirmation unless --yes).
+    RestartSchedule {
+        #[arg(long)]
+        yes: bool,
+    },
     /// Rewind the current item: `+30` / `-10` seconds from the current
     /// position, or a position `00:12:30` from its start.
     Seek {

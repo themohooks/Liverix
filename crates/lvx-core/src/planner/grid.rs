@@ -20,9 +20,15 @@ where
         let mut d: NaiveDate = from.date() - Duration::days(1);
         let last = until.date() + Duration::days(1);
         while d <= last {
-            for bi in self.inp.schedules.instances(d, self.inp.force_schedule) {
+            let restarted = self.st.grid_start.filter(|r| r.date() == d);
+            for (n, bi) in self.inp.schedules.instances(d, self.inp.force_schedule).into_iter().enumerate() {
                 let BlockInstance { date, block, fixed_start, .. } = bi;
-                out.push(Inst { key: format!("{date}:{}", block.id), block, fixed: fixed_start });
+                let fixed = match restarted {
+                    Some(r) if n == 0 => Some(r),
+                    Some(r) => fixed_start.filter(|f| *f > r),
+                    None => fixed_start,
+                };
+                out.push(Inst { key: format!("{date}:{}", block.id), block, fixed });
             }
             d += Duration::days(1);
         }
