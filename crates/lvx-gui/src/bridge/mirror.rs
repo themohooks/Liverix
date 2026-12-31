@@ -609,8 +609,7 @@ fn open_linked(c: &mut Ctx, id: String) {
             return;
         }
         match crate::shell::other_places().into_iter().find(|p| p.base == r.url) {
-            // the window is connected anew: outside this context
-            Some(p) => slint::Timer::single_shot(Duration::ZERO, move || crate::shell::open_channel_on(p, r.channel)),
+            Some(p) => crate::shell::open_channel_on(p, r.channel),
             None => c.toast(format!("Войдите на сервер {} снова", r.url), true),
         }
     });

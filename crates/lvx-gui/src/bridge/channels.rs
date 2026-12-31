@@ -330,3 +330,52 @@ fn remove(c: &mut Ctx, id: String) {
         },
     );
 }
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use crate::GuiOptions;
+    use crate::shell::OtherPlace;
+
+    #[test]
+    fn a_channel_of_another_server_opens_from_the_list() {
+        // the whole window is built here: see the test of the bridge
+        std::thread::Builder::new().stack_size(64 << 20).spawn(open_on_server).unwrap().join().unwrap();
+    }
+
+    fn open_on_server() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        struct Headless;
+        impl slint::platform::Platform for Headless {
+            fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let ui = AppWindow::new().unwrap();
+        let opts = GuiOptions {
+            base_url: "http://127.0.0.1:1".into(),
+            token: None,
+            channel: None,
+            embedded_engine: false,
+            project: None,
+            remote: false,
+            minimized: false,
+            hooks: Default::default(),
+        };
+        crate::bridge::start(&ui, &opts, crate::prefs::UiPrefs { persist: false, ..Default::default() });
+        crate::shell::attach(&ui, opts);
+        let server = OtherPlace { label: "Сервер".into(), base: "http://127.0.0.1:2".into(), token: None, local: false };
+        OTHERS.with(|o| *o.borrow_mut() = vec![(server, Ok(Vec::new()))]);
+
+        // the switch registers this very callback again
+        ui.global::<Chan>().invoke_open_on(0, "tv".into());
+        slint::platform::update_timers_and_animations();
+
+        assert_eq!(crate::shell::current_place(), "Сервер 127.0.0.1:2");
+        with(|c| {
+            assert!(c.remote);
+            assert_eq!(c.model.channel.as_deref(), Some("tv"));
+        });
+    }
+}

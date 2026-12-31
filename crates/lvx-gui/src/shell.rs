@@ -283,6 +283,12 @@ pub fn other_places() -> Vec<OtherPlace> {
 /// Switch the window to `channel` of `place` (the broadcast of this
 /// computer goes on in the background).
 pub fn open_channel_on(place: OtherPlace, channel: String) {
+    // after the caller: the switch registers every callback anew, and Slint
+    // panics when that happens to the one still running
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || switch_to(place, channel));
+}
+
+fn switch_to(place: OtherPlace, channel: String) {
     let Some(current) = CURRENT.with(|c| c.borrow().clone()) else { return };
     let next = if place.local {
         match BACKGROUND.with(|b| b.borrow_mut().take()) {
