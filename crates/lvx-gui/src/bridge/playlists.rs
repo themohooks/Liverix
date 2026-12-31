@@ -342,6 +342,7 @@ pub fn rows_changed(c: &mut Ctx) {
         }
         let thumb = c.thumbs.get(&e.media);
         rows.push(EntryRow {
+            can_montage: m.is_some_and(super::editor::can_montage),
             index: i as i32,
             media: e.media.clone().into(),
             title: title.into(),
@@ -512,6 +513,12 @@ fn menu_action(c: &mut Ctx, action: &str) {
         "clear" => {
             mutate(c, |p| p.entries.clear());
             c.toast_with("Плейлист очищен (не сохранено)", "Отменить", undo);
+        }
+        "video" => {
+            if c.pl.dirty() {
+                return c.toast("Сначала сохраните плейлист: ролик собирается из сохранённого", true);
+            }
+            super::videos::from_playlist(c, &id);
         }
         "delete" => {
             let name = c.pl.draft.as_ref().map(|p| if p.name.is_empty() { p.id.clone() } else { p.name.clone() }).unwrap_or_default();

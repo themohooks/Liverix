@@ -138,7 +138,12 @@ pub fn then(c: &mut Ctx, job: u64, f: impl FnOnce(&mut Ctx, &JobView) + 'static)
     c.jobs.follow.insert(job, Box::new(f));
 }
 
-fn state_text(j: &JobView) -> String {
+/// The job as it is now, unless it is gone from the server's list.
+pub fn find(c: &Ctx, job: u64) -> Option<&JobView> {
+    c.jobs.last.iter().find(|j| j.id == job)
+}
+
+pub(super) fn state_text(j: &JobView) -> String {
     match j.state.as_str() {
         "running" => {
             let mut parts = vec![format!("{:.0} %", j.progress * 100.0)];
@@ -175,6 +180,7 @@ pub fn changed(c: &mut Ctx, list: Vec<JobView>) {
     }
     c.jobs.last = list;
     render(c);
+    super::videos::jobs_changed(c);
 }
 
 /// Server jobs and transfers of this window in the app bar and the list.
@@ -281,6 +287,22 @@ fn finished(c: &mut Ctx, j: &JobView) {
             };
             c.toast(text, errors > 0);
             if j.channel.as_deref() == c.model.channel.as_deref() {
+                c.load_all();
+            }
+        }
+        ("done", "render_video" | "export_air") => {
+            let file = result["file"].as_str().unwrap_or_default();
+            let warnings: Vec<String> = result["warnings"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|w| w.as_str().map(crate::ru::server)).collect())
+                .unwrap_or_default();
+            if warnings.is_empty() {
+                c.toast_with(format!("Видео готово: {file}"), "Показать", super::videos::show_files);
+            } else {
+                c.toast_with(format!("Видео готово: {file}. Обратите внимание: {}", warnings.join("; ")), "Показать", super::videos::show_files);
+            }
+            super::videos::load_files(c);
+            if result["media"].is_string() && j.channel.as_deref() == c.model.channel.as_deref() {
                 c.load_all();
             }
         }

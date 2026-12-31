@@ -1,0 +1,11 @@
+import { Icons } from "../theme/icons.slint";
+import { Select } from "select.slint";
+
+// The folders are virtual. Keep their project paths in the list and use
+// the same keyboard and focus behavior as the other project selectors.
+export component FolderSelect inherits Select {
+    label: "Папка";
+    popup-min-width: 280px;
+    has-option-icons: true;
+    option-icon(i) => { return i == 0 ? Icons.folder-open : Icons.folder; }
+}

@@ -1,0 +1,117 @@
+// File format of a finished video: container and codec, picture, quality
+// and sound. Shared by the videos screen and the export of the air.
+
+import { Theme } from "../theme/tokens.slint";
+import { Select } from "select.slint";
+import { FormatForm } from "../state/videos-state.slint";
+
+component Choice inherits Select {
+    horizontal-stretch: 1;
+    min-width: 0;
+    preferred-width: 400px;
+}
+
+export component FormatFields inherits VerticalLayout {
+    in-out property <FormatForm> form;
+    in property <[string]> sizes;
+    in property <[string]> rates;
+    in property <[string]> qualities;
+    in property <[string]> speeds;
+    in property <[string]> sounds;
+    in property <color> container-color: Theme.color.surface;
+    callback edited();
+    spacing: Theme.sp3;
+
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Choice {
+            label: "Файл";
+            container-color: root.container-color;
+            options: ["MP4 — открывается везде", "MKV (Matroska)", "MOV — для монтажа"];
+            current-index: root.form.container;
+            selected(i, _) => {
+                root.form.container = i;
+                root.edited();
+            }
+        }
+        Choice {
+            label: "Сжатие";
+            container-color: root.container-color;
+            options: ["H.264 — открывается везде", "H.265 — файл меньше, сборка дольше"];
+            current-index: root.form.codec;
+            selected(i, _) => {
+                root.form.codec = i;
+                root.edited();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Choice {
+            label: "Размер кадра";
+            container-color: root.container-color;
+            options: root.sizes;
+            current-index: root.form.size;
+            selected(i, _) => {
+                root.form.size = i;
+                root.edited();
+            }
+        }
+        Choice {
+            label: "Кадров в секунду";
+            container-color: root.container-color;
+            options: root.rates;
+            current-index: root.form.fps;
+            selected(i, _) => {
+                root.form.fps = i;
+                root.edited();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Choice {
+            label: "Качество";
+            container-color: root.container-color;
+            options: root.qualities;
+            current-index: root.form.quality;
+            selected(i, _) => {
+                root.form.quality = i;
+                root.edited();
+            }
+        }
+        Choice {
+            label: "Звук";
+            container-color: root.container-color;
+            options: root.sounds;
+            current-index: root.form.audio;
+            selected(i, _) => {
+                root.form.audio = i;
+                root.edited();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        Choice {
+            label: "Чем сжимать";
+            container-color: root.container-color;
+            options: ["Процессор — файл меньше", "Видеокарта — быстрее, файл больше"];
+            current-index: root.form.device;
+            selected(i, _) => {
+                root.form.device = i;
+                root.edited();
+            }
+        }
+        Choice {
+            label: "Скорость сборки";
+            container-color: root.container-color;
+            options: root.speeds;
+            current-index: root.form.speed;
+            selected(i, _) => {
+                root.form.speed = i;
+                root.edited();
+            }
+        }
+    }
+}

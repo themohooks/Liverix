@@ -250,9 +250,16 @@ pub fn current_place() -> String {
     })
 }
 
-fn place_label(url: &str) -> String {
+pub fn place_label(url: &str) -> String {
     let u = url.split("://").nth(1).unwrap_or(url);
     format!("Сервер {}", u.trim_end_matches('/'))
+}
+
+/// The API of this computer's engine, on screen or in the background.
+pub fn local_api() -> Option<crate::net::api::Api> {
+    let current = CURRENT.with(|c| c.borrow().clone()).filter(|o| !o.remote);
+    let o = current.or_else(|| BACKGROUND.with(|b| b.borrow().clone()))?;
+    Some(crate::net::api::Api::aside(&o.base_url, o.token))
 }
 
 /// Places other than the current one whose channels can be listed.
@@ -276,6 +283,12 @@ pub fn other_places() -> Vec<OtherPlace> {
 /// Switch the window to `channel` of `place` (the broadcast of this
 /// computer goes on in the background).
 pub fn open_channel_on(place: OtherPlace, channel: String) {
+    // after the caller: the switch registers every callback anew, and Slint
+    // panics when that happens to the one still running
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || switch_to(place, channel));
+}
+
+fn switch_to(place: OtherPlace, channel: String) {
     let Some(current) = CURRENT.with(|c| c.borrow().clone()) else { return };
     let next = if place.local {
         match BACKGROUND.with(|b| b.borrow_mut().take()) {
@@ -295,4 +308,11 @@ pub fn open_channel_on(place: OtherPlace, channel: String) {
         }
     };
     reconnect(current, next);
+}
+
+/// Remember the connection of a window made by a test, as [`run`] does.
+#[cfg(test)]
+pub(crate) fn attach(ui: &AppWindow, opts: GuiOptions) {
+    WINDOW.set(Some(ui.as_weak()));
+    CURRENT.set(Some(opts));
 }

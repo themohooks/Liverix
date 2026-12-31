@@ -91,6 +91,9 @@ const TABLE: &[(&str, &str)] = &[
     ("closing broadcast", "Проигрывается завершение эфира; затем выход отключится"),
     ("skipped", "Переход к следующему элементу"),
     ("restarted", "Текущий элемент запущен сначала"),
+    ("schedule started over", "Сетка запущена с самого начала"),
+    ("the schedule has no blocks for today", "В сетке на сегодня нет ни одного блока"),
+    ("the broadcast is closing", "Эфир завершается: дождитесь остановки"),
     ("position {}", "Ролик перемотан на {0}"),
     ("manual mode", "Ручной режим: расписание на паузе"),
     ("automatic mode", "Эфир снова идёт по расписанию"),
@@ -105,6 +108,59 @@ const TABLE: &[(&str, &str)] = &[
     ("schedule switched", "Расписание переключено"),
     ("reloaded (encoder restarted)", "Настройки применены, кодировщик перезапущен"),
     ("reloaded", "Настройки применены"),
+    // videos and export of the air
+    ("the end must be later than the beginning", "Конец должен быть позже начала"),
+    ("no more than 7 days at once", "За один раз — не больше 7 суток"),
+    ("nothing aired in this time", "За это время ничего не выходило в эфир"),
+    ("not all of it is recorded: export without the fast mode", "Записан не весь отрезок: выберите точный режим вместо быстрого"),
+    ("there is nothing to export", "Экспортировать нечего"),
+    ("nothing to show", "Показывать нечего"),
+    ("not enough disk space: {} MB left", "Не хватает места на диске: осталось {0} МБ"),
+    ("not added to the library: {}", "в медиатеку не добавлено: {0}"),
+    ("no such file: {}", "Файла «{0}» нет"),
+    ("the file is in the media library as '{}'; remove it there first", "Файл есть в медиатеке как «{0}» — сначала удалите его оттуда"),
+    ("ffmpeg timed out", "ffmpeg не ответил вовремя"),
+    ("could not render a frame", "не удалось сделать кадр"),
+    ("could not be read", "файл не читается"),
+    ("the encoder stopped: {}", "Кодировщик остановился: {0}"),
+    ("ffmpeg did not finish the file", "ffmpeg не дописал файл"),
+    (
+        "no graphics card here can encode this video; the processor did it",
+        "Видеокарта не может закодировать такое видео: его собрал процессор",
+    ),
+    ("the graphics card failed ({}); the processor made the video", "Видеокарта не справилась ({0}): видео собрал процессор"),
+    ("ffmpeg failed", "ffmpeg завершился с ошибкой"),
+    ("«{}» is no longer in the library; an empty picture stands in for it", "«{0}» уже нет в медиатеке: вместо него будет пустая картинка"),
+    ("«{}» was a live stream; an empty picture stands in for it", "«{0}» был прямой трансляцией: вместо него будет пустая картинка"),
+    (
+        "{}: a live stream cannot be played again; an empty picture stands in for it",
+        "{0}: прямую трансляцию нельзя показать заново, вместо неё пустая картинка",
+    ),
+    ("{}: could not be read; an empty picture stands in for it", "{0}: файл не читается, вместо него пустая картинка"),
+    ("{}: {}; an empty picture stands in for it", "{0}: {1}; вместо него пустая картинка"),
+    ("'{}' is a live stream: it cannot be part of a video", "«{0}» — прямая трансляция: в ролик она не попадёт"),
+    ("the grid has no block '{}': the video goes without it", "Передачи «{0}» нет в сетке: ролик собран без неё"),
+    ("playlist '{}' has nothing to play", "В плейлисте «{0}» нечего показывать"),
+    ("playlist '{}'", "Плейлист «{0}» не найден"),
+    ("video '{}' exists", "Ролик с идентификатором «{0}» уже есть"),
+    ("video '{}'", "Ролик «{0}» не найден"),
+    ("video id '{}': use latin letters, digits, '-' and '_'", "Идентификатор «{0}»: допустимы латиница, цифры, «-» и «_»"),
+    ("video format: set both width and height, or neither", "Формат видео: задайте и ширину, и высоту или ни одной"),
+    ("video format: frame size {} is out of range (16-7680)", "Формат видео: размер кадра {0} вне пределов 16–7680"),
+    ("video format: frame rate {} is out of range (1-120)", "Формат видео: частота кадров {0} вне пределов 1–120"),
+    ("video format: quality {} is out of range (0-51)", "Формат видео: качество {0} вне пределов 0–51"),
+    ("video format: unknown preset '{}'", "Формат видео: неизвестная скорость «{0}»"),
+    ("video format: bad audio bitrate '{}'", "Формат видео: неверный битрейт звука «{0}»"),
+    (
+        "a video of the graphics took too long to read and may be missing",
+        "видео в графике читалось слишком долго и могло не попасть в файл",
+    ),
+    (
+        "web elements run in real time: their animation may be off and their sound is not included",
+        "веб-элементы живут в реальном времени: их анимация может идти с другой скоростью, а звук не попадёт в файл",
+    ),
+    ("web graphics: {}", "веб-графика: {0}"),
+    ("the graphics broke off", "графика прервалась до конца файла"),
     // plan warnings
     ("'{}' truncated by {}", "«{0}» обрезан на {1}"),
     ("'{}' truncated to fit {}", "«{0}» обрезан, чтобы успеть к {1}"),
@@ -126,9 +182,12 @@ const TABLE: &[(&str, &str)] = &[
 /// Russian version of a server message, or the message itself.
 pub fn server(msg: &str) -> String {
     let msg = msg.trim();
-    TABLE
+    let known = |m: &str| TABLE.iter().find_map(|(pat, ru)| capture(pat, m).map(|caps| fill(ru, &caps)));
+    // the class of an error in front of a known text adds nothing
+    ["invalid: ", "not found: "]
         .iter()
-        .find_map(|(pat, ru)| capture(pat, msg).map(|caps| fill(ru, &caps)))
+        .find_map(|p| known(msg.strip_prefix(p)?))
+        .or_else(|| known(msg))
         .unwrap_or_else(|| msg.to_string())
         .split(' ')
         // links keep the name (github.com/yt-dlp/yt-dlp/...)
@@ -181,6 +240,12 @@ mod tests {
         assert_eq!(server("ad break with 3 items inserted"), "Рекламный блок поставлен в эфир, роликов: 3");
         assert_eq!(server("dropped optional 'jingle 2' to keep 23:00:00"), "Пропущен необязательный «jingle 2», чтобы успеть к 23:00:00");
         assert_eq!(server("block 'a' bookend 'b' not in library"), "Блок «a»: заставки «b» нет в медиатеке");
+        assert_eq!(
+            server("«Клип» was a live stream; an empty picture stands in for it"),
+            "«Клип» был прямой трансляцией: вместо него будет пустая картинка"
+        );
+        assert_eq!(server("playlist 'a' has nothing to play"), "В плейлисте «a» нечего показывать");
+        assert_eq!(server("invalid: video 'a' exists"), "Ролик с идентификатором «a» уже есть");
         assert_eq!(server("logo: Show"), "«logo» показан в эфире");
         assert_eq!(server("variable 'ticker' updated"), "Переменная {ticker} обновлена");
         assert_eq!(server("reloaded (encoder restarted)"), "Настройки применены, кодировщик перезапущен");

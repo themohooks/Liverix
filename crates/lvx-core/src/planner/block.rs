@@ -201,7 +201,7 @@ where
         let pl_id = if let Src::Playlist { pl, .. } = &pr.src { Some(pl.id.clone()) } else { None };
 
         let pre = self.before_rules(inst, m, cat.as_deref(), pl_id.clone(), *t);
-        let mark = self.out.len();
+        let undo = self.snapshot();
         let mut t2 = *t;
         for r in &pre {
             self.apply_rule(r, &mut t2, Some(inst));
@@ -269,7 +269,7 @@ where
                     }
                     _ => {
                         // does not fit: undo pre-rules and maybe try a shorter item
-                        self.out.truncate(mark);
+                        self.restore(undo);
                         let room_now = diff_ms(h, *t);
                         if self.place_shorter_alternative(inst, pr, t, room_now) {
                             return Step::Placed;

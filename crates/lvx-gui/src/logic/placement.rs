@@ -2,7 +2,10 @@
 //! `lvx_gfx::layout::place` / `fit_size`), inverse mapping for drag and
 //! resize, snapping to frame edges, centre and the safe area.
 
-use lvx_core::graphics::{Anchor, Element, ElementKind, GraphicsConfig, Placement, SafeZone, TextStyle};
+use std::collections::BTreeMap;
+use std::sync::RwLock;
+
+use lvx_core::graphics::{Anchor, Element, ElementKind, GraphicsConfig, Placement, PlateVideo, SafeZone, TextStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
@@ -64,7 +67,10 @@ fn natural_size(e: &Element, region: Rect) -> (f32, f32) {
         ElementKind::Rect { width, height, .. }
         | ElementKind::Progress { width, height, .. }
         | ElementKind::Stats { width, height, .. } => (*width, *height),
-        ElementKind::Plate { fields, width, min_width, padding_x, padding_y, spacing, shape, .. } => {
+        ElementKind::Plate { fields, width, min_width, padding_x, padding_y, spacing, shape, video, .. } => {
+            if let Some(size) = video.as_ref().and_then(video_plate_size) {
+                return size;
+            }
             let lines: Vec<(f32, f32)> = fields.iter().filter(|f| !f.text.trim().is_empty()).map(|f| text_box(&f.text, &f.style)).collect();
             let accent = shape.accent.as_ref().map_or(0.0, |a| a.size);
             let w = width.unwrap_or(lines.iter().map(|l| l.0).fold(0.0, f32::max) + 2.0 * padding_x + accent).max(*min_width);
@@ -74,6 +80,32 @@ fn natural_size(e: &Element, region: Rect) -> (f32, f32) {
         ElementKind::Image { .. } => (320.0, 180.0),
         // a group without a size fills its region, like the compositor
         ElementKind::Group { .. } => (region.w, region.h),
+    }
+}
+
+/// Sizes of the plates' videos as the server read them, by path.
+static VIDEO_SIZES: RwLock<BTreeMap<String, (u32, u32)>> = RwLock::new(BTreeMap::new());
+
+/// Remember the size of the video `path`; whether it was not known.
+pub fn set_video_size(path: &str, size: (u32, u32)) -> bool {
+    VIDEO_SIZES.write().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), size) != Some(size)
+}
+
+/// Size of a plate drawn over its video: the video's own, scaled. The text
+/// and the placement's width and height do not change it (the same in
+/// `lvx_gfx::plate::video_size`). `None`: the video is not read yet.
+fn video_plate_size(video: &PlateVideo) -> Option<(f32, f32)> {
+    let (w, h) = *VIDEO_SIZES.read().unwrap_or_else(|e| e.into_inner()).get(video.path.trim())?;
+    let scale = if video.scale > 0.0 { video.scale } else { 1.0 };
+    let side = |v: u32| (v as f32 * scale).round().clamp(1.0, 4096.0);
+    Some((side(w), side(h)))
+}
+
+/// The video of a plate whose size is known.
+pub fn sized_video(e: &Element) -> Option<&PlateVideo> {
+    match &e.kind {
+        ElementKind::Plate { video: Some(v), .. } => video_plate_size(v).map(|_| v),
+        _ => None,
     }
 }
 
@@ -90,6 +122,7 @@ pub fn rect_in(e: &Element, region: Rect) -> Rect {
     let (w, h) = match (&e.kind, p.width, p.height) {
         (ElementKind::Group { .. }, w, h) => (w.unwrap_or(nw), h.unwrap_or(nh)),
         (ElementKind::Ticker { .. }, _, _) => (nw, nh),
+        _ if sized_video(e).is_some() => (nw, nh),
         // shapes take a set size as it is (no aspect ratio to keep)
         (ElementKind::Rect { .. } | ElementKind::Plate { .. } | ElementKind::Progress { .. } | ElementKind::Stats { .. }, w, h) => {
             (w.unwrap_or(nw), h.unwrap_or(nh).max(if matches!(e.kind, ElementKind::Plate { .. }) { nh } else { 0.0 }))
@@ -286,6 +319,25 @@ pub fn resize_with(r: Rect, handle: i32, dx: f32, dy: f32, min: f32, keep_aspect
     Rect { x, y, w, h }
 }
 
+/// Resize a video plate from a handle: only its scale changes, so the ratio
+/// always stays. `scale`: the scale at the start; returns the box and the
+/// new scale (within what the field takes, in tenths of a percent).
+pub fn rescale(r: Rect, handle: i32, dx: f32, dy: f32, scale: f32, from_center: bool) -> (Rect, f32) {
+    let want = resize_with(r, handle, dx, dy, 1.0, true, from_center);
+    let next = ((scale * want.w / r.w.max(1.0)).clamp(0.05, 4.0) * 1000.0).round() / 1000.0;
+    let k = next / scale.max(0.001);
+    let (w, h) = ((r.w * k).round(), (r.h * k).round());
+    // the edge opposite to the handle stays
+    let at = |start: f32, len: f32, new: f32, near: bool, far: bool| match (near, far) {
+        (true, _) if !from_center => start + len - new,
+        (_, true) if !from_center => start,
+        _ => start + (len - new) / 2.0,
+    };
+    let x = at(r.x, r.w, w, matches!(handle, 0 | 6 | 7), matches!(handle, 2..=4));
+    let y = at(r.y, r.h, h, matches!(handle, 0..=2), matches!(handle, 4..=6));
+    (Rect { x, y, w, h }, next)
+}
+
 /// `#RRGGBB` / `#RRGGBBAA` check for colour fields.
 pub fn valid_color(s: &str) -> bool {
     let h = s.trim().trim_start_matches('#');
@@ -344,6 +396,38 @@ mod tests {
             e2.placement = placement_for(e.placement.clone(), target, 1920.0, 1080.0);
             assert_eq!(rect_of(&e2, 1920.0, 1080.0), target, "{a:?}");
         }
+    }
+
+    #[test]
+    fn a_video_plate_is_as_large_as_its_video() {
+        let mut e: Element = serde_json::from_value(serde_json::json!({
+            "id": "p", "type": "plate", "fields": [{ "text": "НАЗВАНИЕ" }],
+            "video": { "path": "size-test/next.webm", "scale": 0.5 },
+            // left from resizing: a video plate does not use them
+            "placement": { "anchor": "bottom_left", "x": 10.0, "y": 20.0, "width": 1142.0, "height": 165.0 }
+        }))
+        .unwrap();
+        assert!(sized_video(&e).is_none(), "not read yet");
+        assert!(set_video_size("size-test/next.webm", (1920, 560)));
+        assert!(!set_video_size("size-test/next.webm", (1920, 560)), "nothing new");
+        assert_eq!(rect_of(&e, 1280.0, 720.0), Rect { x: 10.0, y: 420.0, w: 960.0, h: 280.0 });
+        // moving keeps the box where the server draws it
+        let r = Rect { x: 40.0, y: 300.0, w: 960.0, h: 280.0 };
+        e.placement = placement_for(e.placement.clone(), r, 1280.0, 720.0);
+        assert_eq!(rect_of(&e, 1280.0, 720.0), r);
+    }
+
+    #[test]
+    fn resizing_a_video_plate_changes_its_scale() {
+        let r = Rect { x: 100.0, y: 200.0, w: 960.0, h: 280.0 };
+        // the corner: twice as small, the top-left stays
+        assert_eq!(rescale(r, 4, -480.0, 0.0, 0.5, false), (Rect { x: 100.0, y: 200.0, w: 480.0, h: 140.0 }, 0.25));
+        // from the top-left the bottom-right stays
+        assert_eq!(rescale(r, 0, 480.0, 0.0, 0.5, false), (Rect { x: 580.0, y: 340.0, w: 480.0, h: 140.0 }, 0.25));
+        // a side handle scales too; the scale has limits
+        assert_eq!(rescale(r, 5, 0.0, 280.0, 0.5, false), (Rect { x: -380.0, y: 200.0, w: 1920.0, h: 560.0 }, 1.0));
+        assert_eq!(rescale(r, 3, 99_999.0, 0.0, 0.5, false).1, 4.0);
+        assert_eq!(rescale(r, 3, -5000.0, 0.0, 0.5, false).1, 0.05);
     }
 
     fn close(a: Rect, b: Rect) -> bool {

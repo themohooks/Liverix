@@ -41,6 +41,10 @@ pub fn run(ctx: &Ctx, cmd: CtlCmd) -> Result<()> {
         }
         CtlCmd::Skip => command(json!({ "cmd": "skip" })),
         CtlCmd::Restart => command(json!({ "cmd": "restart" })),
+        CtlCmd::RestartSchedule { yes } => {
+            confirm(&format!("Interrupt the current item and start the schedule of channel '{id}' over?"), yes)?;
+            command(json!({ "cmd": "restart_schedule" }))
+        }
         CtlCmd::Seek { position } => command(seek_body(&position)?),
         CtlCmd::Manual { state } => command(json!({ "cmd": "manual", "enabled": state == OnOff::On })),
         CtlCmd::Play { media } => command(json!({ "cmd": "play_now", "media": media })),

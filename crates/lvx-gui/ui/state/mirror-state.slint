@@ -1,0 +1,60 @@
+// Data contract of the dialog «Канал на сервере» (src/bridge/mirror.rs):
+// moving a channel of this computer to a server, keeping both in step,
+// handing the air over and back.
+
+// Something changed both here and on the server.
+export struct MirrorConflict {
+    label: string,
+    // the server's version is kept
+    server: bool,
+}
+
+export global Mirror {
+    in-out property <bool> open;
+    // "setup" (not linked yet), "linked" or "conflicts"
+    in-out property <string> view: "setup";
+    in property <string> channel-name;
+    // something runs for this channel (its progress is among the jobs)
+    in property <bool> busy;
+
+    // --- setup ---
+    in property <[string]> servers;
+    in-out property <int> server;
+    in-out property <string> id;
+    // broadcast from the server right after copying
+    in-out property <bool> air: true;
+    // what is copied ("Файлов: 340, 12,4 ГБ")
+    in property <string> volume;
+    in property <bool> checking;
+    // why it cannot start
+    in property <string> problem;
+    // the address is not encrypted
+    in property <bool> insecure;
+    callback server-changed();
+    callback id-edited();
+    callback start();
+    callback connect-server();
+
+    // --- linked ---
+    in property <string> place;
+    in property <bool> server-air;
+    // the first copy was finished
+    in property <bool> complete;
+    in property <string> synced;
+    // the last failure, or something worth knowing
+    in property <string> note;
+    in property <bool> note-error;
+    in property <int> conflict-count;
+    callback sync-now();
+    callback hand-over();
+    callback open-server();
+    callback unlink();
+
+    // --- conflicts ---
+    in property <[MirrorConflict]> conflicts;
+    callback choose(int, bool);
+    callback choose-all(bool);
+    callback resolve();
+
+    callback show(string);
+}

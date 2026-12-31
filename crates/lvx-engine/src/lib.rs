@@ -10,8 +10,10 @@
 //! * [`download`] — downloading videos from sites with yt-dlp
 //! * [`ffmpeg_tool`] — checking FFmpeg and downloading a build when it is missing
 //! * [`edit`] — video editor: rendering an edited copy of a library video
+//! * [`export`] — video files: playlists with graphics, stretches of the air
 //! * [`jobs`] — background jobs with progress
 //! * [`transfer`] — channel export / import (ZIP)
+//! * [`mirror`] — moving a channel to another Liverix and keeping both in step
 //! * [`stats`] — reports and CSV export
 //! * [`notify`] — critical event notifications
 //! * [`epg`] — programme guide (XMLTV / JSON)
@@ -25,10 +27,12 @@ pub mod edit;
 pub mod engine;
 pub mod epg;
 pub mod error;
+pub mod export;
 pub mod ffmpeg_tool;
 pub mod google_fonts;
 pub mod jobs;
 pub mod library;
+pub mod mirror;
 pub mod night;
 pub mod notify;
 pub mod persist;

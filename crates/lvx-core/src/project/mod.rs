@@ -9,6 +9,7 @@
 //!                      rules.toml
 //!                      graphics.toml
 //!                      automation.json
+//!                      videos.json (standalone videos, when there are any)
 //!                      state/      (runtime, not edited by hand)
 //!                      asrun/      (as-run logs, JSONL per day)
 //! ```
@@ -18,6 +19,7 @@ pub mod journal;
 pub mod m3u;
 pub mod paths;
 pub mod proposals;
+mod protection;
 pub mod rebase;
 
 use std::fs;
@@ -31,6 +33,7 @@ use crate::media::Library;
 use crate::playlist::Playlist;
 use crate::rules::RuleSet;
 use crate::schedule::ScheduleSet;
+use crate::video::VideoProject;
 
 pub const APP_FILE: &str = "liverix.toml";
 pub const CHANNELS_DIR: &str = "channels";
@@ -38,8 +41,9 @@ pub const CHANNELS_DIR: &str = "channels";
 pub const LOCATION_FILE: &str = "location.txt";
 
 pub fn channel_location(entry: &Path) -> PathBuf {
-    fs::read_to_string(entry.join(LOCATION_FILE))
+    files::read_project_file(&entry.join(LOCATION_FILE))
         .ok()
+        .and_then(|p| String::from_utf8(p).ok())
         .map(|p| PathBuf::from(p.trim()))
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| entry.to_path_buf())
@@ -57,6 +61,8 @@ pub struct ChannelData {
     pub graphics: GraphicsConfig,
     /// Macros, scenarios, action schedule, premieres (`automation.json`).
     pub automation: Automation,
+    /// Standalone videos made of playlists (`videos.json`).
+    pub videos: Vec<VideoProject>,
     /// The project's shared library as this channel loaded it.
     pub shared: Option<SharedLink>,
 }
@@ -82,7 +88,7 @@ impl SharedLink {
 
 /// The project root of a channel folder (`<root>/channels/<id>`).
 pub fn project_root_of(dir: &Path) -> Option<PathBuf> {
-    dir.ancestors().skip(1).take(3).find(|a| a.join(APP_FILE).is_file()).map(Path::to_path_buf)
+    dir.ancestors().skip(1).take(3).find(|a| files::exists(&a.join(APP_FILE))).map(Path::to_path_buf)
 }
 
 impl ChannelData {
@@ -96,6 +102,7 @@ impl ChannelData {
             rules: RuleSet::default(),
             graphics: GraphicsConfig::default(),
             automation: Automation::default(),
+            videos: vec![],
             shared: None,
         }
     }
@@ -118,6 +125,10 @@ impl ChannelData {
 
     pub fn playlist_mut(&mut self, id: &str) -> Option<&mut Playlist> {
         self.playlists.iter_mut().find(|p| p.id == id)
+    }
+
+    pub fn video(&self, id: &str) -> Option<&VideoProject> {
+        self.videos.iter().find(|v| v.id == id)
     }
 
     /// Load a channel directory.
@@ -152,6 +163,7 @@ impl ChannelData {
             rules: files::read_toml_or_default(&dir.join("rules.toml"))?,
             graphics: files::read_toml_or_default(&dir.join("graphics.toml"))?,
             automation: files::read_json_or_default(&dir.join("automation.json"))?,
+            videos: files::read_json_or_default(&dir.join("videos.json"))?,
             shared,
         })
     }
@@ -186,13 +198,23 @@ impl ChannelData {
         files::write_toml(&self.dir.join("schedule.toml"), &self.schedules)?;
         files::write_toml(&self.dir.join("rules.toml"), &self.rules)?;
         files::write_toml(&self.dir.join("graphics.toml"), &self.graphics)?;
-        self.save_automation()
+        self.save_automation()?;
+        self.save_videos()
+    }
+
+    pub fn save_videos(&self) -> Result<()> {
+        let path = self.dir.join("videos.json");
+        // no file for a channel without videos
+        if self.videos.is_empty() && !files::exists(&path) {
+            return Ok(());
+        }
+        files::write_json(&path, &self.videos)
     }
 
     pub fn save_automation(&self) -> Result<()> {
         let path = self.dir.join("automation.json");
         // no file for a channel without automation
-        if self.automation == Automation::default() && !path.exists() {
+        if self.automation == Automation::default() && !files::exists(&path) {
             return Ok(());
         }
         files::write_json(&path, &self.automation)
@@ -288,10 +310,15 @@ pub struct Project {
 }
 
 impl Project {
+    /// Find a project even when its portable app settings need to be restored.
+    pub fn exists(root: &Path) -> bool {
+        files::exists(&root.join(APP_FILE))
+    }
+
     /// Load a project from its root directory.
     pub fn load(root: &Path) -> Result<Self> {
         let app_path = root.join(APP_FILE);
-        if !app_path.exists() {
+        if !Self::exists(root) {
             return Err(CoreError::NotFound(format!("{} (run `liverix init`)", app_path.display())));
         }
         let app: AppConfig = files::read_toml(&app_path)?;
@@ -302,7 +329,8 @@ impl Project {
                     rd.flatten()
                         // `.import-…`: an unfinished import, not a channel
                         .filter(|e| {
-                            !e.file_name().to_string_lossy().starts_with('.') && channel_location(&e.path()).join("channel.toml").exists()
+                            !e.file_name().to_string_lossy().starts_with('.')
+                                && files::exists(&channel_location(&e.path()).join("channel.toml"))
                         })
                         .map(|e| e.file_name().to_string_lossy().into_owned())
                         .collect()
@@ -323,7 +351,7 @@ impl Project {
     /// Create a new project skeleton with one channel.
     pub fn init(root: &Path, channel: &str) -> Result<Self> {
         let app_path = root.join(APP_FILE);
-        if app_path.exists() {
+        if app_path.exists() || Self::exists(root) {
             return Err(CoreError::Invalid(format!("{} already exists", app_path.display())));
         }
         let app = AppConfig::default();

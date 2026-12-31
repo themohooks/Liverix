@@ -26,7 +26,7 @@ component GfxScope inherits VerticalLayout {
         width: 240px;
         options: Gfx.scopes;
         current-index: Gfx.scope;
-        container-color: Gfx.scene-scope ? Theme.color.tertiary-container : Theme.color.surface;
+        container-color: Gfx.own-scope ? Theme.color.tertiary-container : Theme.color.surface;
         selected(i, _) => {
             Gfx.scope = i;
             Gfx.scope-changed(i);
@@ -50,7 +50,7 @@ export component GraphicsScreen inherits Page {
 
         PageHeader {
             title: "Экранная графика";
-            subtitle: Gfx.scene-scope && root.width >= 1700px ? "своя графика сцены: в эфире только на ней" : "";
+            subtitle: root.width >= 1700px ? Gfx.scope-hint : "";
             GfxScope { }
             if root.tabs-inline: GfxTabs { }
             // the chip does not fit next to the tabs in a narrower window;

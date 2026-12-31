@@ -6,7 +6,8 @@ use std::collections::VecDeque;
 
 use lvx_core::history::{AsRunRecord, AsRunStatus, MemHistory};
 use lvx_core::media::MediaKind;
-use lvx_core::planner::{self, PlanInput, PlanRequest, PlanState};
+use lvx_core::planner::{self, PlanInput, PlanMode, PlanRequest, PlanState};
+use lvx_core::playlist::Playlist;
 use lvx_core::project::ChannelData;
 use lvx_core::rundown::{Origin, Rundown, RundownItem};
 use lvx_core::{Ms, WallTime, add_ms, diff_ms};
@@ -50,6 +51,10 @@ pub struct Scheduler {
     pub version: u64,
     seq: u64,
     skipped: Vec<Skipped>,
+    /// Playlists of the last plan: the saved positions belong to them.
+    planned_from: Vec<Playlist>,
+    /// The last plan ran up to the horizon: its last block may go on.
+    cut_by_horizon: bool,
 }
 
 impl Scheduler {
@@ -68,6 +73,8 @@ impl Scheduler {
             version: 0,
             seq: 0,
             skipped: Vec::new(),
+            planned_from: Vec::new(),
+            cut_by_horizon: false,
         }
     }
 
@@ -92,15 +99,65 @@ impl Scheduler {
         planner::broadcast_bookend(&self.input(data), &self.plan, at, opening)
     }
 
+    /// Playlists edited since the last plan: move the saved positions, so
+    /// the broadcast goes on after the clip that aired last. Smart playlists
+    /// are left out: their clips are picked anew by every plan.
+    fn follow_edits(&mut self, data: &ChannelData) {
+        if self.planned_from == data.playlists {
+            return;
+        }
+        let seed = data.config.planning.seed;
+        for old in self.planned_from.iter().filter(|p| p.smart.is_none()) {
+            let Some(new) = data.playlists.iter().find(|p| p.id == old.id && p.smart.is_none() && *p != old) else { continue };
+            if let Some(c) = self.plan.cursors.get_mut(&old.id) {
+                *c = c.follow(old, new, seed);
+            }
+            let owed = self.plan.last_main.as_mut().and_then(|l| l.cursor_after.as_mut());
+            // a soft replan keeps the rest of the block as it was decided
+            let planned = self.rundown.items.iter_mut().filter_map(|i| i.cursor_after.as_mut());
+            for (_, c) in owed.into_iter().chain(planned).filter(|(id, _)| *id == old.id) {
+                *c = c.follow(old, new, seed);
+            }
+        }
+        self.planned_from = data.playlists.clone();
+    }
+
+    fn plan_rundown(&mut self, data: &ChannelData, req: &PlanRequest) {
+        self.rundown = planner::plan_req(&self.input(data), &self.plan, req);
+        self.cut_by_horizon = self.rundown.items.last().is_some_and(|i| i.end() >= req.until);
+        self.drop_skipped();
+        self.version += 1;
+    }
+
     /// Full replan from `from`, continuing the block of the last started item.
     pub fn replan_hard(&mut self, data: &ChannelData, from: WallTime) {
+        self.follow_edits(data);
         let mut req = PlanRequest::new(from, add_ms(from, Self::horizon(data)));
         req.current_block = self.block_key.clone();
         req.block_items_done = self.block_items_done;
         req.block_opened = self.block_opened;
-        self.rundown = planner::plan_req(&self.input(data), &self.plan, &req);
-        self.drop_skipped();
-        self.version += 1;
+        self.plan_rundown(data, &req);
+    }
+
+    /// Start the schedule over at `from`: the first block of that day's grid
+    /// (or the sequential playlist) from its first entry, nothing remembered
+    /// of what aired before. The play history stays: it keeps ad limits and
+    /// "not aired recently" conditions true.
+    pub fn restart_schedule(&mut self, data: &ChannelData, from: WallTime) {
+        self.plan = PlanState { grid_start: Some(from), ..Default::default() };
+        self.manual = false;
+        self.maintenance = None;
+        self.queue.clear();
+        self.skipped.clear();
+        self.leave_block();
+        self.replan_hard(data, from);
+    }
+
+    /// The next replan does not continue the block of the last item.
+    pub fn leave_block(&mut self) {
+        self.block_key = None;
+        self.block_items_done = 0;
+        self.block_opened = false;
     }
 
     /// Replan after `current` started: keep the rest of its block as decided
@@ -110,14 +167,19 @@ impl Scheduler {
             self.replan_hard(data, expected_end);
             return;
         };
+        self.follow_edits(data);
         let prefix: Vec<RundownItem> =
             self.rundown.items.iter().take_while(|i| i.block_key.as_deref() == Some(key.as_str())).cloned().collect();
+        // the plan ended inside this block, not the block itself: what is
+        // left of it is not decided yet
+        if self.cut_by_horizon && prefix.len() == self.rundown.items.len() && matches!(data.config.planning.mode, PlanMode::Grid) {
+            self.replan_hard(data, expected_end);
+            return;
+        }
         let mut req = PlanRequest::new(expected_end, add_ms(expected_end, Self::horizon(data)));
         req.prefix = prefix;
         req.after_block = Some(key);
-        self.rundown = planner::plan_req(&self.input(data), &self.plan, &req);
-        self.drop_skipped();
-        self.version += 1;
+        self.plan_rundown(data, &req);
     }
 
     /// Take an upcoming item (queued or planned) off the air: it will not
@@ -333,7 +395,6 @@ mod tests {
     use lvx_core::Dur;
     use lvx_core::config::ChannelConfig;
     use lvx_core::media::MediaItem;
-    use lvx_core::playlist::Playlist;
     use lvx_core::schedule::{Block, BlockSource, DayTemplate, Schedule, ScheduleSet, WeekMap};
 
     fn at(h: u32, m: u32) -> WallTime {
@@ -392,6 +453,35 @@ mod tests {
         let news = aired.iter().find(|(m, _)| m == "news").expect("news aired");
         // two 25-min items (+5 s each), the 10-min gap absorbs the delay
         assert!((news.1 - at(7, 0)).num_seconds().abs() <= 6, "news at {}", news.1);
+    }
+
+    /// Jingle rules take turns, one per junction, however often the channel
+    /// is replanned, also right after a restart.
+    #[test]
+    fn jingle_rules_take_turns_through_replans() {
+        let mut d = data();
+        for id in ["j1", "j2"] {
+            d.library.upsert(MediaItem::new(id, format!("{id}.mp4"), MediaKind::Jingle, Dur::secs(10)));
+            let rule =
+                format!(r#"{{"id":"{id}","trigger":{{"type":"every_n_items","n":1}},"action":{{"type":"jingle","items":["{id}"]}}}}"#);
+            d.rules.rules.push(serde_json::from_str(&rule).unwrap());
+        }
+        d.schedules.schedules[0].templates[0].blocks.truncate(1);
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        let mut now = at(6, 0);
+        s.replan_hard(&d, now);
+        let mut aired = vec![];
+        for _ in 0..8 {
+            let Some(it) = s.take_next(&d, now) else { break };
+            s.on_start(&it);
+            let end = add_ms(now, it.duration_ms);
+            s.replan_soft(&d, &it, end);
+            s.plan = serde_json::from_str(&serde_json::to_string(&s.plan).unwrap()).unwrap();
+            s.replan_hard(&d, end);
+            aired.push(it.media.clone());
+            now = end;
+        }
+        assert_eq!(aired, ["a", "j1", "b", "j2", "a", "j1", "b", "j2"]);
     }
 
     /// Hard replans while the intro of a block is on air (before its first
@@ -531,6 +621,66 @@ mod tests {
         assert_eq!(s.rundown.items[0].media, "a");
     }
 
+    /// Playlist "day" of ten-minute clips airing endlessly.
+    fn sequential_day(ids: &[&str]) -> ChannelData {
+        let mut d = data();
+        for id in ["a", "b", "c", "d", "e", "f", "new"] {
+            d.library.upsert(MediaItem::new(id, format!("{id}.mp4"), MediaKind::Program, Dur::mins(10)));
+        }
+        d.playlists[0] = Playlist::new("day").with_media(ids);
+        d.config.planning.mode = lvx_core::planner::PlanMode::Sequential { playlist: "day".into() };
+        d
+    }
+
+    fn upcoming(s: &Scheduler, n: usize) -> Vec<&str> {
+        s.rundown.items.iter().take(n).map(|i| i.media.as_str()).collect()
+    }
+
+    /// Clips added or removed while the playlist airs: the broadcast goes on
+    /// from the same place, nothing is repeated or skipped.
+    #[test]
+    fn edited_playlist_continues_from_the_same_clip() {
+        let cases: [(&[&str], &[&str]); 6] = [
+            (&["new", "a", "b", "c", "d"], &["c", "d", "new", "a"]),
+            (&["b", "c", "d"], &["c", "d", "b"]),
+            (&["a", "c", "d"], &["c", "d", "a"]),
+            (&["a", "b", "d"], &["d", "a", "b"]),
+            (&["a", "b", "new", "c", "d"], &["new", "c", "d", "a"]),
+            (&["a", "b", "c", "d", "new"], &["c", "d", "new", "a"]),
+        ];
+        for (edited, expected) in cases {
+            let mut d = sequential_day(&["a", "b", "c", "d"]);
+            let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+            s.replan_hard(&d, at(6, 0));
+            let aired = run(&mut s, &d, at(6, 0), 2, 0);
+            assert_eq!(aired[1].0, "b");
+            d.playlists[0].entries = Playlist::new("day").with_media(edited).entries;
+            s.replan_hard(&d, at(6, 20));
+            assert_eq!(upcoming(&s, expected.len()), expected, "{edited:?}");
+            // a second replan with the same playlist moves nothing
+            s.replan_hard(&d, at(6, 20));
+            assert_eq!(upcoming(&s, expected.len()), expected, "{edited:?}");
+        }
+    }
+
+    /// The same for a shuffled playlist: the pass on air keeps its order.
+    #[test]
+    fn edited_shuffled_playlist_repeats_nothing_in_its_pass() {
+        for seed in 0..20 {
+            let mut d = sequential_day(&["a", "b", "c", "d", "e", "f"]);
+            d.playlists[0].shuffle = true;
+            d.config.planning.seed = seed;
+            let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+            s.replan_hard(&d, at(6, 0));
+            let rest: Vec<String> = upcoming(&s, 6)[3..].iter().map(|m| m.to_string()).collect();
+            run(&mut s, &d, at(6, 0), 3, 0);
+            d.playlists[0].entries.insert(0, lvx_core::playlist::PlaylistEntry::new("new"));
+            s.replan_hard(&d, at(6, 30));
+            let next: Vec<&str> = upcoming(&s, 4).into_iter().filter(|m| *m != "new").take(3).collect();
+            assert_eq!(next, rest, "seed {seed}");
+        }
+    }
+
     #[test]
     fn stopped_rundown_goes_stale_and_replans_to_a_future_programme() {
         let d = data();
@@ -546,6 +696,75 @@ mod tests {
         assert!(!s.is_stale(later));
         let next = s.next_program_idle(later).expect("next programme");
         assert!(next.start >= later, "next programme at {} is in the past", next.start);
+    }
+
+    /// Started over in the afternoon: the first block first, the blocks whose
+    /// time passed after it, the next fixed start on time — also through
+    /// replans and a restart of the program.
+    #[test]
+    fn schedule_starts_over_from_its_first_block() {
+        let mut d = data();
+        let t = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0);
+        d.schedules.schedules[0].templates[0].blocks.push(Block::new(
+            "evening",
+            t(18),
+            BlockSource::Playlist { playlist: "news".into(), restart: false },
+        ));
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        let a = s.take_next(&d, at(6, 0)).unwrap();
+        s.on_start(&a);
+        let q = s.manual_item(&d, "news", at(6, 0)).unwrap();
+        s.queue.push_back(q);
+        s.manual = true;
+
+        s.restart_schedule(&d, at(15, 0));
+        assert!(!s.manual && s.queue.is_empty());
+        let mut now = at(15, 0);
+        let mut aired = vec![];
+        for _ in 0..400 {
+            let Some(it) = s.take_next(&d, now) else { break };
+            s.on_start(&it);
+            let end = add_ms(now, it.duration_ms);
+            s.replan_soft(&d, &it, end);
+            s.plan = serde_json::from_str(&serde_json::to_string(&s.plan).unwrap()).unwrap();
+            s.replan_hard(&d, end);
+            aired.push((it.block.clone().unwrap_or_default(), it.media.clone(), now));
+            now = end;
+            if now > at(18, 5) {
+                break;
+            }
+        }
+        let first: Vec<_> = aired.iter().take(3).map(|(b, m, t)| (b.as_str(), m.as_str(), *t)).collect();
+        assert_eq!(first, [("day", "a", at(15, 0)), ("day", "b", at(15, 25)), ("news", "news", at(15, 50))]);
+        let evening = aired.iter().find(|(b, m, _)| b == "evening" && m == "news").expect("evening aired");
+        assert_eq!(evening.2, at(18, 0));
+    }
+
+    /// Before the first fixed start of the day the grid starts over at once.
+    #[test]
+    fn schedule_starts_over_before_its_first_time() {
+        let d = data();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.restart_schedule(&d, at(3, 0));
+        let it = s.take_next(&d, at(3, 0)).unwrap();
+        assert_eq!((it.block.as_deref(), it.media.as_str(), it.start), (Some("day"), "a", at(3, 0)));
+        let news = s.rundown.items.iter().find(|i| i.media == "news").unwrap();
+        assert_eq!(news.start, at(7, 0));
+    }
+
+    #[test]
+    fn sequential_playlist_starts_over() {
+        let mut d = data();
+        d.config.planning.mode = lvx_core::planner::PlanMode::Sequential { playlist: "day".into() };
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        let a = s.take_next(&d, at(6, 0)).unwrap();
+        s.on_start(&a);
+        s.replan_soft(&d, &a, at(6, 25));
+        assert_eq!(s.rundown.items[0].media, "b");
+        s.restart_schedule(&d, at(6, 10));
+        assert_eq!(s.take_next(&d, at(6, 10)).unwrap().media, "a");
     }
 
     #[test]
@@ -635,5 +854,66 @@ mod tests {
         assert_eq!(items[0].origin, Origin::Manual);
         let sb = s.standby_item(&d, at(6, 0), 10_000);
         assert!(sb.is_slate());
+    }
+
+    /// A grid of blocks that only follow each other: `films` runs for days.
+    fn long_block() -> ChannelData {
+        let mut d = data();
+        for i in 0..20 {
+            d.library.upsert(MediaItem::new(format!("f{i}"), format!("f{i}.mp4"), MediaKind::Program, Dur::mins(180)));
+        }
+        let films: Vec<String> = (0..20).map(|i| format!("f{i}")).collect();
+        d.playlists.push(Playlist::new("films").with_media(&films.iter().map(String::as_str).collect::<Vec<_>>()));
+        d.schedules.schedules[0].templates[0].blocks =
+            ["news", "films", "day"].map(|id| Block::new(id, None, BlockSource::Playlist { playlist: id.into(), restart: false })).to_vec();
+        d
+    }
+
+    /// An edit replans the rest of the block on air, also when that block
+    /// began the day before yesterday or earlier.
+    #[test]
+    fn an_edit_keeps_a_block_that_runs_for_days() {
+        let d = long_block();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        let mut now = at(6, 0);
+        s.replan_hard(&d, now);
+        let mut aired = vec![];
+        for _ in 0..23 {
+            let it = s.take_next(&d, now).expect("something to air");
+            s.on_start(&it);
+            now = add_ms(now, it.duration_ms);
+            s.replan_soft(&d, &it, now);
+            s.replan_hard(&d, now); // rules saved while it airs
+            aired.push(it.media);
+        }
+        let mut want = vec!["news".to_string()];
+        want.extend((0..20).map(|i| format!("f{i}")));
+        want.extend(["a".into(), "b".into()]);
+        assert_eq!(aired, want);
+    }
+
+    /// The same without edits: the block after the long one is the next of
+    /// its own day.
+    #[test]
+    fn a_block_that_ran_for_days_is_followed_by_the_next_one() {
+        let d = long_block();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        let aired = run(&mut s, &d, at(6, 0), 23, 0);
+        let last: Vec<_> = aired[20..].iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(last, ["f19", "a", "b"]);
+    }
+
+    /// A block left days ago (manual mode since) is not picked up again once
+    /// fixed blocks have started: the grid is joined by the clock.
+    #[test]
+    fn a_block_left_days_ago_gives_way_to_the_clock() {
+        let d = data();
+        let mut s = Scheduler::new(PlanState::default(), MemHistory::new());
+        s.replan_hard(&d, at(6, 0));
+        run(&mut s, &d, at(6, 0), 1, 0);
+        s.replan_hard(&d, at(7, 0) + chrono::Duration::days(4));
+        let first = &s.rundown.items[0];
+        assert_eq!((first.media.as_str(), first.block_key.as_deref()), ("news", Some("2026-10-25:news")));
     }
 }

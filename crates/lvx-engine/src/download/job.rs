@@ -58,9 +58,11 @@ pub async fn probe(ytdlp: &Path, login: &[OsString], url: &str) -> Result<LinkIn
         Ok(o) => o,
         // YouTube's "confirm you're not a bot" is often limited to its
         // default web client: try the others once before asking to sign in
-        Err(e) if info::is_bot_check(&e) => {
-            tracing::info!("YouTube bot check; retrying with other clients");
-            probe_once(ytdlp, login, url, &info::bot_check_args()).await.map_err(|_| e)?
+        Err(e) if info::is_bot_check(&e) || info::is_format_error(&e) => {
+            tracing::info!("No usable formats in initial probe; retrying with other clients");
+            probe_once(ytdlp, login, url, &info::bot_check_args()).await.map_err(|next| {
+                if info::is_format_error(&next) { if info::is_bot_check(&e) { e } else { no_formats("best") } } else { next }
+            })?
         }
         Err(e) => return Err(e),
     };
@@ -84,7 +86,7 @@ async fn probe_once(ytdlp: &Path, login: &[OsString], url: &str, extra: &[String
     base_args(&mut cmd);
     cmd.args(login);
     cmd.args(extra);
-    cmd.args(["-J", "--flat-playlist", "--", url.trim()]).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(["-f", "b*", "-J", "--flat-playlist", "--", url.trim()]).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
         .await
         .map_err(|_| "the site did not answer in time".to_string())?
@@ -278,9 +280,19 @@ async fn fetch(
     match fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, false).await {
         Err(e) if info::is_format_error(&e) || info::is_bot_check(&e) => {
             remove_partial(dir, stem);
-            fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, true).await
+            fetch_once(tools, url, quality, extra, dir, stem, ctl, &progress, true).await.map_err(|next| {
+                if info::is_format_error(&next) { if info::is_bot_check(&e) { e } else { no_formats(quality) } } else { next }
+            })
         }
         r => r,
+    }
+}
+
+fn no_formats(quality: &str) -> String {
+    if quality == "audio" {
+        "Сайт не предоставил доступную звуковую дорожку".into()
+    } else {
+        "Сайт не предоставил доступные форматы для скачивания".into()
     }
 }
 

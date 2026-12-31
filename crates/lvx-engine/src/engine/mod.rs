@@ -140,7 +140,7 @@ impl Engine {
         let same = entry == dir || std::fs::canonicalize(&entry).ok().zip(std::fs::canonicalize(dir).ok()).is_some_and(|(a, b)| a == b);
         if !same {
             std::fs::create_dir_all(&entry)?;
-            std::fs::write(entry.join(lvx_core::project::LOCATION_FILE), dir.to_string_lossy().as_bytes())?;
+            files::replace_project_file(&entry.join(lvx_core::project::LOCATION_FILE), Some(dir.to_string_lossy().as_bytes()))?;
         }
         Ok(())
     }

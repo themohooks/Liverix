@@ -1,0 +1,263 @@
+// Канал на сервере: перенос канала с этого компьютера, синхронизация,
+// передача эфира туда и обратно, выбор версии при встречных правках.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icons } from "../theme/icons.slint";
+import { Dialog, DialogActions } from "../components/dialog.slint";
+import { Label } from "../components/label.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { TextField } from "../components/text-field.slint";
+import { Select } from "../components/select.slint";
+import { Checkbox } from "../components/checkbox.slint";
+import { SegmentedButton } from "../components/segmented-button.slint";
+import { StatusChip, StatusTone } from "../components/indicators.slint";
+import { Icon } from "../components/icon.slint";
+import { Mirror } from "../state/mirror-state.slint";
+
+component Note inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> error;
+    in property <length> w;
+    spacing: Theme.sp2;
+    VerticalLayout {
+        alignment: start;
+        Icon {
+            source: root.error ? Icons.error : Icons.warning;
+            colorize: root.error ? Theme.color.error : Theme.color.on-surface-variant;
+            width: 20px;
+            height: 20px;
+        }
+    }
+    Label {
+        width: root.w - 20px - Theme.sp2;
+        text: root.text;
+        wrap: word-wrap;
+        type-style: Theme.body-medium;
+        color: root.error ? Theme.color.error : Theme.color.on-surface-variant;
+    }
+}
+
+export component MirrorDialog inherits Dialog {
+    open: Mirror.open;
+    dialog-width: 560px;
+    has-icon: true;
+    icon: Icons.cloud-done;
+    title: Mirror.view == "conflicts" ? "Какую версию оставить?"
+        : Mirror.view == "linked" ? "Канал «" + Mirror.channel-name + "» на сервере"
+        : "Перенести канал на сервер";
+    property <length> inner: min(root.dialog-width, root.width - 48px) - 2 * Theme.sp6 - 12px;
+    property <string> about: Mirror.view == "conflicts" ? "Это изменено и на компьютере, и на сервере после прошлой синхронизации. Невыбранная версия будет заменена."
+        : Mirror.view == "linked" ? "Изменения переносятся в обе стороны сами, пока программа открыта."
+        : "Канал «" + Mirror.channel-name + "»: на сервер копируются настройки, ключи трансляций, медиатека с файлами, плейлисты, сетка, правила и графика. На компьютере канал остаётся.";
+    dismissed => {
+        Mirror.open = false;
+    }
+
+    // wrapped texts have a set width: the dialog's height follows from it
+    Label {
+        width: root.inner;
+        text: root.about;
+        type-style: Theme.body-medium;
+        color: Theme.color.on-surface-variant;
+        wrap: word-wrap;
+    }
+    if Mirror.view == "setup" && Mirror.servers.length == 0: Note {
+        w: root.inner;
+        text: "Сначала войдите на сервер: программа запомнит его и предложит здесь.";
+    }
+    if Mirror.view == "setup" && Mirror.servers.length > 0: VerticalLayout {
+        spacing: Theme.sp3;
+        Select {
+            label: "Сервер";
+            options: Mirror.servers;
+            current-index <=> Mirror.server;
+            selected => {
+                Mirror.server-changed();
+            }
+        }
+        TextField {
+            label: "Идентификатор канала на сервере";
+            text <=> Mirror.id;
+            edited => {
+                Mirror.id-edited();
+            }
+        }
+        Checkbox {
+            text: "Сразу начать вещание с сервера";
+            checked <=> Mirror.air;
+        }
+        Label {
+            text: Mirror.air
+                ? "Пока файлы копируются, эфир идёт с компьютера. Потом он на несколько секунд прервётся и продолжится с сервера."
+                : "Копируется только содержимое, эфир остаётся на компьютере. Передать его серверу можно позже.";
+            width: root.inner;
+            wrap: word-wrap;
+            type-style: Theme.body-small;
+            color: Theme.color.on-surface-variant;
+        }
+        if Mirror.volume != "": Label {
+            text: Mirror.volume;
+            type-style: Theme.body-medium;
+        }
+        if Mirror.insecure: Note {
+            w: root.inner;
+            text: "Соединение с сервером не зашифровано (http://): ключи трансляций пройдут по сети открыто. Для сервера в интернете включите HTTPS.";
+        }
+        if Mirror.problem != "": Note {
+            w: root.inner;
+            text: Mirror.problem;
+            error: true;
+        }
+    }
+
+    if Mirror.view == "linked": VerticalLayout {
+        spacing: Theme.sp3;
+        HorizontalLayout {
+            alignment: start;
+            StatusChip {
+                text: !Mirror.complete ? "Копирование не закончено"
+                    : Mirror.server-air ? "Эфиром управляет сервер" : "Эфир на этом компьютере";
+                tone: !Mirror.complete ? StatusTone.warning : Mirror.server-air ? StatusTone.live : StatusTone.info;
+            }
+        }
+        Label {
+            width: root.inner;
+            text: Mirror.place;
+            wrap: word-wrap;
+            type-style: Theme.body-medium;
+        }
+        if Mirror.synced != "": Label {
+            text: "Последняя синхронизация: " + Mirror.synced;
+            type-style: Theme.body-small;
+            color: Theme.color.on-surface-variant;
+        }
+        if Mirror.note != "": Note {
+            w: root.inner;
+            text: Mirror.note;
+            error: Mirror.note-error;
+        }
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            alignment: start;
+            Button {
+                text: Mirror.complete ? "Синхронизировать сейчас" : "Продолжить копирование";
+                variant: ButtonVariant.tonal;
+                enabled: !Mirror.busy;
+                clicked => {
+                    Mirror.sync-now();
+                }
+            }
+            if Mirror.conflict-count > 0: Button {
+                text: "Выбрать версии (" + Mirror.conflict-count + ")";
+                enabled: !Mirror.busy;
+                clicked => {
+                    Mirror.view = "conflicts";
+                }
+            }
+        }
+        if Mirror.complete: HorizontalLayout {
+            spacing: Theme.sp2;
+            alignment: start;
+            Button {
+                text: Mirror.server-air ? "Вернуть эфир на компьютер" : "Передать эфир серверу";
+                variant: ButtonVariant.outlined;
+                enabled: !Mirror.busy;
+                clicked => {
+                    Mirror.hand-over();
+                }
+            }
+            Button {
+                text: "Открыть на сервере";
+                variant: ButtonVariant.outlined;
+                clicked => {
+                    Mirror.open-server();
+                }
+            }
+        }
+    }
+
+    if Mirror.view == "conflicts": VerticalLayout {
+        spacing: Theme.sp2;
+        HorizontalLayout {
+            spacing: Theme.sp2;
+            alignment: start;
+            Button {
+                text: "Везде с компьютера";
+                variant: ButtonVariant.text;
+                clicked => {
+                    Mirror.choose-all(false);
+                }
+            }
+            Button {
+                text: "Везде с сервера";
+                variant: ButtonVariant.text;
+                clicked => {
+                    Mirror.choose-all(true);
+                }
+            }
+        }
+        for row[i] in Mirror.conflicts: HorizontalLayout {
+            spacing: Theme.sp3;
+            Label {
+                width: root.inner - 240px - Theme.sp3;
+                text: row.label;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                width: 240px;
+                SegmentedButton {
+                    dense: true;
+                    segments: [{ text: "Компьютер" }, { text: "Сервер" }];
+                    selected: row.server ? 1 : 0;
+                    changed(n) => {
+                        Mirror.choose(i, n == 1);
+                    }
+                }
+            }
+        }
+    }
+
+    DialogActions {
+        if Mirror.view == "linked": Button {
+            text: "Отвязать";
+            variant: ButtonVariant.text;
+            enabled: !Mirror.busy;
+            clicked => {
+                Mirror.unlink();
+            }
+        }
+        Button {
+            text: Mirror.view == "conflicts" ? "Назад" : Mirror.view == "linked" ? "Закрыть" : "Отмена";
+            variant: ButtonVariant.text;
+            clicked => {
+                if Mirror.view == "conflicts" {
+                    Mirror.view = "linked";
+                } else {
+                    Mirror.open = false;
+                }
+            }
+        }
+        if Mirror.view == "conflicts": Button {
+            text: "Применить";
+            enabled: !Mirror.busy;
+            clicked => {
+                Mirror.resolve();
+            }
+        }
+        if Mirror.view == "setup" && Mirror.servers.length == 0: Button {
+            text: "Подключиться к серверу…";
+            clicked => {
+                Mirror.connect-server();
+            }
+        }
+        if Mirror.view == "setup" && Mirror.servers.length > 0: Button {
+            text: Mirror.checking ? "Проверка…" : "Перенести";
+            enabled: !Mirror.checking && !Mirror.busy && Mirror.problem == "" && Mirror.id != "";
+            clicked => {
+                Mirror.start();
+            }
+        }
+    }
+}

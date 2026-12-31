@@ -296,6 +296,11 @@ impl ScheduleSet {
         self.schedules.iter().find(|s| s.id == id)
     }
 
+    /// The first block with this id, of any schedule and template.
+    pub fn find_block(&self, id: &str) -> Option<&Block> {
+        self.schedules.iter().flat_map(|s| &s.templates).flat_map(|t| &t.blocks).find(|b| b.id == id)
+    }
+
     /// Schedule active at `t`. `force` selects a schedule explicitly
     /// (operator switched schedules).
     pub fn active_at(&self, t: WallTime, force: Option<&str>) -> Option<&Schedule> {

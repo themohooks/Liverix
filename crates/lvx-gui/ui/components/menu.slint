@@ -112,6 +112,7 @@ component Divider inherits Rectangle {
 
 export component Menu {
     in property <[MenuEntry]> entries;
+    in property <string> hidden-id;
     in property <[MenuPage]> submenus;
     in property <length> menu-width: 240px;
     callback activated(string);
@@ -187,18 +188,20 @@ export component Menu {
                 padding-top: Theme.sp2;
                 padding-bottom: Theme.sp2;
                 for e in root.entries: VerticalLayout {
-                    if e.divider: Divider { }
-                    MenuRow {
-                        entry: e;
-                        item-height: root.item-height;
-                        clicked => {
-                            if e.submenu > 0 {
-                                root.open-sub(e.submenu);
-                                return;
+                    if root.hidden-id == "" || e.id != root.hidden-id: VerticalLayout {
+                        if e.divider: Divider { }
+                        MenuRow {
+                            entry: e;
+                            item-height: root.item-height;
+                            clicked => {
+                                if e.submenu > 0 {
+                                    root.open-sub(e.submenu);
+                                    return;
+                                }
+                                // before close(): closing destroys this row and `e`
+                                root.activated(e.id);
+                                popup.close();
                             }
-                            // before close(): closing destroys this row and `e`
-                            root.activated(e.id);
-                            popup.close();
                         }
                     }
                 }

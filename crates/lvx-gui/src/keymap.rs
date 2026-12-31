@@ -43,6 +43,7 @@ use Group::*;
 pub const ACTIONS: &[Action] = &[
     a("nav:air", "Эфир", Navigation, "Ctrl+1"),
     a("nav:playlists", "Плейлисты", Navigation, "Ctrl+2"),
+    a("nav:videos", "Видеоролики", Navigation, ""),
     a("nav:library", "Медиатека", Navigation, "Ctrl+3"),
     a("nav:scenes", "Сцены", Navigation, "Ctrl+4"),
     a("nav:schedule", "Сетка вещания", Navigation, "Ctrl+5"),

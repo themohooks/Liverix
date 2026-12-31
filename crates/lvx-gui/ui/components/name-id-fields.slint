@@ -1,13 +1,48 @@
+import { Icons } from "../theme/icons.slint";
+import { IconSet } from "../theme/icon-set.slint";
 import { Theme } from "../theme/tokens.slint";
 import { TextField } from "text-field.slint";
+
+// An entry of a `MultiPick` dropdown.
+export struct PickOption {
+    id: string,
+    title: string,
+    note: string,
+    // ticked, but no longer exists
+    missing: bool,
+}
 
 export global FormChoices {
     callback slug(string) -> string;
     in-out property <[string]> categories: ["Без категории"];
     in-out property <[string]> category-values: [""];
+    in property <[string]> category-icons;
+    public pure function category-icon(name: string, custom: string) -> image {
+        if custom != "" { return IconSet.icon(custom); }
+        if name == "news" { return IconSet.icon("newspaper"); }
+        if name == "commercials" { return Icons.campaign; }
+        if name == "promos" { return Icons.movie; }
+        if name == "backgrounds" { return Icons.image; }
+        if name == "maintenance" { return Icons.settings; }
+        if name == "idents" { return Icons.play-arrow; }
+        if name == "filler" { return Icons.video-library; }
+        return Icons.label;
+    }
     pure callback category-index(string) -> int;
     pure callback category-labels(string) -> string;
     callback toggle-category(string, string) -> string;
+    // lists of the `MultiPick` dropdowns
+    in property <[PickOption]> playlists;
+    in property <[PickOption]> blocks;
+    in property <[PickOption]> media;
+    // names of the ids in "a, b"
+    pure callback pick-labels([PickOption], string) -> string;
+    // the ids of "a, b" that are not in the list
+    pure callback pick-missing([PickOption], string) -> string;
+    pure callback pick-has(string, string) -> bool;
+    callback pick-toggle(string, string) -> string;
+    // (list, ids, search)
+    callback pick-rows([PickOption], string, string) -> [PickOption];
 }
 
 export component NameIdFields inherits VerticalLayout {

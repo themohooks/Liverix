@@ -69,13 +69,14 @@ fn source(s: &AppState, id: &str, media: &str) -> ApiResult<(MediaItem, PathBuf,
     Ok((item, src, track))
 }
 
-fn slot() -> ApiResult<OwnedSemaphorePermit> {
+async fn slot() -> ApiResult<OwnedSemaphorePermit> {
     static SLOTS: OnceLock<Arc<Semaphore>> = OnceLock::new();
     SLOTS
         .get_or_init(|| Arc::new(Semaphore::new(PLAYERS)))
         .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError::new(axum::http::StatusCode::SERVICE_UNAVAILABLE, "too many previews at once"))
+        .acquire_owned()
+        .await
+        .map_err(|_| ApiError::new(axum::http::StatusCode::SERVICE_UNAVAILABLE, "preview service is shutting down"))
 }
 
 fn ffmpeg(s: &AppState, src: &std::path::Path, at: i64) -> tokio::process::Command {
@@ -123,7 +124,7 @@ pub async fn audio(
     if !item.probe.has_audio || item.kind == MediaKind::Image {
         return Err(ApiError::not_found("no sound in this media"));
     }
-    let permit = slot()?;
+    let permit = slot().await?;
     let mut cmd = ffmpeg(&s, &src, q.at.max(0));
     cmd.args(["-map", &format!("0:a:{track}?"), "-vn", "-sn", "-dn", "-ac", "2", "-ar", &RATE.to_string(), "-f", "s16le", "pipe:1"]);
     stream(
@@ -149,7 +150,7 @@ pub async fn video(
     }
     let w = q.w.unwrap_or(640).clamp(64, 1280);
     let fps = q.fps.unwrap_or(12).clamp(1, 25);
-    let permit = slot()?;
+    let permit = slot().await?;
     let mut cmd = ffmpeg(&s, &src, q.at.max(0));
     let vf = format!("fps={fps},scale={w}:-2");
     cmd.args([

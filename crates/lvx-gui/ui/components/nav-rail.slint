@@ -34,7 +34,13 @@ export component NavRail inherits Rectangle {
     property <int> cursor: -1;
     property <length> item-height: Theme.dense(36px, 40px);
 
-    width: expanded ? 232px : 72px;
+    property <length> expanded-width: 232px;
+    property <length> collapsed-width: 72px;
+    // Use the animated width so labels also follow an interrupted transition.
+    property <float> label-opacity: clamp((self.width - collapsed-width) / (expanded-width - collapsed-width), 0, 1);
+    property <bool> collapsed: self.width <= collapsed-width;
+
+    width: expanded ? expanded-width : collapsed-width;
     animate width { duration: Theme.motion-medium; easing: ease-in-out; }
     background: Theme.color.surface-container-low;
     clip: true;
@@ -115,7 +121,7 @@ export component NavRail inherits Rectangle {
                                             source: item.id == root.current ? item.icon-active : item.icon;
                                             tint: item.id == root.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
                                         }
-                                        if !root.expanded && !item.has-badge && root.unsaved(item.id): Rectangle {
+                                        if root.collapsed && !item.has-badge && root.unsaved(item.id): Rectangle {
                                             x: parent.width - 4px;
                                             y: -1px;
                                             width: 8px;
@@ -123,21 +129,25 @@ export component NavRail inherits Rectangle {
                                             border-radius: 4px;
                                             background: Theme.color.primary;
                                         }
-                                        if item.has-badge && !root.expanded: Badge {
+                                        if item.has-badge && root.collapsed: Badge {
                                             x: parent.width - 4px;
                                             y: -2px;
                                             text: item.badge;
                                         }
                                     }
                                 }
-                                if root.expanded: Label {
+                                if !root.collapsed: Label {
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    overflow: root.width < root.expanded-width ? clip : elide;
+                                    opacity: root.label-opacity;
                                     text: item.title;
                                     type-style: Theme.label-large;
                                     color: item.id == root.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
                                 }
-                                if root.expanded && root.unsaved(item.id): VerticalLayout {
+                                if !root.collapsed && root.unsaved(item.id): VerticalLayout {
                                     alignment: center;
+                                    opacity: root.label-opacity;
                                     Rectangle {
                                         width: 8px;
                                         height: 8px;
@@ -147,14 +157,15 @@ export component NavRail inherits Rectangle {
                                         accessible-label: "есть несохранённые изменения";
                                     }
                                 }
-                                if root.expanded && item.has-badge: VerticalLayout {
+                                if !root.collapsed && item.has-badge: VerticalLayout {
                                     alignment: center;
+                                    opacity: root.label-opacity;
                                     Badge {
                                         text: item.badge;
                                     }
                                 }
                             }
-                            if !root.expanded: Tooltip {
+                            if root.collapsed: Tooltip {
                                 text: item.title + (root.unsaved(item.id) ? " · не сохранено" : "");
                                 hovered: entry.hovered;
                                 anchor-height: entry.height;

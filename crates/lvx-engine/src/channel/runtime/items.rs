@@ -3,6 +3,7 @@
 use lvx_core::history::{AsRunRecord, AsRunStatus};
 use lvx_core::rundown::{Origin, RundownItem};
 use lvx_core::{Ms, add_ms, diff_ms};
+use lvx_media::args::Pace;
 
 use super::super::events::{EventKind, Level};
 use super::super::playout::{self, PlayOutcome};
@@ -117,7 +118,7 @@ impl Runtime {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
             let stall = super::backup::is_stream(&data, &item)
                 .then(|| std::time::Duration::from_secs(u64::from(data.config.fallback.stall_secs.max(2))));
-            (job::build(&data, &self.shared.root, &item, offset_ms, source, &self.shared.app.ffmpeg.loglevel), stall)
+            (job::build(&data, &self.shared.root, &item, offset_ms, source, &self.shared.app.ffmpeg.loglevel, Pace::Live), stall)
         };
         let args = match args {
             Ok(a) => a,
@@ -155,11 +156,21 @@ impl Runtime {
         self.replan_after_start(&item, started, offset_ms);
         tracing::info!(channel = %self.shared.id, media = %item.media, title = %item.title, "on air");
         let framing = crate::channel::job::framing(&self.shared.data.read().unwrap_or_else(|e| e.into_inner()), &item.media);
-        self.on_air =
-            Some(OnAir { item: item.clone(), started, aired_from: started, offset_ms, source, generation: self.generation, play: Some(play), framing });
+        self.on_air = Some(OnAir {
+            item: item.clone(),
+            started,
+            aired_from: started,
+            offset_ms,
+            source,
+            generation: self.generation,
+            play: Some(play),
+            framing,
+        });
         self.sync_graphics_config();
         self.update_graphics_state();
-        self.emit(Level::Info, EventKind::ItemStarted { item });
+        if !self.reframing {
+            self.emit(Level::Info, EventKind::ItemStarted { item });
+        }
         self.save_state();
         self.publish_status();
         true
@@ -258,7 +269,7 @@ impl Runtime {
         self.publish_status();
     }
 
-    async fn start_next_if_running(&mut self) {
+    pub(super) async fn start_next_if_running(&mut self) {
         if self.running && self.output.running() {
             self.start_next().await;
         }
@@ -308,6 +319,7 @@ impl Runtime {
             started,
             ended,
             planned_duration_ms: item.duration_ms,
+            seek_ms: Some(item.seek_ms),
             played_ms: diff_ms(ended, started).max(0),
             status,
             note: note.to_string(),

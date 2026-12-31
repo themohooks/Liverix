@@ -202,6 +202,7 @@ pub fn snapshot(out: &Path, section: &str, width: u32, height: u32, scale: f32, 
 /// A long report exercises the resizable, scrollable crash window.
 fn snapshot_crash(out: &Path, window: &Rc<MinimalSoftwareWindow>, width: u32, height: u32, scale: f32) -> Result<(), String> {
     let ui = crate::shell::CrashWindow::new().map_err(|e| e.to_string())?;
+    ui.global::<crate::shell::WindowChrome>().set_custom(crate::chrome::custom());
     window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
     window.set_size(slint::PhysicalSize::new(width, height));
     ui.set_log_path("C:\\Users\\Operator\\Documents\\Liverix\\logs\\session-20261027-120000.log".into());
@@ -359,12 +360,32 @@ fn demo_overlay(ui: &AppWindow, name: &str) {
         on_air: on,
         autostart: auto,
         current: cur,
+        mirror: "Перенести на сервер…".into(),
         initial: name.chars().next().map(|c| c.to_string()).unwrap_or_default().into(),
         ..Default::default()
     };
     c.set_rows(model(vec![r("main", "Основной канал", true, true, true), r("kids", "Детский", false, false, false)]));
     match name {
         "channels" => c.set_open(true),
+        "mirror-setup" | "mirror-linked" | "mirror-conflicts" => {
+            let g = ui.global::<crate::shell::Mirror>();
+            g.set_channel_name("Основной канал".into());
+            g.set_view(name.trim_start_matches("mirror-").into());
+            g.set_servers(model(vec!["http://192.168.0.10:8080".into()]));
+            g.set_id("main".into());
+            g.set_volume("Файлов: 340, 12,4 ГБ".into());
+            g.set_insecure(true);
+            g.set_problem("На сервере уже есть канал с таким идентификатором: укажите другой".into());
+            g.set_place("Сервер 192.168.0.10:8080 · канал «main»".into());
+            g.set_server_air(true);
+            g.set_complete(true);
+            g.set_synced("31.12.2026 12:40".into());
+            g.set_note("Часы сервера отстают на 3 ч: сетка на сервере идёт по его времени.".into());
+            g.set_conflict_count(2);
+            let row = |label: &str, server| crate::shell::MirrorConflict { label: label.into(), server };
+            g.set_conflicts(model(vec![row("Материал «Концерт»", false), row("Расписание", true)]));
+            g.set_open(true);
+        }
         "graphics-fonts" | "graphics-fonts-installed" => {
             let g = ui.global::<crate::shell::Gfx>();
             let row = |f: &str, d: bool| crate::shell::GFontRow {
@@ -577,6 +598,7 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> slint::ModelRc<T> {
 
 fn row(start: &str, dur: &str, title: &str, kind: &str, block: &str) -> QueueRow {
     QueueRow {
+        can_montage: true,
         uid: format!("{start}-{title}").into(),
         media: title.into(),
         start: start.into(),
@@ -792,6 +814,21 @@ fn prepare_live(section: &str) {
                 crate::bridge::picker::open(c, crate::bridge::picker::Target::AdItems, "Ролики рекламного блока");
             }
         });
+    }
+    // `videos` with `LVX_SNAPSHOT_SELECT=<row>`, `LVX_SNAPSHOT_AT=<ms>` and
+    // `LVX_SNAPSHOT_TAB=1` (finished files)
+    if section == "videos" {
+        crate::bridge::with(|c| {
+            let num = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<i64>().ok());
+            crate::bridge::videos::demo_open(c, num("LVX_SNAPSHOT_SELECT").unwrap_or(0) as i32, num("LVX_SNAPSHOT_AT").unwrap_or(0));
+            if num("LVX_SNAPSHOT_TAB") == Some(1) {
+                crate::bridge::videos::show_files(c);
+            }
+        });
+    }
+    // `LVX_SNAPSHOT_EXPORT=<0..2>` (any section): the export of the air
+    if let Some(range) = std::env::var("LVX_SNAPSHOT_EXPORT").ok().and_then(|v| v.parse().ok()) {
+        crate::bridge::with(move |c| crate::bridge::air_export::show(c, Some(range)));
     }
     if section == "scenes" && std::env::var("LVX_SNAPSHOT_SELECT").is_ok() {
         crate::bridge::with(|c| {

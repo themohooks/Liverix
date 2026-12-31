@@ -3,7 +3,11 @@
 
 use std::time::Duration;
 
-use crate::process::command;
+use lvx_core::config::VideoFormat;
+use lvx_core::video::ExportFormat;
+
+use crate::args::offline::{gpu_encoders, probe_args};
+use crate::process::{background_command, command};
 
 /// Preference order for `video_codec = "auto"`.
 pub const H264_CANDIDATES: &[&str] = &["h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox", "h264_vaapi", "libx264"];
@@ -40,6 +44,25 @@ pub async fn resolve_codec(ffmpeg: &str, configured: &str) -> String {
         }
     }
     "libx264".into()
+}
+
+/// The first encoder of a graphics card able to make a file of `format`
+/// with frames like `video`.
+pub async fn gpu_encoder(ffmpeg: &str, video: &VideoFormat, format: &ExportFormat) -> Option<&'static str> {
+    for e in gpu_encoders(format.codec) {
+        let mut cmd = background_command(ffmpeg);
+        cmd.args(probe_args(video, format, e));
+        match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
+            Ok(Ok(o)) if o.status.success() => {
+                tracing::info!(codec = e, "selected video encoder for the export");
+                return Some(e);
+            }
+            Ok(Ok(o)) => tracing::debug!(codec = e, "not usable: {}", String::from_utf8_lossy(&o.stderr).trim()),
+            Ok(Err(err)) => tracing::debug!(codec = e, "not usable: {err}"),
+            Err(_) => tracing::debug!(codec = e, "not usable: timed out"),
+        }
+    }
+    None
 }
 
 /// FFmpeg version string, or `None` when ffmpeg cannot be executed.

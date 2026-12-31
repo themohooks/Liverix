@@ -58,6 +58,48 @@ async fn local_access_without_tokens() {
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
 
+/// Clips put in or taken out of a playlist reach the rundown, and open
+/// windows are told to read the channel again.
+#[tokio::test]
+async fn playlist_edits_update_the_rundown_and_tell_the_clients() {
+    let dir = project(vec![]);
+    let mut p = Project::load(dir.path()).unwrap();
+    let ch = p.channel_mut("main").unwrap();
+    ch.library.upsert(lvx_core::media::MediaItem::new("b", "media/b.mp4", lvx_core::media::MediaKind::Program, lvx_core::Dur::secs(60)));
+    ch.playlists = vec![lvx_core::playlist::Playlist::new("day").with_media(&["a"])];
+    ch.config.planning.mode = lvx_core::planner::PlanMode::Sequential { playlist: "day".into() };
+    ch.save().unwrap();
+    let engine = Arc::new(Engine::start(dir.path()).unwrap());
+    let mut events = engine.channel("main").unwrap().subscribe();
+    let app = router(AppState::new(engine));
+    let edits = [
+        ("POST", "/api/v1/channels/main/playlists/day/entries", Some(r#"{"media":"b"}"#), true),
+        ("DELETE", "/api/v1/channels/main/playlists/day/entries/1", None, false),
+    ];
+    for (method, uri, body, there) in edits {
+        while events.try_recv().is_ok() {}
+        let (st, b) = call(&app, method, uri, None, body).await;
+        assert!(st.is_success(), "{method} {uri}: {st} {b}");
+        let mut told = false;
+        while let Ok(ev) = events.try_recv() {
+            told |= ev.kind == lvx_engine::channel::EventKind::ChannelReloaded;
+        }
+        assert!(told, "{method}: no event");
+        let planned = async {
+            loop {
+                let (_, b) = call(&app, "GET", "/api/v1/channels/main/rundown", None, None).await;
+                let r: serde_json::Value = serde_json::from_str(&b).unwrap();
+                let items = r["items"].as_array().unwrap();
+                if !items.is_empty() && items.iter().any(|i| i["media"] == "b") == there {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), planned).await.expect("the rundown follows the playlist");
+    }
+}
+
 #[tokio::test]
 async fn graphic_commands_immediately_publish_the_new_state() {
     let dir = project(vec![]);
@@ -257,6 +299,37 @@ async fn graphics_render_draws_the_draft() {
     assert_eq!(st, StatusCode::OK, "{}", String::from_utf8_lossy(&png));
     let a = image::load_from_memory(&png).unwrap().to_rgba8().get_pixel(5, 5).0[3];
     assert!(a > 0 && a < 255, "alpha {a}");
+}
+
+#[tokio::test]
+async fn a_plate_past_the_frame_is_returned_whole() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let cfg = |whole: bool| {
+        serde_json::json!({ "config": { "elements": [{ "id": "p", "type": "plate", "color": "#FF0000", "width": 600, "radius": 0,
+            "fields": [{ "text": "НАЗВАНИЕ" }], "placement": { "anchor": "top_left", "x": -400, "y": 0 } }] },
+            "elements": ["p"], "whole": whole })
+        .to_string()
+    };
+    let render = async |body: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/channels/main/graphics/render")
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let header = res.headers()["x-lvx-plate-box"].to_str().unwrap().to_string();
+        let png = axum::body::to_bytes(res.into_body(), 16 << 20).await.unwrap();
+        (header, image::load_from_memory(&png).unwrap().to_rgba8())
+    };
+    let (_, frame) = render(cfg(false)).await;
+    let (header, plate) = render(cfg(true)).await;
+    assert!(frame.width() > 600);
+    assert_eq!(plate.width(), 600, "the part left of the frame is there: {header}");
+    assert!(header.starts_with(&format!("0,0,600,{}", plate.height())), "{header}");
+    assert_eq!(plate.get_pixel(3, plate.height() / 2).0, [255, 0, 0, 255]);
 }
 
 #[tokio::test]
@@ -550,6 +623,111 @@ async fn graphics_editor_atlas_preserves_layers_and_legacy_png_requests() {
     }
 }
 
+#[tokio::test]
+async fn videos_are_kept_and_planned() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let videos = "/api/v1/channels/main/videos";
+    let ok = |(st, body): (StatusCode, String)| {
+        assert_eq!(st, StatusCode::OK, "{body}");
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()
+    };
+    ok(call(
+        &app,
+        "POST",
+        "/api/v1/channels/main/playlists",
+        None,
+        Some(r#"{"id":"p","name":"P","entries":[{"media":"a"},{"media":"a"}]}"#),
+    )
+    .await);
+    ok(call(&app, "POST", videos, None, Some(r#"{"id":"v","name":"Ролик","playlist":"p","start":"10:00:00"}"#)).await);
+    // the same id, a bad id, a bad format, a rule without its element
+    for bad in [
+        r#"{"id":"v","playlist":"p"}"#,
+        r#"{"id":"../v","playlist":"p"}"#,
+        r#"{"id":"w","playlist":"p","format":{"crf":99}}"#,
+        r#"{"id":"w","playlist":"p","graphics":{"rules":[{"id":"r","element":"gone"}]}}"#,
+    ] {
+        let (st, body) = call(&app, "POST", videos, None, Some(bad)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    let list = ok(call(&app, "GET", videos, None, None).await);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let plan = ok(call(&app, "GET", &format!("{videos}/v/plan"), None, None).await);
+    assert_eq!(plan["duration_ms"], 120_000);
+    assert_eq!(plan["items"].as_array().unwrap().len(), 2);
+    // a project not saved yet is planned as it is
+    ok(call(&app, "POST", "/api/v1/channels/main/playlists", None, Some(r#"{"id":"one","entries":[{"media":"a"}]}"#)).await);
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(r#"{"id":"v","playlist":"one"}"#)).await);
+    assert_eq!(plan["duration_ms"], 60_000);
+    let mut v = ok(call(&app, "GET", &format!("{videos}/v"), None, None).await);
+    v["hidden_rules"] = serde_json::json!(["logo"]);
+    ok(call(&app, "PUT", &format!("{videos}/v"), None, Some(&v.to_string())).await);
+    assert_eq!(ok(call(&app, "GET", &format!("{videos}/v"), None, None).await)["hidden_rules"][0], "logo");
+    // the channel's rules, when the video asks for them
+    let rule = r#"{"rules":[{"id":"r","trigger":{"type":"every_n_items","n":1},"action":{"type":"media","items":["a"]}}]}"#;
+    ok(call(&app, "PUT", "/api/v1/channels/main/rules", None, Some(rule)).await);
+    let origins = |plan: &serde_json::Value| -> Vec<String> {
+        plan["items"].as_array().unwrap().iter().map(|i| i["origin"].as_str().unwrap().to_string()).collect()
+    };
+    let plan = ok(call(&app, "GET", &format!("{videos}/v/plan"), None, None).await);
+    assert_eq!(origins(&plan), ["main", "main"]);
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(r#"{"id":"v","playlist":"p","channel_rules":true}"#)).await);
+    let with_rules = origins(&plan);
+    assert_eq!(with_rules.len(), 4);
+    assert_ne!(with_rules[1], "main");
+    let off = r#"{"id":"v","playlist":"p","channel_rules":true,"skipped_rules":["r"]}"#;
+    let plan = ok(call(&app, "POST", &format!("{videos}/v/plan"), None, Some(off)).await);
+    assert_eq!(origins(&plan), ["main", "main"]);
+    ok(call(&app, "DELETE", &format!("{videos}/v"), None, None).await);
+    for (method, uri) in [("GET", "/v"), ("DELETE", "/v"), ("GET", "/v/plan"), ("POST", "/v/render"), ("GET", "/v/frame.jpg")] {
+        let (st, body) = call(&app, method, &format!("{videos}{uri}"), None, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{method} {uri}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn air_export_says_what_there_is() {
+    let dir = project(vec![ApiToken { name: "view".into(), token: "v".into(), role: Role::Viewer }]);
+    let app = app(&dir).await;
+    let base = "/api/v1/channels/main/export/air";
+    let past = r#"{"from":"2020-01-01T10:00:00","to":"2020-01-01T11:00:00"}"#;
+    let (st, body) = call(&app, "POST", &format!("{base}/preview"), Some("v"), Some(past)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((&v["duration_ms"], &v["fast"]), (&0.into(), &false.into()));
+    let (st, _) = call(&app, "POST", base, Some("v"), Some(past)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let backwards = r#"{"from":"2020-01-01T11:00:00","to":"2020-01-01T10:00:00"}"#;
+    let (st, _) = call(&app, "POST", &format!("{base}/preview"), Some("v"), Some(backwards)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn exported_files_are_served_from_their_folder_only() {
+    let dir = project(vec![]);
+    let app = app(&dir).await;
+    let exports = "/api/v1/channels/main/exports";
+    let (st, body) = call(&app, "GET", exports, None, None).await;
+    assert_eq!((st, body.as_str()), (StatusCode::OK, "[]"));
+    let channel = Project::load(dir.path()).unwrap().channel_mut("main").unwrap().dir.clone();
+    std::fs::create_dir_all(channel.join("exports")).unwrap();
+    std::fs::write(channel.join("exports/a.mp4"), b"video").unwrap();
+    std::fs::write(channel.join("exports/b.mp4.part"), b"half").unwrap();
+    let (_, body) = call(&app, "GET", exports, None, None).await;
+    assert!(body.contains("a.mp4") && !body.contains("b.mp4"), "{body}");
+    assert_eq!(call(&app, "GET", &format!("{exports}/a.mp4"), None, None).await, (StatusCode::OK, "video".into()));
+    for bad in ["b.mp4.part", "..%2Fchannel.toml", "%2E%2E%5Cchannel.toml"] {
+        for method in ["GET", "DELETE"] {
+            let (st, _) = call(&app, method, &format!("{exports}/{bad}"), None, None).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{method} {bad}");
+        }
+    }
+    assert!(channel.join("channel.toml").exists());
+    assert_eq!(call(&app, "DELETE", &format!("{exports}/a.mp4"), None, None).await.0, StatusCode::OK);
+    assert!(!channel.join("exports/a.mp4").exists());
+}
+
 async fn call_full(
     app: &axum::Router,
     method: &str,
@@ -581,6 +759,14 @@ async fn documents_carry_revisions() {
     assert_eq!(st, StatusCode::OK, "{b}");
     assert_eq!(h2["etag"].to_str().unwrap(), tag, "same document, same revision");
     let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", "\"0000\"")], Some(&body)).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // a proxy that compresses the answer (Caddy, Apache) marks the revision
+    for sent in [tag.replace("\"", "") + "-gzip", tag.replace("\"", "") + "-zstd"] {
+        let sent = format!("\"{sent}\"");
+        let (st, _, b) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", &sent)], Some(&body)).await;
+        assert_eq!(st, StatusCode::OK, "{sent}: {b}");
+    }
+    let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", "\"0000-gzip\"")], Some(&body)).await;
     assert_eq!(st, StatusCode::CONFLICT);
     // without If-Match the old behaviour stays
     let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &json, Some(&body)).await;

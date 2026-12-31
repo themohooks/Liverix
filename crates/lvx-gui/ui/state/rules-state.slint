@@ -11,9 +11,17 @@ export struct RuleRow {
     summary: string,
     kind: string,
     enabled: bool,
-    priority: int,
+    // "по очереди", "уступает", "P5", "выключено"
+    badge: string,
     group: string,
     problem: string,
+}
+
+// the jingle after one programme of the example, "" — none
+export struct OrderStep {
+    name: string,
+    // of the selected rule
+    current: bool,
 }
 
 export global Rules {
@@ -107,6 +115,11 @@ export global Rules {
     // analysis of the selected rule
     in property <[string]> problems;
     in property <[string]> deps;
+    // jingles: who the rule takes turns with, or who goes before it (warn)
+    in property <string> queue-note;
+    in property <bool> queue-warn;
+    // «Порядок в эфире», empty — nothing to show
+    in property <[OrderStep]> order;
     // folded "Условия" / "Ограничения" sections
     in property <string> cond-summary;
     in property <string> limits-summary;

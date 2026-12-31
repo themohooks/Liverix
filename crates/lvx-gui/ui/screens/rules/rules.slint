@@ -15,6 +15,7 @@ import { Rules } from "../../state/rules-state.slint";
 import { App } from "../../state/app-state.slint";
 import { RuleList } from "rule-list.slint";
 import { RuleDetail } from "rule-detail.slint";
+import { JingleOrder } from "jingle-order.slint";
 import { AdBreakList, AdBreakForm } from "ad-breaks.slint";
 import { PoliciesEditor, TransitionsEditor } from "policies.slint";
 
@@ -130,6 +131,7 @@ export component RulesScreen inherits Page {
                 horizontal-stretch: 1;
             }
         }
+        if Rules.tab == 0 && !App.narrow && Rules.order.length > 0: JingleOrder { }
         // narrow window: the lists or the selected item, one at a time
         if Rules.tab == 0 && App.narrow && Rules.selected < 0 && !root.brk: TabFade {
             vertical-stretch: 1;

@@ -1,0 +1,100 @@
+// Left panel of the videos screen: the channel's videos.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { IconButton, IconButtonVariant } from "../../components/icon-button.slint";
+import { SearchField } from "../../components/search-field.slint";
+import { ListRow } from "../../components/list-row.slint";
+import { EmptyState, LinearProgress } from "../../components/feedback.slint";
+import { Videos } from "../../state/videos-state.slint";
+
+export component VideoList inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.color.surface-container-low;
+    clip: true;
+
+    VerticalLayout {
+        padding: Theme.sp3;
+        spacing: Theme.sp2;
+        HorizontalLayout {
+            padding-left: Theme.sp1;
+            Label {
+                horizontal-stretch: 1;
+                text: "Видеоролики";
+                type-style: Theme.title-medium;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.add;
+                variant: IconButtonVariant.tonal;
+                tooltip: "Новый видеоролик";
+                clicked => {
+                    Videos.open-create();
+                }
+            }
+        }
+        if Videos.rows.length > 0 || Videos.query != "": SearchField {
+            placeholder: "Поиск ролика";
+            text <=> Videos.query;
+            edited => {
+                Videos.query-edited();
+            }
+        }
+        if Videos.rows.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.movie;
+            title: Videos.query == "" ? "Роликов пока нет" : "Ничего не найдено";
+            text: Videos.query == "" ? "Ролик — это плейлист с графикой, собранный в один видеофайл. Создайте его кнопкой «+» или из меню плейлиста." : "Попробуйте другое слово.";
+        }
+        if Videos.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            for r[i] in Videos.rows: ListRow {
+                property <bool> on: i == Videos.selected;
+                height: Theme.row-height-tall;
+                selected: self.on;
+                radius: Theme.radius-full;
+                focusable: false;
+                clicked => {
+                    Videos.select(i);
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.movie;
+                        tint: on ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: r.progress >= 0 ? Theme.sp1 : 0;
+                    Label {
+                        text: r.title;
+                        type-style: Theme.label-large;
+                        color: on ? Theme.color.on-secondary-container : Theme.color.on-surface;
+                    }
+                    if r.progress < 0: Label {
+                        text: r.detail;
+                        type-style: Theme.body-small;
+                        color: on ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                    }
+                    if r.progress >= 0: LinearProgress {
+                        progress: r.progress;
+                    }
+                }
+                if r.problem != "": VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: Icons.warning;
+                        size: 16px;
+                        tint: Theme.color.error;
+                        accessible-description: r.problem;
+                    }
+                }
+            }
+        }
+    }
+}

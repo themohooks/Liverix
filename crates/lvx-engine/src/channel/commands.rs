@@ -16,6 +16,11 @@ pub enum Command {
     Skip,
     /// Play the current item again from the beginning.
     Restart,
+    /// Start the whole schedule over: the first block of today's grid airs
+    /// now, playlists from their first entry. Ends manual mode and
+    /// maintenance, empties the operator queue; starts broadcasting when the
+    /// channel is stopped.
+    RestartSchedule,
     /// Restart the encoder, resuming the current item at its current position.
     RestartEncoder,
     /// Jump inside the current item: to `to_ms` from its start, or by

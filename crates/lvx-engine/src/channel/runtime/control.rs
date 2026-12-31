@@ -60,6 +60,7 @@ impl Runtime {
                 self.start_item(item, 0).await;
                 Ok("restarted".into())
             }
+            Command::RestartSchedule => self.restart_schedule().await,
             Command::Seek { to_ms, by_ms } => {
                 self.require_running()?;
                 let cur = self.on_air.as_ref().ok_or("nothing on air")?;
@@ -265,6 +266,8 @@ impl Runtime {
                     }
                 }
                 self.sched.force_schedule = schedule.clone();
+                // another grid is joined by the clock
+                self.sched.plan.grid_start = None;
                 let from = self.expected_end();
                 {
                     let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
@@ -286,6 +289,41 @@ impl Runtime {
                 Ok("shut down".into())
             }
         }
+    }
+
+    /// Start the whole schedule over ([`Command::RestartSchedule`]).
+    async fn restart_schedule(&mut self) -> Reply {
+        if self.closing.is_some() {
+            return Err("the broadcast is closing".into());
+        }
+        {
+            let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+            let grid = matches!(data.config.planning.mode, lvx_core::planner::PlanMode::Grid);
+            if grid && data.schedules.instances(now().date(), self.sched.force_schedule.as_deref()).is_empty() {
+                return Err("the schedule has no blocks for today".into());
+            }
+        }
+        let was_manual = self.sched.manual;
+        if self.running {
+            self.interrupt_current("schedule started over");
+            self.drop_resume("schedule started over");
+            self.opening.clear();
+            // the same block instance airs anew: nothing of it counts as aired
+            self.program = Default::default();
+            {
+                let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
+                self.sched.restart_schedule(&data, now());
+            }
+            self.start_next_if_running().await;
+        } else {
+            self.start_with(false, true).await?;
+        }
+        self.epg_due = None;
+        if was_manual {
+            self.emit(Level::Info, EventKind::ModeChanged { manual: false });
+        }
+        self.save_state();
+        Ok("schedule started over".into())
     }
 
     fn require_running(&self) -> Result<(), String> {
@@ -327,6 +365,7 @@ impl Runtime {
             .filter(|o| !o.item.media.is_empty())
             .is_some_and(|o| o.framing != crate::channel::job::framing(&fresh, &o.item.media));
         *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        self.emit(Level::Info, EventKind::ChannelReloaded);
         // the guide follows schedule and settings edits
         self.epg_due = None;
         self.sync_graphics_config();
@@ -388,18 +427,35 @@ impl Runtime {
         if let Some(p) = &cur.play {
             p.stop();
         }
-        if !self.start_item(cur.item, target).await {
+        let aired_from = cur.aired_from;
+        self.reframing = true;
+        let ok = self.start_item(cur.item, target).await;
+        self.reframing = false;
+        if !ok {
             self.start_next().await;
+        } else if let Some(o) = self.on_air.as_mut() {
+            // the same as-run record goes on: it began at the first start
+            o.aired_from = aired_from;
         }
         true
     }
 
     /// Start broadcasting.
     pub(super) async fn start(&mut self, recovering: bool) -> Result<(), String> {
+        self.start_with(recovering, false).await
+    }
+
+    /// [`Self::start`]; `over`: the schedule from its beginning instead of
+    /// the interrupted item or the current time.
+    async fn start_with(&mut self, recovering: bool, over: bool) -> Result<(), String> {
         if self.running {
             return Ok(());
         }
         self.closing = None;
+        let state_dir = self.shared.data.read().unwrap_or_else(|e| e.into_inner()).state_dir();
+        if let Some(reason) = crate::mirror::remote::blocks_start(&state_dir) {
+            return Err(reason);
+        }
         let (report, dir) = {
             let data = self.shared.data.read().unwrap_or_else(|e| e.into_inner());
             (validate_channel_full(&data, &self.shared.root), data.state_dir())
@@ -425,7 +481,7 @@ impl Runtime {
         // resume an interrupted item or join the schedule
         let saved = crate::persist::state::load(&dir);
         let t = now();
-        let resume = saved.on_air.zip(saved.started).and_then(|(item, started)| {
+        let resume = saved.on_air.zip(saved.started).filter(|_| !over).and_then(|(item, started)| {
             let offset = saved.started_offset_ms + lvx_core::diff_ms(t, started);
             (offset >= 0 && offset < item.duration_ms - 2_000).then_some((item, offset))
         });
@@ -443,10 +499,14 @@ impl Runtime {
                     let end = add_ms(from, item.duration_ms - offset);
                     self.sched.replan_hard(&data, end);
                 }
+                None if over => {
+                    self.program = Default::default();
+                    self.sched.restart_schedule(&data, from);
+                }
                 None => {
-                    self.sched.block_key = None;
-                    self.sched.block_items_done = 0;
-                    self.sched.block_opened = false;
+                    // join the grid by the clock
+                    self.sched.plan.grid_start = None;
+                    self.sched.leave_block();
                     self.sched.replan_hard(&data, from);
                 }
             }

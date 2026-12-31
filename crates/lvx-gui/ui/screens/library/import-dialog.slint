@@ -1,3 +1,4 @@
+import { FolderSelect } from "../../components/folder-select.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Import dialog: path / folder / URL on the server, kind, category.
 
@@ -77,11 +78,10 @@ export component ImportDialog inherits Dialog {
             container-color: Theme.color.surface-container-high;
         }
     }
-    Select {
+    FolderSelect {
         label: "Папка медиатеки";
         options: Lib.folder-options;
         current-index <=> Lib.import-folder;
-        container-color: Theme.color.surface-container-high;
     }
     if !Lib.remote: Switch {
         text: "Копировать в хранилище канала";

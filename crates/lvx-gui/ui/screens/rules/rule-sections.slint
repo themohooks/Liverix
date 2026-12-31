@@ -1,3 +1,4 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Rule form split into the four steps of the wizard: when, what,
 // conditions, limits. Used both by the editor and by the wizard.
@@ -7,6 +8,8 @@ import { Icons } from "../../theme/icons.slint";
 import { Label } from "../../components/label.slint";
 import { TextField } from "../../components/text-field.slint";
 import { Select } from "../../components/select.slint";
+import { MultiPick } from "../../components/multi-pick.slint";
+import { FormChoices } from "../../components/name-id-fields.slint";
 import { Switch } from "../../components/switch.slint";
 import { Radio } from "../../components/checkbox.slint";
 import { Slider } from "../../components/slider.slint";
@@ -409,27 +412,25 @@ export component ConditionsSection inherits FormSection {
     HorizontalLayout {
         spacing: Theme.sp3;
         alignment: start;
-        TextField {
-            width: 110px;
+        ClockField {
+            width: 138px;
+            clearable: true;
             label: "С";
-            placeholder: "ЧЧ:ММ";
-            mono: true;
-            text <=> Rules.f-from;
+            text: Rules.f-from;
             error: Rules.e-from;
-            container-color: root.field-bg;
-            edited => {
+            picked(t) => {
+                Rules.f-from = t;
                 Rules.form-changed();
             }
         }
-        TextField {
-            width: 110px;
+        ClockField {
+            width: 138px;
+            clearable: true;
             label: "До";
-            placeholder: "ЧЧ:ММ";
-            mono: true;
-            text <=> Rules.f-to;
+            text: Rules.f-to;
             error: Rules.e-to;
-            container-color: root.field-bg;
-            edited => {
+            picked(t) => {
+                Rules.f-to = t;
                 Rules.form-changed();
             }
         }
@@ -440,27 +441,42 @@ export component ConditionsSection inherits FormSection {
         open: self.count > 0;
         HorizontalLayout {
             spacing: Theme.sp3;
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
-                label: "Только в блоках (id)";
+                // equal thirds whatever the names are
+                preferred-width: 0px;
+                label: "Только в блоках";
+                options: FormChoices.blocks;
+                placeholder: "Все блоки";
+                empty-text: "В сетке нет блоков";
                 text <=> Rules.f-blocks;
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();
                 }
             }
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
+                // equal thirds whatever the names are
+                preferred-width: 0px;
                 label: "Только в плейлистах";
+                options: FormChoices.playlists;
+                placeholder: "Все плейлисты";
+                empty-text: "Плейлистов нет";
                 text <=> Rules.f-playlists;
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();
                 }
             }
-            TextField {
+            MultiPick {
                 horizontal-stretch: 1;
+                // equal thirds whatever the names are
+                preferred-width: 0px;
                 label: "Кроме роликов";
+                options: FormChoices.media;
+                placeholder: "Без исключений";
+                empty-text: "Медиатека пуста";
                 text <=> Rules.f-xmedia;
                 container-color: root.field-bg;
                 edited => {
@@ -543,7 +559,7 @@ export component LimitsSection inherits FormSection {
                 label: "Приоритет";
                 text <=> Rules.f-priority;
                 error: Rules.e-priority;
-                supporting: "больше — раньше";
+                supporting: Rules.f-action == 0 ? "равный — по очереди" : "больше — раньше";
                 container-color: root.field-bg;
                 edited => {
                     Rules.form-changed();

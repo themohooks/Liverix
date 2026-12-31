@@ -227,7 +227,7 @@ fn profiled<'a>(j: &EncodeJob<'a>) -> Vec<&'a OutputTarget> {
     j.outputs.iter().filter(|o| o.enabled && o.profile.is_some()).collect()
 }
 
-fn filter_graph(j: &EncodeJob) -> String {
+pub(super) fn filter_graph(j: &EncodeJob) -> String {
     let mut parts: Vec<String> = Vec::new();
     // Keep the shared timeline repaired by the MPEG-TS demuxer at item
     // boundaries. Counting video frames and audio samples independently
@@ -335,7 +335,7 @@ fn secs_arg(s: f64) -> String {
     format!("{:.1}", if s.is_finite() { s.clamp(0.5, 3600.0) } else { 5.0 })
 }
 
-fn video_codec_args(j: &EncodeJob) -> Vec<String> {
+pub(super) fn video_codec_args(j: &EncodeJob) -> Vec<String> {
     video_codec_args_for(j, j.encoder)
 }
 
@@ -394,7 +394,11 @@ fn video_codec_args_for(j: &EncodeJob, e: &EncoderConfig) -> Vec<String> {
             if nvenc {
                 a.extend(sv(&["-rc", "vbr", "-cq", &crf, "-b:v", "0"]));
             } else if amf {
-                a.extend(sv(&["-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-qp_b", &crf]));
+                a.extend(sv(&["-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf]));
+                // AMD's HEVC encoder has no B-frames, nor the option
+                if codec.starts_with("h264") {
+                    a.extend(sv(&["-qp_b", &crf]));
+                }
             } else if qsv {
                 a.extend(sv(&["-global_quality", &crf]));
             } else if vaapi {
@@ -454,12 +458,8 @@ fn double_rate(r: &str) -> String {
 }
 
 fn tee_spec(j: &EncodeJob) -> String {
-    let mut slaves: Vec<String> = j
-        .outputs
-        .iter()
-        .filter(|o| o.enabled && o.profile.is_none())
-        .map(|o| single_audio_for_flv(j, tee_slave(o)))
-        .collect();
+    let mut slaves: Vec<String> =
+        j.outputs.iter().filter(|o| o.enabled && o.profile.is_none()).map(|o| single_audio_for_flv(j, tee_slave(o))).collect();
     if let Some(port) = j.record_feed {
         slaves.push(record_feed_slave(port));
     }

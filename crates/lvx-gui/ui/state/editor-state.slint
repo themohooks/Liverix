@@ -25,6 +25,9 @@ export global Ved {
     // times in ms (float: they are bound to sliders)
     in property <float> duration-ms;
     // width / height of the source picture
+    in property <bool> playing;
+    callback play-toggle();
+    callback play-stop();
     in property <float> aspect: 16 / 9;
 
     // the frame under the cursor (hidden areas drawn by the server)
@@ -37,6 +40,15 @@ export global Ved {
     in property <bool> loading-frame;
     in property <string> frame-error;
     in-out property <float> position-ms;
+
+    out property <float> fade-opacity: {
+        let span = max(0, end-ms - start-ms);
+        let fade-in-ms = min(fade-in * 1000, span);
+        let fade-out-ms = fade-out * 1000;
+        let incoming = fade-in-ms > 0 ? clamp((position-ms - start-ms) / fade-in-ms, 0, 1) : 1;
+        let outgoing = fade-out-ms > 0 && span > fade-out-ms ? clamp((end-ms - position-ms) / fade-out-ms, 0, 1) : 1;
+        return min(incoming, outgoing);
+    }
 
     // kept part
     in-out property <float> start-ms;

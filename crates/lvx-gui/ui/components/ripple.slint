@@ -1,6 +1,6 @@
 // M3 ripple: a circle of the content colour that grows from the press
 // point to the far corner, stays while the pointer is held and fades out
-// after release. Clipped to the parent's shape (`radius`). Off when
+// after release. Clipped to the configured corner radii. Off when
 // animations are disabled.
 
 import { Theme } from "../theme/tokens.slint";
@@ -26,6 +26,11 @@ export component Ripple inherits Rectangle {
 
     clip: true;
     border-radius: root.radius;
+    // Keep individual corner bindings on the clipping element so instances can override them.
+    border-top-left-radius: self.border-radius;
+    border-top-right-radius: self.border-radius;
+    border-bottom-left-radius: self.border-radius;
+    border-bottom-right-radius: self.border-radius;
 
     // start a ripple at a point of this element
     public function trigger(x: length, y: length) {

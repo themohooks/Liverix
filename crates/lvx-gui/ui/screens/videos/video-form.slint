@@ -1,0 +1,454 @@
+// The selected video: what it is made of with a preview of the picture,
+// graphics over it, its clock and the file format.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { Button, ButtonVariant } from "../../components/button.slint";
+import { TextField } from "../../components/text-field.slint";
+import { Select } from "../../components/select.slint";
+import { Switch } from "../../components/switch.slint";
+import { Checkbox } from "../../components/checkbox.slint";
+import { Slider } from "../../components/slider.slint";
+import { ListRow } from "../../components/list-row.slint";
+import { SegmentedButton } from "../../components/segmented-button.slint";
+import { LinearProgress, EmptyState, CircularProgress } from "../../components/feedback.slint";
+import { FormatFields } from "../../components/format-fields.slint";
+import { FormSection } from "../rules/form-parts.slint";
+import { Videos, VideoRuleRow } from "../../state/videos-state.slint";
+
+// The render under way.
+export component VideoProgress inherits Rectangle {
+    border-radius: Theme.radius-m;
+    background: Theme.color.secondary-container;
+    HorizontalLayout {
+        padding: Theme.sp3;
+        padding-left: Theme.sp4;
+        spacing: Theme.sp3;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.sp2;
+            Label {
+                text: Videos.progress-text;
+                type-style: Theme.label-large;
+                color: Theme.color.on-secondary-container;
+            }
+            LinearProgress {
+                progress: Videos.progress;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Отменить";
+                variant: ButtonVariant.text;
+                clicked => {
+                    Videos.cancel-render();
+                }
+            }
+        }
+    }
+}
+
+component Preview inherits VerticalLayout {
+    spacing: Theme.sp2;
+    alignment: start;
+    Rectangle {
+        height: self.width * 9 / 16;
+        border-radius: Theme.radius-s;
+        background: #000000;
+        clip: true;
+        if Videos.has-frame && Videos.frame-error == "": Image {
+            width: 100%;
+            height: 100%;
+            source: Videos.frame;
+            image-fit: contain;
+        }
+        if Videos.frame-error != "": VerticalLayout {
+            alignment: center;
+            padding: Theme.sp4;
+            spacing: Theme.sp2;
+            Icon {
+                source: Icons.broken-image;
+                size: 32px;
+                tint: #ffffffb0;
+            }
+            Label {
+                text: Videos.frame-error;
+                color: #ffffffd0;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if Videos.frame-loading: Rectangle {
+            x: parent.width - self.width - Theme.sp2;
+            y: Theme.sp2;
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: #000000a0;
+            CircularProgress {
+                size: 20px;
+                fill: #ffffff;
+            }
+        }
+    }
+    Slider {
+        enabled: Videos.duration-ms > 0;
+        minimum: 0;
+        maximum: max(Videos.duration-ms, 1);
+        value <=> Videos.at-ms;
+        value-text: Videos.at-text;
+        changed(v) => {
+            Videos.seek(v);
+        }
+    }
+    Label {
+        text: Videos.at-title == "" ? Videos.at-text : Videos.at-text + " · " + Videos.at-title;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+    }
+}
+
+component Contents inherits VerticalLayout {
+    in property <length> list-height;
+    alignment: start;
+    spacing: Theme.sp3;
+    TextField {
+        label: "Название";
+        text <=> Videos.f-name;
+        supporting: "Идентификатор: " + Videos.f-id;
+        edited => {
+            Videos.form-changed();
+        }
+    }
+    Select {
+        label: "Плейлист";
+        options: Videos.playlists;
+        current-index <=> Videos.f-playlist;
+        placeholder: "Выберите плейлист";
+        supporting: "Идёт один раз от начала до конца";
+        selected => {
+            Videos.form-changed();
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        Label {
+            horizontal-stretch: 1;
+            text: Videos.plan-error == "" ? Videos.summary : Videos.plan-error;
+            type-style: Theme.title-small;
+            color: Videos.plan-error == "" ? Theme.color.on-surface : Theme.color.error;
+            wrap: word-wrap;
+        }
+    }
+    if Videos.items.length > 0: Rectangle {
+        height: min(root.list-height, Videos.items.length * Theme.row-height);
+        ListView {
+            for r[i] in Videos.items: ListRow {
+                height: Theme.row-height;
+                selected: r.current;
+                radius: Theme.radius-s;
+                focusable: false;
+                clicked => {
+                    Videos.go-to(i);
+                }
+                Label {
+                    width: 72px;
+                    text: r.at;
+                    mono: true;
+                    vertical-alignment: center;
+                    color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: r.title;
+                    vertical-alignment: center;
+                    color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface;
+                }
+                if r.inserted: Label {
+                    text: "вставка";
+                    type-style: Theme.body-small;
+                    vertical-alignment: center;
+                    color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                }
+                Label {
+                    text: r.duration;
+                    mono: true;
+                    vertical-alignment: center;
+                    color: r.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                }
+            }
+        }
+    }
+    for w in Videos.warnings: HorizontalLayout {
+        spacing: Theme.sp2;
+        VerticalLayout {
+            alignment: start;
+            Icon {
+                source: Icons.warning;
+                size: 16px;
+                tint: Theme.status.warning;
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: w;
+            type-style: Theme.body-small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component VideoContents inherits FormSection {
+    in property <bool> wide;
+    title: "Содержание";
+    hint: "плейлист, собранный в один файл";
+    icon: Icons.playlist-play;
+    if root.wide: HorizontalLayout {
+        spacing: Theme.sp4;
+        Contents {
+            horizontal-stretch: 1;
+            preferred-width: 100px;
+            list-height: 220px;
+        }
+        Preview {
+            horizontal-stretch: 1;
+            preferred-width: 100px;
+        }
+    }
+    if !root.wide: Preview { }
+    if !root.wide: Contents {
+        list-height: 220px;
+    }
+}
+
+// Rules of the channel with a tick each.
+component RuleChecks inherits VerticalLayout {
+    in property <[VideoRuleRow]> rules;
+    callback toggled(string, bool);
+    for r in root.rules: HorizontalLayout {
+        height: 40px;
+        spacing: Theme.sp3;
+        VerticalLayout {
+            alignment: center;
+            Checkbox {
+                text: r.name;
+                checked: r.on;
+                toggled(on) => {
+                    root.toggled(r.id, on);
+                }
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: r.detail;
+            vertical-alignment: center;
+            type-style: Theme.body-small;
+            color: Theme.color.on-surface-variant;
+        }
+    }
+}
+
+export component VideoRules inherits FormSection {
+    in-out property <bool> rules-open;
+    title: "Правила эфира";
+    hint: "заставки, реклама, анонсы и сцены";
+    icon: Icons.rule;
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked: Videos.air-rules;
+                toggled(on) => {
+                    Videos.air-rules-toggled(on);
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label {
+                text: "Вставки по правилам канала";
+                type-style: Theme.label-large;
+            }
+            Label {
+                text: Videos.air-rules ? Videos.insert-summary : "В ролик попадёт только то, что есть в плейлисте.";
+                wrap: word-wrap;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+        if Videos.air-rules && Videos.insert-rules.length > 0: VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.rules-open ? "Свернуть" : "Выбрать правила";
+                icon: root.rules-open ? Icons.expand-less : Icons.expand-more;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                clicked => {
+                    root.rules-open = !root.rules-open;
+                }
+            }
+        }
+    }
+    if Videos.air-rules && root.rules-open: RuleChecks {
+        rules: Videos.insert-rules;
+        toggled(id, on) => {
+            Videos.insert-rule-toggled(id, on);
+        }
+    }
+    Select {
+        label: "Как передача сетки";
+        options: Videos.blocks;
+        current-index <=> Videos.f-block;
+        supporting: "Сработают правила вставок и графики, заданные для этой передачи";
+        selected => {
+            Videos.form-changed();
+        }
+    }
+}
+
+export component VideoGraphics inherits FormSection {
+    in-out property <bool> rules-open;
+    title: "Экранная графика";
+    hint: "канала и своя, по правилам показа";
+    icon: Icons.branding-watermark;
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label {
+                text: Videos.gfx-summary;
+                type-style: Theme.label-large;
+                wrap: word-wrap;
+            }
+            Label {
+                text: "Плашки, титры и логотипы только для этого ролика. В эфире канала они не появятся.";
+                wrap: word-wrap;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Редактировать графику ролика";
+                icon: Icons.branding-watermark;
+                has-icon: true;
+                variant: ButtonVariant.tonal;
+                tooltip: "Открыть редактор графики для этого ролика";
+                clicked => {
+                    Videos.open-graphics();
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked <=> Videos.gfx-channel;
+                toggled(on) => {
+                    Videos.channel-toggled(on);
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label {
+                text: "Графика канала";
+                type-style: Theme.label-large;
+            }
+            Label {
+                text: Videos.gfx-channel ? Videos.rules-summary : "Логотип, бегущая строка и другие общие элементы в ролик не попадут.";
+                wrap: word-wrap;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+        if Videos.gfx-channel && Videos.rules.length > 0: VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.rules-open ? "Свернуть" : "Выбрать правила";
+                icon: root.rules-open ? Icons.expand-less : Icons.expand-more;
+                has-icon: true;
+                variant: ButtonVariant.text;
+                clicked => {
+                    root.rules-open = !root.rules-open;
+                }
+            }
+        }
+    }
+    if Videos.gfx-channel && root.rules-open: RuleChecks {
+        rules: Videos.rules;
+        toggled(id, on) => {
+            Videos.rule-toggled(id, on);
+        }
+    }
+}
+
+export component VideoClock inherits FormSection {
+    title: "Время на часах ролика";
+    hint: "для часов, программы и правил по времени суток";
+    icon: Icons.schedule;
+    HorizontalLayout {
+        spacing: Theme.sp3;
+        alignment: start;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 6px;
+            SegmentedButton {
+                width: 340px;
+                segments: [{ text: "Как при сборке" }, { text: "Заданное" }];
+                selected: Videos.f-clock;
+                changed(i) => {
+                    Videos.f-clock = i;
+                    Videos.form-changed();
+                }
+            }
+        }
+        if Videos.f-clock == 1: TextField {
+            width: 200px;
+            label: "Начало";
+            placeholder: "ЧЧ:ММ:СС";
+            mono: true;
+            text <=> Videos.f-start;
+            error: Videos.e-start;
+            edited => {
+                Videos.form-changed();
+            }
+        }
+    }
+}
+
+export component VideoFormat inherits FormSection {
+    title: "Файл";
+    hint: "формат и качество";
+    icon: Icons.settings;
+    FormatFields {
+        form <=> Videos.f-format;
+        sizes: Videos.sizes;
+        rates: Videos.rates;
+        qualities: Videos.qualities;
+        speeds: Videos.speeds;
+        sounds: Videos.sounds;
+        edited => {
+            Videos.form-changed();
+        }
+    }
+    Switch {
+        text: "Добавить готовый файл в медиатеку";
+        checked <=> Videos.f-library;
+        toggled => {
+            Videos.form-changed();
+        }
+    }
+}

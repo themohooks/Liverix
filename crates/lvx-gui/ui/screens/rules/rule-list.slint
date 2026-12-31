@@ -1,4 +1,4 @@
-// Structured list of rules: on/off switch, priority, name, "when → what",
+// Structured list of rules: on/off switch, name, priority or queue, "when → what",
 // group and problem markers.
 
 import { ListView } from "std-widgets.slint";
@@ -100,7 +100,7 @@ export component RuleList inherits Rectangle {
                     alignment: center;
                     spacing: 4px;
                     Badge {
-                        text: "P" + r.priority;
+                        text: r.badge;
                         fill: Theme.color.secondary-container;
                         ink: Theme.color.on-secondary-container;
                     }

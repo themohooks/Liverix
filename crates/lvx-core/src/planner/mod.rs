@@ -17,6 +17,7 @@
 //! * [`block`] — filling one block with main content
 //! * [`source`] — block content sources and weighted picking
 //! * [`rules`] — interstitial rules and media selection
+//! * [`jingles`] — one jingle per junction, rules taking turns
 //! * [`ads`], [`promos`], [`gap`] — ad breaks, promos, gap fillers
 //! * [`items`] — rundown item constructors
 //! * [`transitions`] — fades applied after planning
@@ -27,6 +28,7 @@ mod context;
 mod gap;
 mod grid;
 mod items;
+mod jingles;
 mod promos;
 mod rules;
 mod source;
@@ -35,12 +37,11 @@ mod window;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
-use crate::history::{Overlay, PlayHistory};
+use crate::history::PlayHistory;
 use crate::media::Library;
 use crate::playlist::{Cursor, Playlist};
-use crate::rng::Rng;
 use crate::rules::RuleSet;
 use crate::rundown::{Origin, Rundown, RundownItem};
 use crate::schedule::{Block, BlockSource, ScheduleSet};
@@ -52,6 +53,7 @@ use context::Planner;
 pub(crate) const MIN_TRUNCATED_PLAY_MS: Ms = 10_000;
 /// Makes item uids unique across planning passes.
 static PLAN_SEQ: AtomicU64 = AtomicU64::new(1);
+const STAMP: &str = "%Y%m%d%H%M%S";
 
 /// Safety cap on items per plan.
 pub(crate) const MAX_ITEMS: usize = 50_000;
@@ -95,6 +97,16 @@ pub struct PlanState {
     /// that fire after it (after a playlist pass, every N items…).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_main: Option<LastMain>,
+    /// Rules that placed something since the last content on air ("" = a
+    /// jingle of nobody's rule, such as a block's intro): while a jingle is
+    /// among them, the junction needs no other.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jingles: Vec<String>,
+    /// The operator started the grid from its beginning at this moment: the
+    /// first block of that day airs from here, and the blocks whose time had
+    /// already passed follow it in order. Later fixed starts stay as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_start: Option<WallTime>,
 }
 
 /// See [`PlanState::last_main`].
@@ -126,6 +138,7 @@ impl PlanState {
             (Origin::Rule, Some(key)) if self.last_main.as_ref().is_some_and(|l| &l.block_key == key) => {}
             _ => self.last_main = None,
         }
+        self.mark_junction(item);
         if let Some(r) = &item.rule {
             if !item.media.is_empty() {
                 self.last_pick.insert(r.clone(), item.media.clone());
@@ -185,22 +198,26 @@ pub fn plan_req(input: &PlanInput, state: &PlanState, req: &PlanRequest) -> Rund
         }
         PlanMode::Grid => None,
     };
-    let mut p = Planner {
-        inp: input,
-        st: state.clone(),
-        hist: Overlay::new(input.history),
-        rng: Rng::derive(input.seed, &[&req.from.to_string()]),
-        out: Vec::new(),
-        warnings: Vec::new(),
-        seq: 0,
-        next_fixed: None,
-        uid_base: format!("{}-{}", req.from.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
-    };
+    let mut p = Planner::new(input, state, &[&req.from.to_string()], req.from.format(STAMP).to_string());
     p.push_prefix(req);
     match (input.mode, seq_block.as_ref()) {
         (PlanMode::Sequential { playlist }, Some(b)) => p.plan_sequential(playlist, b, req),
         _ => p.plan_grid(req),
     }
+    let mut r = Rundown { items: p.out, warnings: p.warnings };
+    transitions::apply_transitions(&mut r, input.rules);
+    r
+}
+
+/// Plan a video of its own: `block` once, as if the channel went on air
+/// with it at `from` and off air after it. All rules apply; what comes out
+/// does not depend on when it is asked, unless a rule looks at the clock.
+pub fn plan_video(input: &PlanInput, block: &Block, from: WallTime, until: WallTime) -> Rundown {
+    let expanded = crate::smart::expand_all(input.playlists, input.library, from, input.history);
+    let input = &PlanInput { playlists: &expanded, ..*input };
+    let mut p = Planner::new(input, &PlanState::default(), &["video"], format!("video-{}", from.format(STAMP)));
+    p.video = true;
+    p.plan_video(block, from, until);
     let mut r = Rundown { items: p.out, warnings: p.warnings };
     transitions::apply_transitions(&mut r, input.rules);
     r
@@ -212,17 +229,7 @@ mod tests;
 /// Build an unscheduled ad break starting at `at` (manual insertion).
 pub fn ad_break_now(input: &PlanInput, state: &PlanState, ad_break: &str, at: WallTime) -> Vec<RundownItem> {
     let Some(brk) = input.rules.ad_break(ad_break) else { return vec![] };
-    let mut p = Planner {
-        inp: input,
-        st: state.clone(),
-        hist: Overlay::new(input.history),
-        rng: Rng::derive(input.seed, &[&at.to_string(), ad_break]),
-        out: Vec::new(),
-        warnings: Vec::new(),
-        seq: 0,
-        next_fixed: None,
-        uid_base: format!("manual-{}-{}", at.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
-    };
+    let mut p = Planner::new(input, state, &[&at.to_string(), ad_break], format!("manual-{}", at.format(STAMP)));
     let items = p.build_ad_break(brk, at, Some(ad_break), false, 0);
     p.push_ad_items(items, at, None, false);
     p.out
@@ -231,25 +238,8 @@ pub fn ad_break_now(input: &PlanInput, state: &PlanState, ad_break: &str, at: Wa
 /// Opening / closing inserts are built only for an actual broadcast
 /// lifecycle event, never as part of a rolling scheduling horizon.
 pub fn broadcast_bookend(input: &PlanInput, state: &PlanState, at: WallTime, opening: bool) -> Vec<RundownItem> {
-    let mut p = Planner {
-        inp: input,
-        st: state.clone(),
-        hist: Overlay::new(input.history),
-        rng: Rng::derive(input.seed, &[&at.to_string(), "broadcast"]),
-        out: Vec::new(),
-        warnings: Vec::new(),
-        seq: 0,
-        next_fixed: None,
-        uid_base: format!("bookend-{}-{}", at.format("%Y%m%d%H%M%S"), PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
-    };
-    let ctx = context::MatchCtxOwned { at, category: None, playlist: None, block: None, media: None, kind: None };
-    let mut t = at;
-    for r in p.firing_rules(
-        |r| matches!((&r.trigger, opening), (crate::rules::Trigger::BroadcastStart, true) | (crate::rules::Trigger::BroadcastEnd, false)),
-        &ctx,
-    ) {
-        p.apply_rule(r, &mut t, None);
-    }
+    let mut p = Planner::new(input, state, &[&at.to_string(), "broadcast"], format!("bookend-{}", at.format(STAMP)));
+    p.broadcast_edge(&mut { at }, opening);
     let mut result = Rundown { items: p.out, warnings: p.warnings };
     transitions::apply_transitions(&mut result, input.rules);
     result.items

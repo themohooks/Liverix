@@ -36,12 +36,13 @@ pub fn etag<T: Serialize>(v: &T) -> String {
     format!("\"{h:016x}\"")
 }
 
-/// `If-Match` is absent, `*` or names `current`.
+/// `If-Match` is absent, `*` or names `current` (as a proxy may have
+/// marked it).
 fn matches(headers: &HeaderMap, current: &str) -> bool {
     let Some(v) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) else {
         return true;
     };
-    v.split(',').map(str::trim).any(|t| t == "*" || t == current || t.strip_prefix("W/") == Some(current))
+    v.split(',').map(lvx_core::revision::plain).any(|t| t == "*" || t == current)
 }
 
 fn with_etag(tag: &str, body: impl IntoResponse) -> Response {

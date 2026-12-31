@@ -81,7 +81,7 @@ pub fn remember(project: &Path) {
 /// Project for a desktop start: the current directory if it is a project,
 /// else the remembered one, else `<Documents>/Liverix`.
 pub fn project() -> PathBuf {
-    if Path::new(lvx_core::project::APP_FILE).exists() {
+    if lvx_core::project::Project::exists(Path::new(".")) {
         return PathBuf::from(".");
     }
     load_state().project.unwrap_or_else(default_project)

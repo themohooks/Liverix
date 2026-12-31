@@ -3,6 +3,7 @@
 import { MenuEntry } from "../components/menu.slint";
 
 export struct MediaRow {
+    can-montage: bool,
     // position in the filtered list
     row: int,
     id: string,
@@ -139,6 +140,7 @@ export global Lib {
     in property <string> f-error;
     callback folder-save();
     callback folder-delete();
+    callback folder-action(string, string);
     // folder dialog: the icon (Material Symbols name, "" = plain folder)
     in-out property <string> f-icon;
     // icon of the selected folder ("" = plain)

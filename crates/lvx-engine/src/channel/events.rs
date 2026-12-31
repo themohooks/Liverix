@@ -42,6 +42,9 @@ pub enum EventKind {
         error: Option<String>,
     },
     GraphicsChanged,
+    /// The channel took up new data (library, playlists, schedule, rules…),
+    /// whoever changed it: open screens should read it again.
+    ChannelReloaded,
     /// New files of a watched folder were added to the library.
     MediaWatched {
         media: Vec<String>,

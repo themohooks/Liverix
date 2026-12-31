@@ -16,12 +16,14 @@ pub mod media;
 pub mod planner;
 pub mod playlist;
 pub mod project;
+pub mod revision;
 pub mod rng;
 pub mod rules;
 pub mod rundown;
 pub mod schedule;
 pub mod smart;
 pub mod validate;
+pub mod video;
 
 pub use duration::Dur;
 pub use error::{CoreError, Result};

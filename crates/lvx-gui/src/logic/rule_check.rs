@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use lvx_core::rules::{Conditions, InsertAction, InsertionRule, RuleSet, Trigger};
+use lvx_core::rules::{Conditions, InsertAction, InsertionRule, RuleSet, TimeConflict, Trigger};
 
 pub fn trigger_text(t: &Trigger) -> String {
     match t {
@@ -90,6 +90,105 @@ fn conditions_overlap(a: &Conditions, b: &Conditions) -> bool {
         && (a.weekdays.is_empty() || b.weekdays.is_empty() || a.weekdays.iter().any(|d| b.weekdays.contains(d)))
 }
 
+fn is_jingle(r: &InsertionRule) -> bool {
+    matches!(r.action, InsertAction::Jingle { .. })
+}
+
+/// Shares the place between two programmes with the other jingle rules: all
+/// but those that always air (at an exact time, around the broadcast).
+fn in_queue(r: &InsertionRule) -> bool {
+    r.enabled
+        && is_jingle(r)
+        && match r.trigger {
+            Trigger::BroadcastStart | Trigger::BroadcastEnd => false,
+            Trigger::AtTimes { .. } | Trigger::Hourly { .. } => r.time_conflict != TimeConflict::Truncate,
+            _ => true,
+        }
+}
+
+fn title(r: &InsertionRule) -> &str {
+    if r.name.is_empty() { &r.id } else { &r.name }
+}
+
+/// Jingle rules that take turns with rule `i`: one airs at a time.
+pub fn alternates(set: &RuleSet, i: usize) -> Vec<&str> {
+    let Some(r) = set.rules.get(i).filter(|r| in_queue(r)) else { return vec![] };
+    set.rules
+        .iter()
+        .enumerate()
+        .filter(|(j, o)| *j != i && in_queue(o) && o.priority == r.priority && conditions_overlap(&r.conditions, &o.conditions))
+        .map(|(_, o)| title(o))
+        .collect()
+}
+
+/// Jingle rules of a higher priority that fire every time rule `i` does, as
+/// far as their conditions let them.
+fn outranked_by(set: &RuleSet, i: usize) -> Vec<&InsertionRule> {
+    let Some(r) = set.rules.get(i).filter(|r| in_queue(r)) else { return vec![] };
+    let fires_too = |o: &InsertionRule| match (&o.trigger, &r.trigger) {
+        (Trigger::EveryNItems { n: o }, Trigger::EveryNItems { n: r }) => *o > 0 && r % o == 0,
+        (o, r) => o == r,
+    };
+    set.rules
+        .iter()
+        .filter(|o| {
+            in_queue(o)
+                && o.priority > r.priority
+                && o.probability > 0.0
+                && fires_too(o)
+                && conditions_overlap(&r.conditions, &o.conditions)
+                && matches!(&o.action, InsertAction::Jingle { category, items } if category.is_some() || !items.is_empty())
+        })
+        .collect()
+}
+
+/// The jingle of rule `i` never airs: whenever it fires, so does one of a
+/// higher priority.
+pub fn never_airs(set: &RuleSet, i: usize) -> bool {
+    let Some(r) = set.rules.get(i) else { return false };
+    outranked_by(set, i).iter().any(|o| {
+        o.probability >= 1.0
+            && (o.conditions == Conditions::default() || o.conditions == r.conditions)
+            && (!o.skip_on_manual || r.skip_on_manual)
+    })
+}
+
+/// Rule `i` gets its turn only when rules of a higher priority stay silent.
+pub fn yields(set: &RuleSet, i: usize) -> bool {
+    !outranked_by(set, i).is_empty()
+}
+
+/// Marker of rule `i` in the list.
+pub fn badge(set: &RuleSet, i: usize) -> String {
+    match set.rules.get(i) {
+        Some(r) if !r.enabled => "выключено".into(),
+        Some(_) if yields(set, i) => "уступает".into(),
+        Some(_) if !alternates(set, i).is_empty() => "по очереди".into(),
+        Some(r) => format!("P{}", r.priority),
+        None => String::new(),
+    }
+}
+
+/// How rule `i` gets along with the other jingle rules (empty — on its own).
+pub fn queue_note(set: &RuleSet, i: usize) -> String {
+    let quoted = |names: Vec<&str>| names.iter().map(|n| format!("«{n}»")).collect::<Vec<_>>().join(", ");
+    let above = outranked_by(set, i);
+    if let Some(top) = above.iter().map(|o| o.priority).max() {
+        let effect = if never_airs(set, i) {
+            "Не выйдет в эфир"
+        } else {
+            "Выйдет, только если другие правила промолчат"
+        };
+        let names = quoted(above.iter().map(|o| title(o)).collect());
+        return format!("{effect}: приоритет выше у {names}. Чтобы правила чередовались, поставьте приоритет {top}.");
+    }
+    let others = alternates(set, i);
+    if others.is_empty() {
+        return String::new();
+    }
+    format!("Чередуется с: {}. Между передачами выходит одна заставка.", quoted(others))
+}
+
 /// Problems of rule `i` (empty = fine). `categories` are known library categories.
 pub fn problems(set: &RuleSet, i: usize, categories: &HashSet<String>) -> Vec<String> {
     let Some(r) = set.rules.get(i) else { return vec![] };
@@ -132,6 +231,10 @@ pub fn problems(set: &RuleSet, i: usize, categories: &HashSet<String>) -> Vec<St
     if r.enabled {
         for (j, o) in set.rules.iter().enumerate() {
             if j == i || !o.enabled {
+                continue;
+            }
+            // jingles take turns, see `alternates`
+            if is_jingle(r) && is_jingle(o) {
                 continue;
             }
             let same_group = r.group.is_some() && r.group == o.group;
@@ -281,12 +384,67 @@ mod tests {
         let mut set = RuleSet::default();
         set.rules.push(rule("a", Trigger::BlockStart, 0));
         set.rules.push(rule("b", Trigger::BlockStart, 0));
+        for r in &mut set.rules {
+            r.action = InsertAction::Media { items: vec!["m".into()] };
+        }
         let cats: HashSet<String> = ["idents".to_string()].into();
         assert_eq!(problems(&set, 0, &cats).len(), 1);
         set.rules[0].group = Some("g".into());
         set.rules[1].group = Some("g".into());
         assert!(problems(&set, 0, &cats).is_empty());
         assert!(dependencies(&set, 0)[0].contains("b"));
+    }
+
+    #[test]
+    fn equal_jingle_rules_take_turns_instead_of_a_conflict() {
+        let mut set = RuleSet::default();
+        set.rules.push(rule("a", Trigger::EveryNItems { n: 1 }, 0));
+        set.rules.push(rule("b", Trigger::EveryNItems { n: 3 }, 0));
+        assert!(problems(&set, 0, &HashSet::new()).is_empty());
+        assert_eq!(badge(&set, 0), "по очереди");
+        assert_eq!(queue_note(&set, 0), "Чередуется с: «b». Между передачами выходит одна заставка.");
+        set.rules[1].enabled = false;
+        assert_eq!((badge(&set, 0).as_str(), badge(&set, 1).as_str()), ("P0", "выключено"));
+        assert_eq!(queue_note(&set, 0), "");
+        // cuts in at its time whatever the others do
+        set.rules[1].enabled = true;
+        set.rules[1].trigger = Trigger::Hourly { minute: 0, second: 0 };
+        set.rules[1].time_conflict = TimeConflict::Truncate;
+        assert_eq!(queue_note(&set, 0), "");
+    }
+
+    #[test]
+    fn warns_when_a_jingle_never_gets_its_turn() {
+        let mut set = RuleSet::default();
+        set.rules.push(rule("rare", Trigger::EveryNItems { n: 4 }, 0));
+        set.rules.push(rule("often", Trigger::EveryNItems { n: 2 }, 5));
+        assert!(never_airs(&set, 0) && !never_airs(&set, 1));
+        assert!(queue_note(&set, 0).starts_with("Не выйдет в эфир"));
+        set.rules[0].trigger = Trigger::EveryNItems { n: 3 };
+        assert!(!never_airs(&set, 0), "fires alone after the third");
+        set.rules[0].trigger = Trigger::EveryNItems { n: 4 };
+        set.rules[1].probability = 0.5;
+        assert!(!never_airs(&set, 0));
+        assert!(yields(&set, 0));
+    }
+
+    #[test]
+    fn a_lower_priority_is_explained_even_when_the_others_have_conditions() {
+        let mut set = RuleSet::default();
+        set.rules.push(rule("emk", Trigger::EveryNItems { n: 2 }, 0));
+        set.rules.push(rule("ess", Trigger::EveryNItems { n: 2 }, 1));
+        set.rules.push(rule("tnt", Trigger::EveryNItems { n: 1 }, 1));
+        for r in &mut set.rules[1..] {
+            r.conditions.exclude_categories = vec!["filler".into()];
+        }
+        assert_eq!([0, 1, 2].map(|i| badge(&set, i)), ["уступает", "по очереди", "по очереди"]);
+        assert_eq!(
+            queue_note(&set, 0),
+            "Выйдет, только если другие правила промолчат: приоритет выше у «ess», «tnt». Чтобы правила чередовались, поставьте приоритет 1."
+        );
+        set.rules[0].priority = 1;
+        assert_eq!([0, 1, 2].map(|i| badge(&set, i)), ["по очереди"; 3]);
+        assert!(queue_note(&set, 0).starts_with("Чередуется с: «ess», «tnt»."));
     }
 
     #[test]

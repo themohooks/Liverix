@@ -13,6 +13,7 @@
 //!    * font: `{"path"}` for a text style
 //!    * asset (picture, texture, icon, standby image): `{"path"}` for the
 //!      graphics or the channel settings
+//!    * mirror (admin, `name` is a portable path): the file is in its place
 //!    * archive: `{"path"}` for `/archives/inspect` and `/archives/import`
 //!
 //! Parts are kept in `cache/uploads/` of the project; an upload nobody
@@ -35,6 +36,7 @@ use lvx_core::config::Role;
 use lvx_core::media::MediaKind;
 use lvx_core::project::paths;
 use lvx_engine::library::{ImportOptions, storage};
+use lvx_engine::mirror;
 
 use crate::AppState;
 use crate::auth::Caller;
@@ -59,12 +61,16 @@ pub enum Kind {
     Asset,
     /// A channel archive to import.
     Archive,
+    /// A file of a channel that comes from another server; `name` is its
+    /// portable path (admin).
+    Mirror,
 }
 
 struct Upload {
     owner: String,
     kind: Kind,
     channel: Option<String>,
+    /// Portable path of a mirrored file, else the file name.
     name: String,
     size: u64,
     offset: u64,
@@ -150,8 +156,9 @@ fn start(s: &AppState, c: &Caller, kind: Kind, channel: Option<String>, name: &s
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = s.uploads.dir.join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{}: {e}", dir.display())))?;
-    let name = safe_name(name);
-    let file = dir.join(&name);
+    let file = dir.join(safe_name(name));
+    // checked by the caller
+    let name = if kind == Kind::Mirror { name.to_string() } else { safe_name(name) };
     std::fs::File::create(&file).map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("{}: {e}", file.display())))?;
     s.uploads.lock().insert(
         id.clone(),
@@ -168,7 +175,11 @@ pub async fn create_for_channel(
     Json(b): Json<NewUpload>,
 ) -> ApiResult<Json<Value>> {
     c.require(Role::Operator)?;
-    channel(&s, &id)?;
+    let h = channel(&s, &id)?;
+    if b.kind == Kind::Mirror {
+        c.require(Role::Admin)?;
+        h.read(|d| mirror::content::target(&h.shared.root, d, &b.name))?;
+    }
     if b.kind == Kind::Archive {
         return Err(ApiError::bad_request("archives are uploaded with POST /uploads"));
     }
@@ -329,6 +340,17 @@ async fn finish_upload(s: &AppState, u: &Upload, opt: Finish) -> ApiResult<Json<
                 r
             });
             Ok(Json(json!({ "job": job })))
+        }
+        Kind::Mirror => {
+            let h = channel(s, u.channel.as_deref().unwrap_or_default())?;
+            let (from, name) = (u.file.clone(), u.name.clone());
+            tokio::task::spawn_blocking(move || {
+                let to = h.read(|d| mirror::content::target(&h.shared.root, d, &name))?;
+                mirror::content::receive(&from, &to)
+            })
+            .await
+            .map_err(|e| bad(e.to_string()))??;
+            Ok(Json(json!({ "path": u.name })))
         }
         Kind::Font | Kind::Asset => {
             let id = u.channel.clone().unwrap_or_default();

@@ -1,5 +1,7 @@
 //! Playlists and deterministic playback order.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Ms;
@@ -95,11 +97,23 @@ impl Playlist {
         }
         let pinned: Vec<(usize, usize)> =
             active.iter().enumerate().filter(|(_, i)| self.entries[**i].pinned).map(|(pos, i)| (pos, *i)).collect();
-        let mut free: Vec<usize> = active.iter().copied().filter(|i| !self.entries[*i].pinned).collect();
-        let mut rng = Rng::derive(seed, &[&self.id, &cycle.to_string()]);
-        rng.shuffle(&mut free);
+        // every entry draws its own place: adding or removing one leaves the
+        // others in the same order, so the pass on air goes on unchanged
+        let pass = Rng::derive(seed, &[&self.id, &cycle.to_string()]).next_u64();
+        let mut copies: HashMap<&str, u64> = HashMap::new();
+        let mut free: Vec<(u64, usize)> = active
+            .iter()
+            .filter(|i| !self.entries[**i].pinned)
+            .map(|i| {
+                let media = self.entries[*i].media.as_str();
+                let copy = copies.entry(media).or_default();
+                *copy += 1;
+                (Rng::derive(pass.wrapping_add(*copy), &[media]).next_u64(), *i)
+            })
+            .collect();
+        free.sort_unstable();
         let mut out = Vec::with_capacity(active.len());
-        let mut free_it = free.into_iter();
+        let mut free_it = free.into_iter().map(|(_, i)| i);
         let mut pin_it = pinned.into_iter().peekable();
         for pos in 0..active.len() {
             if pin_it.peek().is_some_and(|(p, _)| *p == pos) {
@@ -140,7 +154,13 @@ impl Cursor {
     /// Return the next entry index and advance; `None` when a non-looping
     /// playlist is exhausted.
     pub fn next(&mut self, pl: &Playlist, seed: u64) -> Option<usize> {
-        let order = pl.order(seed, self.cycle);
+        self.next_in(pl, |cycle| pl.order(seed, cycle))
+    }
+
+    /// [`Cursor::next`] with the order of a cycle supplied by the caller
+    /// (the planner keeps the orders it has already worked out).
+    pub fn next_in<O: std::ops::Deref<Target = [usize]>>(&mut self, pl: &Playlist, mut order_of: impl FnMut(u64) -> O) -> Option<usize> {
+        let mut order = order_of(self.cycle);
         if order.is_empty() {
             return None;
         }
@@ -150,12 +170,38 @@ impl Cursor {
             }
             self.pos = 0;
             self.cycle += 1;
-            return self.next(pl, seed);
+            order = order_of(self.cycle);
         }
         let idx = order[self.pos];
         self.pos += 1;
         Some(idx)
     }
+
+    /// The same place after the playlist was edited from `old` to `new`:
+    /// right after the last clip that aired and is still there. A position
+    /// is only a number, so clips added or removed before it would
+    /// otherwise repeat or skip others.
+    pub fn follow(&self, old: &Playlist, new: &Playlist, seed: u64) -> Cursor {
+        let media =
+            |pl: &Playlist| -> Vec<String> { pl.order(seed, self.cycle).into_iter().map(|i| pl.entries[i].media.clone()).collect() };
+        let (was, is) = (media(old), media(new));
+        let pos = (0..self.pos.min(was.len())).rev().find_map(|i| moved(&was, &is, i)).map_or(0, |i| i + 1);
+        Cursor { pos, cycle: self.cycle }
+    }
+}
+
+/// Where the clip at `i` of `was` is in `is`; `None` when it was removed.
+/// The untouched beginning and end tell copies of one clip apart.
+fn moved(was: &[String], is: &[String], i: usize) -> Option<usize> {
+    let head = was.iter().zip(is).take_while(|(a, b)| a == b).count();
+    if i < head {
+        return Some(i);
+    }
+    let tail = was[head..].iter().rev().zip(is[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    if i >= was.len() - tail {
+        return Some(is.len() - (was.len() - i));
+    }
+    (head..is.len() - tail).filter(|j| is[*j] == was[i]).min_by_key(|j| j.abs_diff(i))
 }
 
 #[cfg(test)]
@@ -205,6 +251,39 @@ mod tests {
         }
         let distinct: std::collections::HashSet<_> = (0..10).map(|c| pl.order(42, c)).collect();
         assert!(distinct.len() > 1, "cycles should reshuffle");
+    }
+
+    #[test]
+    fn shuffle_keeps_the_order_of_the_others_when_a_clip_joins_or_leaves() {
+        let media = |pl: &Playlist, c| -> Vec<String> { pl.order(42, c).into_iter().map(|i| pl.entries[i].media.clone()).collect() };
+        let mut pl = Playlist::new("p").with_media(&["a", "b", "a", "c", "d", "e"]);
+        pl.shuffle = true;
+        let mut more = pl.clone();
+        more.entries.insert(1, PlaylistEntry::new("new"));
+        let before = media(&pl, 0);
+        let after: Vec<String> = media(&more, 0).into_iter().filter(|m| m != "new").collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn cursor_follows_edits() {
+        let pl = |ids: &[&str]| Playlist::new("p").with_media(ids);
+        let old = pl(&["a", "b", "a", "c"]);
+        let at = |pos, new: &Playlist| Cursor { pos, cycle: 3 }.follow(&old, new, 1);
+        // the second "a" aired last, a clip was put before it
+        assert_eq!(at(3, &pl(&["a", "x", "b", "a", "c"])), Cursor { pos: 4, cycle: 3 });
+        // the clip that aired last is gone: after the one before it
+        assert_eq!(at(2, &pl(&["a", "a", "c"])).pos, 1);
+        // the pass was over; a clip added to its end still belongs to it
+        assert_eq!(at(4, &pl(&["a", "b", "a", "c", "x"])).pos, 4);
+        // nothing aired yet, or nothing of it is left
+        assert_eq!(at(0, &pl(&["x", "a"])).pos, 0);
+        assert_eq!(at(3, &pl(&["x", "y"])).pos, 0);
+        assert_eq!(at(3, &pl(&[])).pos, 0);
+        // disabled entries do not count
+        let mut off = old.clone();
+        off.entries[0].disabled = true;
+        assert_eq!(at(3, &off).pos, 2);
     }
 
     #[test]

@@ -75,6 +75,12 @@ pub enum Cmd {
     /// Broadcast grid.
     #[command(subcommand)]
     Schedule(ScheduleCmd),
+    /// Saved videos made of playlists (needs a running instance).
+    #[command(subcommand)]
+    Video(VideoCmd),
+    /// Export the air into a video file (needs a running instance).
+    #[command(subcommand)]
+    Export(ExportCmd),
     /// As-run log and statistics.
     Report(ReportArgs),
     /// Back up project configuration (no media) to a zip file.
@@ -280,6 +286,54 @@ pub enum ScheduleCmd {
     Import { file: PathBuf },
 }
 
+#[derive(Subcommand, Debug)]
+pub enum VideoCmd {
+    /// List saved videos.
+    List,
+    /// Put a video together into a file and wait for it.
+    Render {
+        id: String,
+        /// Start the job and return at once.
+        #[arg(long)]
+        no_wait: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ExportCmd {
+    /// A stretch of the air: from recordings, rebuilt by the log where
+    /// nothing was recorded, by the grid for the time ahead.
+    Air(AirArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct AirArgs {
+    /// Beginning `YYYY-MM-DDTHH:MM:SS`.
+    #[arg(long)]
+    pub from: chrono::NaiveDateTime,
+    /// End `YYYY-MM-DDTHH:MM:SS`.
+    #[arg(long)]
+    pub to: chrono::NaiveDateTime,
+    /// Cut recordings without encoding again (the whole stretch must be recorded).
+    #[arg(long)]
+    pub fast: bool,
+    /// Encode on the graphics card; the processor stands in when it cannot.
+    #[arg(long, conflicts_with = "fast")]
+    pub gpu: bool,
+    /// Title of the file.
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Add the file to the media library.
+    #[arg(long)]
+    pub to_library: bool,
+    /// Only show what the video would be made of.
+    #[arg(long, conflicts_with = "no_wait")]
+    pub preview: bool,
+    /// Start the job and return at once.
+    #[arg(long)]
+    pub no_wait: bool,
+}
+
 #[derive(Args, Debug)]
 pub struct ReportArgs {
     /// asrun | stats
@@ -315,6 +369,12 @@ pub enum CtlCmd {
     },
     Skip,
     Restart,
+    /// Start the whole schedule over from its first block (asks for
+    /// confirmation unless --yes).
+    RestartSchedule {
+        #[arg(long)]
+        yes: bool,
+    },
     /// Rewind the current item: `+30` / `-10` seconds from the current
     /// position, or a position `00:12:30` from its start.
     Seek {

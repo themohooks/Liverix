@@ -5,6 +5,7 @@ use std::path::Path;
 use lvx_core::media::{MediaItem, MediaKind, SubtitleSource};
 use lvx_core::project::{ChannelData, paths};
 use lvx_core::rundown::RundownItem;
+use lvx_media::args::Pace;
 use lvx_media::args::decoder::{DecodeJob, InputKind, decoder_args};
 use lvx_media::args::scene::{SceneJob, SceneTrack, SceneVideo, scene_args};
 use lvx_media::args::slate::slate_args;
@@ -45,16 +46,18 @@ pub fn build(
     offset_ms: i64,
     source: usize,
     loglevel: &str,
+    pace: Pace,
 ) -> Result<Vec<String>, JobError> {
     let cfg = &data.config;
-    let remaining = (item.duration_ms - offset_ms).max(500);
+    let least = if pace == Pace::Live { 500 } else { 1 };
+    let remaining = (item.duration_ms - offset_ms).max(least);
     if item.media.is_empty() {
         let img = cfg.fallback.image.as_deref().map(|p| paths::resolve_str(root, p)).filter(|p| Path::new(p).exists());
-        return Ok(slate_args(img.as_deref(), remaining, &cfg.video, &cfg.audio, loglevel));
+        return Ok(slate_args(img.as_deref(), remaining, &cfg.video, &cfg.audio, loglevel, pace));
     }
     let m = data.library.get(&item.media).ok_or_else(|| JobError::UnknownMedia(item.media.clone()))?;
     if let Some(scene) = &m.scene {
-        return scene_job(data, root, item, m, scene, offset_ms, remaining, loglevel);
+        return scene_job(data, root, item, m, scene, offset_ms, remaining, loglevel, pace);
     }
     let (input, kind) = match source {
         0 => {
@@ -86,7 +89,7 @@ pub fn build(
         subtitles: if kind == InputKind::File { burn_subs(data, root, m) } else { None },
         radio: radio_job(data, root, m),
     };
-    Ok(decoder_args(&job, &cfg.video, &cfg.audio, loglevel))
+    Ok(decoder_args(&job, &cfg.video, &cfg.audio, loglevel, pace))
 }
 
 /// Radio mode's picture for `m`, when it is only sound and the channel draws one.
@@ -140,6 +143,7 @@ fn scene_job(
     offset_ms: i64,
     remaining: i64,
     loglevel: &str,
+    pace: Pace,
 ) -> Result<Vec<String>, JobError> {
     use lvx_core::media::scene::Background;
     let cfg = &data.config;
@@ -194,7 +198,7 @@ fn scene_job(
         fade_in_ms: if offset_ms == 0 { item.fade_in_ms } else { 0 },
         fade_out_ms: fade_out,
     };
-    Ok(scene_args(&job, &cfg.video, &cfg.audio, loglevel))
+    Ok(scene_args(&job, &cfg.video, &cfg.audio, loglevel, pace))
 }
 
 /// Whether the media needs probing before it can be played safely.

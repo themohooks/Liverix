@@ -6,6 +6,7 @@
 //! * [`slate`] — generated standby picture with silence
 //! * [`scene`] — scene: background with music tracks
 //! * [`encoder`] — overlay graphics, encode and push to outputs
+//! * [`offline`] — assembling a file faster than real time
 //! * [`outputs`] — output target URL → muxer options (tee syntax)
 //! * [`record`] — recorder: files from the encoder's local feed
 //! * [`color`] — colour string conversion
@@ -18,12 +19,34 @@ pub mod edit;
 pub mod encoder;
 pub mod filters;
 pub mod loops;
+pub mod offline;
 pub mod outputs;
 pub mod radio;
 pub mod record;
 pub mod scene;
 pub mod slate;
 pub mod subs;
+
+/// How fast an item is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pace {
+    /// In real time, for the broadcast: the encoder simply follows.
+    #[default]
+    Live,
+    /// As fast as it goes, for a file; the picture always lasts the whole
+    /// item, so items join without gaps.
+    Offline,
+}
+
+impl Pace {
+    /// Input options that keep the pace.
+    pub fn input(self) -> Vec<String> {
+        match self {
+            Pace::Live => sv(&["-re", "-readrate_initial_burst", "0"]),
+            Pace::Offline => Vec::new(),
+        }
+    }
+}
 
 /// Intermediate format between decoders and the encoder: MPEG-TS with
 /// high-quality MPEG-2 video and PCM audio (SMPTE 302M). PCM keeps audio

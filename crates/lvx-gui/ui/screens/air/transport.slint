@@ -14,6 +14,7 @@ import { Auto } from "../../state/automation-state.slint";
 import { StatusChip, StatusTone } from "../../components/indicators.slint";
 import { App } from "../../state/app-state.slint";
 import { Air } from "../../state/air-state.slint";
+import { AirExport } from "../../state/videos-state.slint";
 
 export component TransportBar inherits Rectangle {
     property <bool> stopped: App.status.state == "stopped" || App.status.state == "error";
@@ -193,21 +194,27 @@ export component TransportBar inherits Rectangle {
                     menu-width: 340px;
                     entries: [
                         { id: "maintenance", text: "Прервать эфир на профилактику…", icon: Icons.warning, has-icon: true, enabled: root.live && !App.status.maintenance, danger: true },
-                        { id: "resume", text: "Возобновить эфир со сцены или передачи…", icon: Icons.play-arrow, has-icon: true, enabled: App.online },
+                        { id: "resume", text: "Возобновить эфир со сцены или передачи…", icon: Icons.play-arrow, has-icon: true, enabled: App.online && (App.status.maintenance || !root.live) },
+                        { id: "restart-schedule", text: "Начать сетку с самого начала…", icon: Icons.replay, has-icon: true, enabled: App.online },
                         { id: "clear-queue", text: "Очистить очередь оператора (" + App.status.manual-queue + ")", icon: Icons.delete, has-icon: true, enabled: App.status.manual-queue > 0, divider: true },
                         { id: "ads", text: "Рекламный блок…", icon: Icons.campaign, has-icon: true, enabled: true, divider: true },
                         { id: "graphics", text: "Графика…", icon: Icons.branding-watermark, has-icon: true, enabled: true },
                         { id: "ticker", text: "Бегущая строка…", icon: Icons.subtitles, has-icon: true, enabled: true },
                         { id: "automation", text: Auto.paused ? "Возобновить автоматизацию" : "Приостановить автоматизацию", icon: Auto.paused ? Icons.play-arrow : Icons.pause, has-icon: true, enabled: Auto.can-edit, divider: true },
-                        { id: "fullscreen", text: "Монитор во весь экран", icon: Icons.fullscreen, has-icon: true, enabled: true, shortcut: "F11", divider: true },
+                        { id: "export", text: "Экспорт эфира в видео…", icon: Icons.movie, has-icon: true, enabled: App.online, divider: true },
+                        { id: "fullscreen", text: "Монитор во весь экран", icon: Icons.fullscreen, has-icon: true, enabled: true, shortcut: "F11" },
                     ];
                     activated(id) => {
                         if id == "maintenance" {
                             Air.maint-open(1);
                         } else if id == "resume" {
                             Air.maint-open(2);
+                        } else if id == "restart-schedule" {
+                            Air.transport("restart-schedule");
                         } else if id == "clear-queue" {
                             Air.transport("clear-queue");
+                        } else if id == "export" {
+                            AirExport.show(-1);
                         } else if id == "ads" {
                             Air.quick-tab = 1;
                             Air.action-dialog = 1;

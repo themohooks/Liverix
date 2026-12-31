@@ -299,6 +299,8 @@ pub struct InsertionRule {
     #[serde(default = "yes")]
     pub no_repeat: bool,
     /// Higher fires first; within the same `group` only the highest fires.
+    /// Jingles air one at a time: of those that fire between two programmes
+    /// the highest does, equal ones take turns.
     #[serde(default)]
     pub priority: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -478,6 +480,19 @@ pub struct RuleSet {
 impl RuleSet {
     pub fn ad_break(&self, id: &str) -> Option<&AdBreak> {
         self.ad_breaks.iter().find(|b| b.id == id)
+    }
+
+    /// Media the enabled rules name to insert.
+    pub fn media(&self) -> impl Iterator<Item = &str> {
+        self.rules
+            .iter()
+            .filter(|r| r.enabled)
+            .flat_map(|r| match &r.action {
+                InsertAction::Jingle { items, .. } | InsertAction::Media { items } | InsertAction::Scene { items, .. } => items.as_slice(),
+                InsertAction::AdBreak { ad_break } => self.ad_break(ad_break).map_or(&[][..], |b| &b.items),
+                InsertAction::Promos { .. } => &[],
+            })
+            .map(String::as_str)
     }
 }
 

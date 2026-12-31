@@ -1,3 +1,4 @@
+import { TimeField } from "../../components/time-field.slint";
 // Event log: live channel events, the server log file or the operators'
 // journal (who changed what, rollback, shift notes), changes waiting for
 // approval or the morning report of the nightly check; level filter chips,
@@ -15,6 +16,7 @@ import { IconButton } from "../../components/icon-button.slint";
 import { Badge } from "../../components/indicators.slint";
 import { EmptyState, LinearProgress } from "../../components/feedback.slint";
 import { Page, PageHeader } from "../../shell/page.slint";
+import { AirExport } from "../../state/videos-state.slint";
 import { Log } from "../../state/log-state.slint";
 import { LogLineView, JournalLineView, ProposalLineView, NightLineView } from "log-row.slint";
 import { TextField } from "../../components/text-field.slint";
@@ -61,6 +63,15 @@ export component LogScreen inherits Page {
             title: "Журнал событий";
             if root.width >= 1300px: LogTabs {
                 width: 820px;
+            }
+            Button {
+                text: "Экспорт эфира…";
+                has-icon: true;
+                icon: Icons.movie;
+                variant: ButtonVariant.tonal;
+                clicked => {
+                    AirExport.show(2);
+                }
             }
         }
         if root.width < 1300px: HorizontalLayout {
@@ -273,12 +284,12 @@ export component LogScreen inherits Page {
                     }
                 }
             }
-            TextField {
-                width: 96px;
-                placeholder: "04:30";
-                text <=> Log.night-time;
+            TimeField {
+                width: 126px;
+                text: Log.night-time;
                 enabled: Log.night-enabled;
-                accepted => {
+                picked(t) => {
+                    Log.night-time = t;
                     Log.set-night();
                 }
             }

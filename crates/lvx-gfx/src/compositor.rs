@@ -375,6 +375,23 @@ impl Compositor {
         atlas.encode_png().ok()
     }
 
+    /// Plate `id` alone, its whole picture with what the frame would cut off,
+    /// as last drawn in the frame: PNG and its size.
+    pub fn png_plate(&mut self, id: &str, ctx: &FrameContext) -> Option<(Vec<u8>, u32, u32)> {
+        let [x, y, w, h] = self.plate_box(id)?;
+        let a = ctx.active.iter().find(|a| a.element == id)?;
+        let cfg = self.cfg.clone();
+        let el = cfg.element(id)?;
+        let own = Pixmap::new(w.round().max(1.0) as u32, h.round().max(1.0) as u32)?;
+        // the same frame, moved so that the plate starts at 0, 0
+        let region = Bx::new(-x, -y, self.canvas.width() as f32, self.canvas.height() as f32);
+        let frame = std::mem::replace(&mut self.canvas, own);
+        let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&cfg, el, region, ctx, a.shown_ms, a.hide_in_ms, 1.0, 0)));
+        let own = std::mem::replace(&mut self.canvas, frame);
+        drawn.ok()?;
+        Some((own.encode_png().ok()?, own.width(), own.height()))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw(
         &mut self,
@@ -806,6 +823,63 @@ mod tests {
         assert_eq!(px(&c, 10, 10)[3], 255, "the outro plays after the plate is hidden");
         c.render_live(&frame(lvx_core::add_ms(start, 4200), &[]));
         assert_eq!(px(&c, 10, 10)[3], 0, "gone after the outro");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_plate_past_the_frame_is_drawn_whole_with_its_text_in_the_area() {
+        let dir = std::env::temp_dir().join(format!("lvx-whole-plate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("wide.webm");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=960x280:d=0.4:r=10,format=yuva420p"])
+            .args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0"])
+            .arg(&file)
+            .output();
+        if !made.is_ok_and(|o| o.status.success()) {
+            eprintln!("no ffmpeg with libvpx-vp9: skipped");
+            return;
+        }
+        let area = [300.0, 160.0, 640.0, 100.0];
+        for (scale, anchor, x) in [(1.0, Anchor::BottomLeft, 129.0), (0.5, Anchor::TopLeft, -100.0), (1.5, Anchor::BottomRight, -200.0)] {
+            for (align, valign) in [("left", "top"), ("center", "center"), ("right", "bottom")] {
+                let mut el = rect("plate", "#000000", anchor);
+                el.kind = serde_json::from_value(serde_json::json!({
+                    "type": "plate", "align": align, "valign": valign,
+                    "fields": [{ "text": "НАЗВАНИЕ", "style": { "size": 30.0, "color": "#FFFFFF" } }],
+                    "video": { "path": file, "scale": scale, "text_area": area, "text_in": { "delay_ms": 0, "duration_ms": 0 } }
+                }))
+                .unwrap();
+                el.placement.x = x;
+                let mut c = Compositor::new(640, 360, GraphicsConfig { elements: vec![el], ..Default::default() }, &dir);
+                assert!(!c.prepare_video(std::time::Duration::from_secs(20)), "decoded");
+                let vars = HashMap::new();
+                let show = [active("plate")];
+                let ctx = FrameContext {
+                    now: now(),
+                    active: &show,
+                    vars: &vars,
+                    item_remaining_ms: 0,
+                    next_program_ms: None,
+                    program: None,
+                    stats: None,
+                };
+                c.render(&ctx);
+                let (png, w, h) = c.png_plate("plate", &ctx).unwrap();
+                assert_eq!((w, h), ((960.0 * scale) as u32, (280.0 * scale) as u32));
+                assert_eq!((c.width(), c.height()), (640, 360), "the frame is back");
+                let img = image::load_from_memory(&png).unwrap().to_rgba8();
+                assert_eq!(img.get_pixel(w - 2, h - 2).0[3], 255, "the video to its last corner");
+                let white: Vec<(u32, u32)> =
+                    img.enumerate_pixels().filter(|(_, _, p)| p.0[0] > 150 && p.0[1] > 150).map(|(x, y, _)| (x, y)).collect();
+                assert!(!white.is_empty(), "the text is drawn");
+                let [ax, ay, aw, ah] = area.map(|v| v * scale);
+                for (x, y) in white {
+                    let (x, y) = (x as f32, y as f32);
+                    assert!(x >= ax && x < ax + aw && y >= ay && y < ay + ah, "{x},{y} outside the area, scale {scale} {align} {valign}");
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

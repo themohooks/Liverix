@@ -54,6 +54,10 @@ fn needs_approval(label: &str) -> bool {
             | "Проверка медиатеки"
             | "Ночная проверка"
             | "Загрузка с сайта"
+            // videos never go on air by themselves
+            | "Новый видеоролик"
+            | "Изменение видеоролика"
+            | "Удаление видеоролика"
     )
 }
 
@@ -66,6 +70,8 @@ pub(crate) fn describe(method: &Method, rest: &str) -> Option<&'static str> {
         ("PUT", [""]) => "Канал: название и настройки",
         ("DELETE", [""]) => "Удаление канала",
         ("PUT" | "DELETE", ["avatar"]) => "Аватар канала",
+        ("PUT", ["mirror"]) => "Синхронизация с другим сервером",
+        ("PUT", ["mirror", "air"]) => "Перенос эфира",
         ("POST", ["start"]) => "Запуск эфира",
         ("POST", ["stop"]) => "Остановка эфира",
         ("POST", ["skip"]) => "Пропуск ролика",
@@ -90,6 +96,9 @@ pub(crate) fn describe(method: &Method, rest: &str) -> Option<&'static str> {
         ("DELETE", ["playlists", _, "entries", _]) => "Удаление из плейлиста",
         ("POST", ["playlists", _, "move"]) => "Порядок в плейлисте",
         ("POST", ["playlists", _, "m3u"]) => "Импорт M3U в плейлист",
+        ("POST", ["videos"]) => "Новый видеоролик",
+        ("PUT", ["videos", _]) => "Изменение видеоролика",
+        ("DELETE", ["videos", _]) => "Удаление видеоролика",
         ("PUT", ["schedules"]) => "Расписание",
         ("PUT", ["rules"]) => "Правила",
         ("PUT", ["graphics"]) => "Графика",
@@ -108,6 +117,7 @@ fn command_detail(body: &[u8]) -> String {
         "stop" => "Остановка".into(),
         "skip" => "Пропуск ролика".into(),
         "restart" => "Ролик сначала".into(),
+        "restart_schedule" => "Сетка запущена с самого начала".into(),
         "restart_encoder" => "Перезапуск кодировщика".into(),
         "seek" => "Перемотка".into(),
         "manual" => if v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false) {
@@ -197,7 +207,7 @@ pub async fn record(State(state): State<AppState>, req: Request, next: Next) -> 
     };
     let _ = tokio::task::spawn_blocking(move || {
         // renamed: the channel lives elsewhere now
-        if !dir.join("channel.toml").exists() {
+        if !lvx_core::project::files::exists(&dir.join("channel.toml")) {
             return;
         }
         let changed = before.changed(&Snapshot::take(&dir));

@@ -1,6 +1,5 @@
-//! Operator GUI (Slint, Material 3). It is a pure API client: everything
-//! goes through the HTTP/WebSocket API, so the GUI can control a local or
-//! remote instance and never blocks playout.
+//! Operator GUI (Slint, Material 3). It controls local or remote playout over
+//! HTTP and WebSocket. The desktop decodes previews of local media itself.
 //!
 //! * [`shell`] — window setup; the interface itself lives in `ui/` (`.slint`)
 //! * [`bridge`] — one controller per screen: server data → UI models,
@@ -112,7 +111,16 @@ pub fn show_crash_report(log: &str, path: &str) -> Result<(), String> {
     // must be able to open without initializing GPU rendering again.
     slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select().map_err(|e| e.to_string())?;
     let window = shell::CrashWindow::new().map_err(|e| e.to_string())?;
+    crate::chrome::wire(&window);
+    let mode = match crate::prefs::UiPrefs::load().theme {
+        crate::prefs::ThemeMode::System => shell::ThemeMode::System,
+        crate::prefs::ThemeMode::Light => shell::ThemeMode::Light,
+        crate::prefs::ThemeMode::Dark => shell::ThemeMode::Dark,
+    };
+    window.global::<shell::Theme>().set_mode(mode);
     window.set_log(log.into());
     window.set_log_path(path.into());
-    window.run().map_err(|e| e.to_string())
+    window.show().map_err(|e| e.to_string())?;
+    crate::chrome::decorate(window.window());
+    slint::run_event_loop().map_err(|e| e.to_string())
 }

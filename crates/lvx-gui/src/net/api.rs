@@ -27,19 +27,39 @@ pub struct Api {
     /// it back (`If-Match`), so a save over someone else's changes is
     /// refused instead of silently replacing them.
     etags: Arc<Mutex<HashMap<String, String>>>,
+    /// Not the server the window works with: losing this session does not
+    /// sign the window out.
+    aside: bool,
 }
 
 impl Api {
     pub fn new(base: &str, token: Option<String>) -> Self {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(20))).build();
-        Api { base: base.trim_end_matches('/').to_string(), token, agent: ureq::Agent::new_with_config(cfg), etags: Default::default() }
+        Api {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            agent: ureq::Agent::new_with_config(cfg),
+            etags: Default::default(),
+            aside: false,
+        }
+    }
+
+    /// A client for a place other than the one the window works with.
+    pub fn aside(base: &str, token: Option<String>) -> Self {
+        Api { aside: true, ..Api::new(base, token) }
     }
 
     /// The same client with a longer timeout, for requests where the
     /// server itself waits on the internet (font downloads).
     pub fn patient(&self, secs: u64) -> Api {
         let cfg = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(secs))).build();
-        Api { base: self.base.clone(), token: self.token.clone(), agent: ureq::Agent::new_with_config(cfg), etags: self.etags.clone() }
+        Api {
+            base: self.base.clone(),
+            token: self.token.clone(),
+            agent: ureq::Agent::new_with_config(cfg),
+            etags: self.etags.clone(),
+            aside: self.aside,
+        }
     }
 
     fn remember_etag(&self, path: &str, res: &Result<ureq::http::Response<ureq::Body>, ureq::Error>) {
@@ -50,7 +70,7 @@ impl Api {
         let mut map = self.etags.lock().unwrap_or_else(|e| e.into_inner());
         match r.headers().get("etag").and_then(|v| v.to_str().ok()) {
             Some(tag) => {
-                map.insert(path.to_string(), tag.to_string());
+                map.insert(path.to_string(), lvx_core::revision::plain(tag));
             }
             None => {
                 map.remove(path);
@@ -80,11 +100,11 @@ impl Api {
     /// The answer to a change that waits for approval.
     pub const PROPOSED: &str = "Отправлено на одобрение: изменение вступит в силу, когда его одобрит продюсер";
 
-    fn finish(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, String> {
+    fn finish(&self, res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, String> {
         let mut res = res.map_err(|e| format!("Нет связи с сервером: {e}"))?;
         let status = res.status().as_u16();
         let body = res.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())?;
-        if status == 401 {
+        if status == 401 && !self.aside {
             SESSION_LOST.store(true, Ordering::Release);
         }
         // kept as a proposal (approvals on): not applied, so not "saved"
@@ -106,7 +126,7 @@ impl Api {
         }
         let res = r.call();
         self.remember_etag(path, &res);
-        Self::finish(res)
+        self.finish(res)
     }
 
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
@@ -133,7 +153,7 @@ impl Api {
         if method == "PUT" {
             self.remember_etag(path, &res);
         }
-        let bytes = Self::finish(res)?;
+        let bytes = self.finish(res)?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -151,7 +171,7 @@ impl Api {
         }
         let response = r.send(json.as_str());
         let value = response.as_ref().ok().and_then(|r| r.headers().get(header)).and_then(|v| v.to_str().ok()).map(str::to_string);
-        Self::finish(response).map(|bytes| (bytes, value))
+        self.finish(response).map(|bytes| (bytes, value))
     }
 
     /// PUT of raw bytes (pictures).
@@ -160,7 +180,7 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        let out = Self::finish(r.send(bytes))?;
+        let out = self.finish(r.send(bytes))?;
         Ok(serde_json::from_slice(&out).unwrap_or(Value::Null))
     }
 
@@ -177,7 +197,7 @@ impl Api {
         if let Some(t) = &self.token {
             r = r.header("Authorization", format!("Bearer {t}"));
         }
-        let bytes = Self::finish(r.call())?;
+        let bytes = self.finish(r.call())?;
         Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
@@ -196,7 +216,7 @@ impl Api {
         }
         let res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
         if res.status().as_u16() >= 400 {
-            return Err(Self::finish(Ok(res)).err().unwrap_or_default());
+            return Err(self.finish(Ok(res)).err().unwrap_or_default());
         }
         Ok(res.into_body().into_with_config().limit(u64::MAX).reader())
     }
@@ -212,7 +232,7 @@ impl Api {
         let mut res = r.call().map_err(|e| format!("Нет связи с сервером: {e}"))?;
         let status = res.status().as_u16();
         if status >= 400 {
-            return Self::finish(Ok(res)).map(|_| ());
+            return self.finish(Ok(res)).map(|_| ());
         }
         let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
         let part = to.with_extension("part");
@@ -314,7 +334,40 @@ pub fn humanize(status: u16, msg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::humanize;
+    use super::{Api, humanize};
+
+    /// Behind a proxy that compresses answers (Caddy) the revision comes
+    /// back marked with the encoding; a save must name the server's own.
+    #[test]
+    fn a_save_through_a_compressing_proxy_names_the_real_revision() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = Api::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let server = std::thread::spawn(move || {
+            let mut heads = Vec::new();
+            for tag in ["\"0a1b-gzip\"", "\"2c3d-zstd\"", "\"4e5f\""] {
+                let (mut s, _) = listener.accept().unwrap();
+                let (mut head, mut buf) = (Vec::new(), [0u8; 4096]);
+                // the body of a save is `{}`
+                let whole = |h: &[u8]| if h.starts_with(b"PUT") { h.ends_with(b"\r\n\r\n{}") } else { h.ends_with(b"\r\n\r\n") };
+                while !whole(&head) {
+                    let n = s.read(&mut buf).unwrap();
+                    assert!(n > 0, "the request ended early");
+                    head.extend_from_slice(&buf[..n]);
+                }
+                heads.push(String::from_utf8(head).unwrap().to_lowercase());
+                write!(s, "HTTP/1.1 200 OK\r\nETag: {tag}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+            }
+            heads
+        });
+        let body = serde_json::json!({});
+        api.get::<serde_json::Value>("/doc").unwrap();
+        api.put("/doc", &body).unwrap();
+        api.put("/doc", &body).unwrap();
+        let heads = server.join().unwrap();
+        assert!(heads[1].contains("if-match: \"0a1b\"\r\n"), "{}", heads[1]);
+        assert!(heads[2].contains("if-match: \"2c3d\"\r\n"), "{}", heads[2]);
+    }
 
     #[test]
     fn known_validation_errors_are_in_russian() {

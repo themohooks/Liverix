@@ -186,6 +186,11 @@ thread_local! {
     static PUT_AWAY: std::cell::RefCell<std::collections::HashMap<String, PlateVideo>> = Default::default();
 }
 
+/// The scale of a video as its field shows it.
+pub fn percent(scale: f32) -> String {
+    fmt_num((scale * 1000.0).round() / 10.0)
+}
+
 /// Video fields of a plate (`None`: a shape plate).
 fn show_video(g: &Gfx, id: &str, video: Option<&PlateVideo>) {
     g.set_pv_on(video.is_some());
@@ -193,7 +198,7 @@ fn show_video(g: &Gfx, id: &str, video: Option<&PlateVideo>) {
     let blank = PlateVideo::new("");
     let v = video.or(away.as_ref()).unwrap_or(&blank);
     g.set_pv_path(s(v.path.clone()));
-    g.set_pv_scale(s(fmt_num((v.scale * 1000.0).round() / 10.0)));
+    g.set_pv_scale(s(percent(v.scale)));
     g.set_pv_mode(MODES.iter().position(|m| *m == v.mode).unwrap_or(0) as i32);
     g.set_pv_a(s(secs(v.mark_a_ms)));
     g.set_pv_b(s(secs(v.mark_b_ms)));

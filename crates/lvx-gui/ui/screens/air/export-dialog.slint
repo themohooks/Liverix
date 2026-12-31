@@ -1,0 +1,314 @@
+// Export of the air: today, an interval or a programme of the as-run log as
+// one video file. Shows what the stretch is made of before it starts: the
+// recording where there is one, else the items put together again.
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Dialog } from "../../components/dialog.slint";
+import { TextField } from "../../components/text-field.slint";
+import { DateField } from "../../components/date-field.slint";
+import { Select } from "../../components/select.slint";
+import { Checkbox, Radio } from "../../components/checkbox.slint";
+import { SegmentedButton } from "../../components/segmented-button.slint";
+import { Expander } from "../../components/expander.slint";
+import { LinearProgress } from "../../components/feedback.slint";
+import { Label } from "../../components/label.slint";
+import { Icon } from "../../components/icon.slint";
+import { FormatFields } from "../../components/format-fields.slint";
+import { AirExport } from "../../state/videos-state.slint";
+
+global Sources {
+    pure public function tint(source: string) -> color {
+        source == "recording" ? Theme.color.primary
+            : source == "log" ? Theme.color.tertiary
+            : source == "plan" ? Theme.color.secondary
+            : Theme.color.outline-variant
+    }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <string> source;
+    in property <string> text;
+    in property <string> time;
+    spacing: Theme.sp1;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Sources.tint(root.source);
+        }
+    }
+    Label {
+        text: root.text + " " + root.time;
+        type-style: Theme.body-small;
+        color: Theme.color.on-surface-variant;
+    }
+}
+
+component Clock inherits TextField {
+    width: 140px;
+    mono: true;
+    placeholder: "ЧЧ:ММ:СС";
+    container-color: Theme.color.surface-container-high;
+}
+
+export component AirExportDialog inherits Dialog {
+    open: AirExport.open;
+    dialog-width: 640px;
+    title: "Экспорт эфира";
+    text: "Часть эфира одним видеофайлом: из записи, а где записи нет — собранная заново по журналу или сетке. Вещание не прерывается.";
+    has-icon: true;
+    icon: Icons.movie;
+    actions: true;
+    primary-text: "Экспортировать";
+    primary-icon: Icons.movie;
+    primary-enabled: AirExport.ready;
+    error: AirExport.error;
+    dismissed => {
+        AirExport.open = false;
+    }
+    cancel => {
+        AirExport.open = false;
+    }
+    primary => {
+        AirExport.start();
+    }
+
+    SegmentedButton {
+        segments: [{ text: "Сегодня" }, { text: "Интервал" }, { text: "Передача из журнала" }];
+        selected <=> AirExport.range;
+        changed(i) => {
+            AirExport.range-changed(i);
+        }
+    }
+    if AirExport.range == 0: Label {
+        text: "С полуночи до этой минуты.";
+        type-style: Theme.body-medium;
+        color: Theme.color.on-surface-variant;
+    }
+    if AirExport.range == 1: HorizontalLayout {
+        spacing: Theme.sp3;
+        DateField {
+            horizontal-stretch: 1;
+            label: "Начало";
+            value: AirExport.from-date;
+            today: AirExport.today;
+            container-color: Theme.color.surface-container-high;
+            picked(t) => {
+                AirExport.date-picked("from", t);
+            }
+        }
+        Clock {
+            label: "Время";
+            text <=> AirExport.from-time;
+            error: AirExport.e-from;
+            edited => {
+                AirExport.time-edited();
+            }
+        }
+    }
+    if AirExport.range == 1: HorizontalLayout {
+        spacing: Theme.sp3;
+        DateField {
+            horizontal-stretch: 1;
+            label: "Конец";
+            value: AirExport.to-date;
+            today: AirExport.today;
+            container-color: Theme.color.surface-container-high;
+            picked(t) => {
+                AirExport.date-picked("to", t);
+            }
+        }
+        Clock {
+            label: "Время";
+            text <=> AirExport.to-time;
+            error: AirExport.e-to;
+            edited => {
+                AirExport.time-edited();
+            }
+        }
+    }
+    if AirExport.range == 2: HorizontalLayout {
+        spacing: Theme.sp3;
+        DateField {
+            width: 200px;
+            label: "День";
+            value: AirExport.log-date;
+            today: AirExport.today;
+            container-color: Theme.color.surface-container-high;
+            picked(t) => {
+                AirExport.date-picked("log", t);
+            }
+        }
+        Select {
+            horizontal-stretch: 1;
+            min-width: 0;
+            preferred-width: 400px;
+            label: "Передача";
+            container-color: Theme.color.surface-container-high;
+            options: AirExport.programmes;
+            current-index <=> AirExport.programme;
+            enabled: AirExport.programmes.length > 0;
+            supporting: AirExport.programmes-loading ? "Читаю журнал…"
+                : AirExport.programmes.length == 0 ? "В этот день передач в журнале нет"
+                : "Вместе с рекламой внутри передачи";
+            selected(i, _) => {
+                AirExport.programme-picked(i);
+            }
+        }
+    }
+
+    // what it is made of
+    Rectangle {
+        border-radius: Theme.radius-m;
+        background: Theme.color.surface-container;
+        VerticalLayout {
+            padding: Theme.sp3;
+            spacing: Theme.sp2;
+            Label {
+                text: AirExport.loading ? "Смотрю, что выходило…" : AirExport.summary != "" ? AirExport.summary : "Выберите отрезок эфира";
+                type-style: Theme.title-small;
+            }
+            if AirExport.loading: LinearProgress {
+                height: 4px;
+                indeterminate: true;
+            }
+            if AirExport.spans.length > 0: strip := Rectangle {
+                height: 12px;
+                border-radius: 6px;
+                clip: true;
+                background: Theme.color.outline-variant;
+                HorizontalLayout {
+                    for s in AirExport.spans: Rectangle {
+                        width: strip.width * s.share;
+                        background: Sources.tint(s.source);
+                    }
+                }
+            }
+            if AirExport.spans.length > 0: HorizontalLayout {
+                spacing: Theme.sp3;
+                alignment: start;
+                if AirExport.recorded != "": Legend {
+                    source: "recording";
+                    text: "Из записи";
+                    time: AirExport.recorded;
+                }
+                if AirExport.rebuilt != "": Legend {
+                    source: "log";
+                    text: "Собрать заново";
+                    time: AirExport.rebuilt;
+                }
+                if AirExport.planned != "": Legend {
+                    source: "plan";
+                    text: "По сетке";
+                    time: AirExport.planned;
+                }
+                if AirExport.missing != "": Legend {
+                    source: "missing";
+                    text: "Пропуск";
+                    time: AirExport.missing;
+                }
+            }
+            if AirExport.rebuilt != "" || AirExport.planned != "": Label {
+                text: "Собранное заново берёт нынешние файлы и графику и не повторяет ручные действия оператора.";
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+                wrap: word-wrap;
+            }
+            for w in AirExport.warnings: HorizontalLayout {
+                spacing: Theme.sp2;
+                VerticalLayout {
+                    alignment: start;
+                    Icon {
+                        size: Theme.icon-small;
+                        source: Icons.warning;
+                        tint: Theme.status.warning;
+                    }
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: w;
+                    type-style: Theme.body-small;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if AirExport.spans.length > 1: Expander {
+        title: "Состав";
+        summary: "частей: " + AirExport.spans.length;
+        open <=> AirExport.x-spans;
+        for s in AirExport.spans: HorizontalLayout {
+            spacing: Theme.sp2;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Sources.tint(s.source);
+                }
+            }
+            Label {
+                text: s.time;
+                mono: true;
+                type-style: Theme.body-small;
+            }
+            Label {
+                horizontal-stretch: 1;
+                text: s.title;
+                overflow: elide;
+                type-style: Theme.body-small;
+                color: Theme.color.on-surface-variant;
+            }
+        }
+    }
+
+    VerticalLayout {
+        Radio {
+            text: "Точно по времени, со сжатием заново";
+            checked: AirExport.mode == 0;
+            clicked => {
+                AirExport.mode = 0;
+            }
+        }
+        Radio {
+            text: AirExport.can-fast ? "Быстро, без перекодирования (края могут сдвинуться на пару секунд)" : "Быстро, без перекодирования (нужна запись всего отрезка)";
+            checked: AirExport.mode == 1;
+            enabled: AirExport.can-fast;
+            clicked => {
+                AirExport.mode = 1;
+            }
+        }
+    }
+    if AirExport.mode == 0: Expander {
+        title: "Формат видео";
+        summary: AirExport.format-summary;
+        open <=> AirExport.x-format;
+        FormatFields {
+            container-color: Theme.color.surface-container-high;
+            form <=> AirExport.f-format;
+            sizes: AirExport.sizes;
+            rates: AirExport.rates;
+            qualities: AirExport.qualities;
+            speeds: AirExport.speeds;
+            sounds: AirExport.sounds;
+            edited => {
+                AirExport.format-changed();
+            }
+        }
+    }
+    TextField {
+        label: "Название";
+        text <=> AirExport.title;
+        container-color: Theme.color.surface-container-high;
+        supporting: "Так будет называться файл";
+    }
+    Checkbox {
+        text: "Добавить в медиатеку";
+        checked <=> AirExport.to-library;
+    }
+}

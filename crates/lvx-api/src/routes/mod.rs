@@ -9,6 +9,7 @@
 //! | downloads from sites (yt-dlp) | [`download`] |
 //! | video editor (frames, render job) | [`edit`] |
 //! | playlists | [`playlists`] |
+//! | videos made of playlists, export of the air | [`export`] |
 //! | schedules, rules, graphics, channel config | [`config`] |
 //! | graphics render (draft preview) | [`render`] |
 //! | fonts for graphics | [`fonts`] |
@@ -16,6 +17,7 @@
 //! | as-run, statistics, logs | [`reports`] |
 //! | background jobs | [`jobs`] |
 //! | channel export / import | [`transfer`] |
+//! | moving a channel to a server, synchronisation | [`mirror`] |
 //! | server settings, backups, storage | [`server`] |
 //! | the project's shared media library | [`shared`] |
 //! | simulcast premieres of a channel | [`simulcast`] |
@@ -26,12 +28,14 @@ pub mod config;
 pub mod control;
 pub mod download;
 pub mod edit;
+pub mod export;
 pub mod files;
 pub mod fonts;
 pub mod guests;
 pub mod jobs;
 pub mod journal;
 pub mod library;
+pub mod mirror;
 pub mod monitor;
 pub mod play;
 pub mod playlists;
@@ -65,6 +69,18 @@ pub fn router(state: AppState) -> Router {
         .route("/", put(status::update_channel).delete(status::delete_channel))
         .route("/duplicate", post(status::duplicate_channel))
         .route("/export", post(transfer::export))
+        .route("/mirror", get(mirror::manifest).put(mirror::write).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/read", post(mirror::read).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/files", post(mirror::files).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route("/mirror/file", get(mirror::file))
+        .route("/mirror/air", get(mirror::get_air).put(mirror::put_air).layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)))
+        .route(
+            "/mirror/remote",
+            get(mirror::get_remote)
+                .put(mirror::put_remote)
+                .delete(mirror::delete_remote)
+                .layer(axum::extract::DefaultBodyLimit::max(mirror::MAX_BODY)),
+        )
         .route("/status", get(status::status))
         .route("/avatar.png", get(avatar::get))
         .route(
@@ -117,6 +133,15 @@ pub fn router(state: AppState) -> Router {
         .route("/playlists/{pl}/move", post(playlists::move_entry))
         .route("/playlists/{pl}/m3u", get(playlists::export_m3u).post(playlists::import_m3u))
         .route("/playlists/{pl}/preview", get(playlists::preview))
+        .route("/videos", get(export::list).post(export::create))
+        .route("/videos/{video}", get(export::get_one).put(export::replace).delete(export::remove))
+        .route("/videos/{video}/plan", get(export::plan).post(export::plan_draft))
+        .route("/videos/{video}/frame.jpg", get(export::frame).post(export::frame_draft))
+        .route("/videos/{video}/render", post(export::render))
+        .route("/export/air", post(export::air))
+        .route("/export/air/preview", post(export::air_preview))
+        .route("/exports", get(export::files))
+        .route("/exports/{file}", get(export::download).delete(export::delete_file))
         .route("/smart/preview", post(playlists::preview_query))
         .route("/schedules", get(config::get_schedules).put(config::put_schedules))
         .route("/rules", get(config::get_rules).put(config::put_rules))

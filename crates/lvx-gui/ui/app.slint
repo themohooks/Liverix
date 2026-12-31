@@ -21,15 +21,18 @@ import { Dl } from "state/download-state.slint";
 import { Ved } from "state/editor-state.slint";
 import { Auto } from "state/automation-state.slint";
 import { Chan } from "state/channels-state.slint";
+import { Mirror } from "state/mirror-state.slint";
 import { Jobs } from "state/jobs-state.slint";
 import { ServerFiles } from "state/server-files-state.slint";
 import { Src } from "state/sources-state.slint";
+import { Videos, AirExport } from "state/videos-state.slint";
 import { Picker } from "state/picker-state.slint";
 import { Air } from "state/air-state.slint";
 import { Lib } from "state/library-state.slint";
 import { AppBar } from "shell/app-bar.slint";
 import { NewChannelDialog } from "shell/new-channel-dialog.slint";
 import { EncoderErrorDialog } from "shell/encoder-error-dialog.slint";
+import { MirrorDialog } from "shell/mirror-dialog.slint";
 import { ChannelsDialog, ChannelFormDialog } from "shell/channels-dialog.slint";
 import { ChannelExportDialog, ChannelImportDialog } from "shell/channel-archive-dialog.slint";
 import { JobsDialog } from "shell/jobs-dialog.slint";
@@ -43,6 +46,9 @@ import { MaintenanceDialog } from "screens/air/maintenance-dialog.slint";
 import { Gallery } from "screens/gallery/gallery.slint";
 import { AirScreen } from "screens/air/air.slint";
 import { PlaylistsScreen } from "screens/playlists/playlists.slint";
+import { VideosScreen } from "screens/videos/videos.slint";
+import { CreateVideoDialog } from "screens/videos/create-dialog.slint";
+import { AirExportDialog } from "screens/air/export-dialog.slint";
 import { CreatePlaylistDialog } from "screens/playlists/create-dialog.slint";
 import { LibraryScreen } from "screens/library/library.slint";
 import { ImportDialog } from "screens/library/import-dialog.slint";
@@ -70,7 +76,8 @@ import { ScenesScreen } from "screens/scenes/scenes.slint";
 import { AutomationEditor } from "screens/automation/editor-dialog.slint";
 import { WelcomeScreen } from "screens/welcome/welcome.slint";
 
-export { FormChoices } from "components/name-id-fields.slint";
+export { ClockInput, ClockTime } from "components/time-field.slint";
+export { FormChoices, PickOption } from "components/name-id-fields.slint";
 export { Theme, ThemeMode } from "theme/tokens.slint";
 export { App, StatusInfo } from "state/app-state.slint";
 export { Air, NowInfo, NextInfo, QueueRow, MediaPick, GfxRow, LogRow } from "state/air-state.slint";
@@ -90,11 +97,13 @@ export { Stats, StatRow, Kpi, SysCard, SysProc, SysLine } from "state/stats-stat
 export { Src, OutRow, Fact } from "state/sources-state.slint";
 export { Settings, KeyBind, InfoLine, SettingsHit } from "state/settings-state.slint";
 export { Upd } from "state/update-state.slint";
+export { Mirror, MirrorConflict } from "state/mirror-state.slint";
 export { Chan, ChannelRow, OtherChannel, PlaceGroup } from "state/channels-state.slint";
 export { Jobs, JobRow } from "state/jobs-state.slint";
 export { ServerFiles, ServerEntry } from "state/server-files-state.slint";
 export { Picker, PickRow } from "state/picker-state.slint";
 export { Scenes, SceneItemRow, MusicRow, TrackRow, SceneGfxRow } from "state/scenes-state.slint";
+export { Videos, AirExport, VideoRow, VideoItemRow, VideoRuleRow, ExportRow, SpanRow, FormatForm } from "state/videos-state.slint";
 export { NotifyWindow, Popups, NoticeRow } from "shell/notify-window.slint";
 export { CrashWindow } from "shell/crash-window.slint";
 export { ConnectWindow, SavedServer } from "shell/connect-window.slint";
@@ -121,8 +130,8 @@ export component AppWindow inherits Window {
     in-out property <length> theme-origin-y;
     in-out property <length> theme-radius;
 
-    // below this width the drawer collapses into a rail; updated on resize
-    // (a plain binding would loop through the window's layout constraints)
+    // Responsive content breakpoints. Navigation width is a user preference.
+    // A plain binding here would loop through the window's layout constraints.
     property <bool> narrow: false;
     property <bool> tight: false;
     property <bool> roomy: false;
@@ -189,9 +198,9 @@ export component AppWindow inherits Window {
                 NavRail {
                     items: App.nav-items;
                     current: App.section;
-                    expanded: App.nav-expanded && !root.narrow;
+                    expanded <=> App.nav-expanded;
                     unsaved(id) => {
-                        id == "playlists" ? Pl.dirty : id == "schedule" ? Grid.dirty : id == "graphics" ? Gfx.dirty
+                        id == "playlists" ? Pl.dirty : id == "videos" ? Videos.dirty : id == "schedule" ? Grid.dirty : id == "graphics" ? Gfx.dirty
                             : id == "scenes" ? Scenes.dirty || (Rules.dirty && Rules.scope == "scenes")
                             : id == "rules" ? Rules.dirty && Rules.scope != "scenes" : false
                     }
@@ -199,7 +208,6 @@ export component AppWindow inherits Window {
                         root.go(id);
                     }
                     expanded-changed(v) => {
-                        App.nav-expanded = v;
                         App.nav-expanded-changed(v);
                     }
                 }
@@ -220,6 +228,7 @@ export component AppWindow inherits Window {
                     }
                     if App.section == "air": AirScreen { }
                     if App.section == "playlists": PlaylistsScreen { }
+                    if App.section == "videos": VideosScreen { }
                     if App.section == "library": LibraryScreen { }
                     if App.section == "scenes": ScenesScreen { }
                     if App.section == "schedule": ScheduleScreen { }
@@ -251,6 +260,10 @@ export component AppWindow inherits Window {
 
     if Pl.create-open: CreatePlaylistDialog { }
 
+    if Videos.create-open: CreateVideoDialog { }
+
+    if AirExport.open: AirExportDialog { }
+
     if Lib.import-open: ImportDialog { }
     if Lib.watch-open: WatchDialog { }
     if Lib.shared-open: SharedDialog { }
@@ -281,6 +294,8 @@ export component AppWindow inherits Window {
     if Chan.form == "export": ChannelExportDialog { }
 
     if Chan.form == "import": ChannelImportDialog { }
+
+    if Mirror.open: MirrorDialog { }
 
     if Jobs.open: JobsDialog { }
 

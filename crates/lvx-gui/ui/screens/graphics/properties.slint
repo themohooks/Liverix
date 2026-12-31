@@ -128,7 +128,9 @@ export component PropertiesPanel inherits Rectangle {
                             Field { min-width: 56px; label: "X"; text <=> Gfx.p-x; mono: true; }
                             Field { min-width: 56px; label: "Y"; text <=> Gfx.p-y; mono: true; }
                         }
-                        HorizontalLayout {
+                        // a plate over a video is as large as the video
+                        if Gfx.p-kind == 7 && Gfx.pv-on: Field { label: "Масштаб видео, %"; text <=> Gfx.pv-scale; mono: true; }
+                        if !(Gfx.p-kind == 7 && Gfx.pv-on): HorizontalLayout {
                             spacing: Theme.sp2;
                             Field { min-width: 56px; label: "Ширина"; text <=> Gfx.p-w; placeholder: "авто"; mono: true; }
                             Field { min-width: 56px; label: "Высота"; text <=> Gfx.p-h; placeholder: "авто"; mono: true; }

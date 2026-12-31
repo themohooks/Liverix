@@ -41,7 +41,7 @@ pub fn connect(g: &Scenes) {
     g.on_open_graphics(|| {
         with(|c| {
             if let Some(id) = c.scenes.selected.clone() {
-                super::super::graphics::scope::open_scene(c, id);
+                super::super::graphics::scope::open(c, super::super::graphics::scope::Scope::Scene(id));
             }
         })
     });
@@ -92,13 +92,17 @@ pub fn show(c: &mut Ctx) {
 fn summary(g: Option<&GraphicsConfig>) -> String {
     let Some(g) = g.filter(|g| !g.elements.is_empty()) else { return "Своей графики у сцены нет.".into() };
     let on = g.rules.iter().filter(|r| r.enabled).count();
-    format!("Своя графика: элементов — {}, правил показа — {on}.", g.elements.len())
+    let always = match g.without_rules().count() {
+        0 => String::new(),
+        n => format!(" Без правил — {n}: видны всю сцену."),
+    };
+    format!("Своя графика: элементов — {}, правил показа — {on}.{always}", g.elements.len())
 }
 
 /// Change the channel graphics and save them.
 fn change(c: &mut Ctx, done: &'static str, f: impl FnOnce(&mut GraphicsConfig)) {
     // the editor's unsaved draft of the channel graphics would overwrite it
-    if c.gfx.scope.is_none() && c.gfx.dirty() {
+    if c.gfx.scope == super::super::graphics::scope::Scope::Channel && c.gfx.dirty() {
         c.toast("Сначала сохраните или сбросьте изменения на экране графики", true);
         return;
     }

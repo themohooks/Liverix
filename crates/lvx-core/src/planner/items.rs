@@ -16,6 +16,8 @@ where
     /// Place already decided items first, retimed sequentially from `from`.
     pub(super) fn push_prefix(&mut self, req: &PlanRequest) {
         let mut t = req.from;
+        // not on air yet: these stand in the plan, not in the aired state
+        let aired = self.st.jingles.clone();
         for it in &req.prefix {
             let mut it = it.clone();
             it.start = t;
@@ -25,9 +27,13 @@ where
             }
             t = it.end();
             self.hist.planned.record(&it.media, it.start);
+            if let Some(rule) = &it.rule {
+                self.remember_turn(&it.uid, rule);
+            }
             self.st.commit(&it);
             self.out.push(it);
         }
+        self.st.jingles = aired;
     }
 
     pub(super) fn item_for(&mut self, m: &'a MediaItem, origin: Origin, t: WallTime) -> RundownItem {

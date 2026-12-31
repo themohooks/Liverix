@@ -3,9 +3,9 @@
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
-use tokio::process::{Child, ChildStdout};
+use tokio::process::{Child, ChildStdout, Command};
 
-use super::command;
+use super::{background_command, command};
 use super::stderr::{LastError, spawn_reader};
 use crate::error::{MediaError, Result};
 
@@ -18,7 +18,16 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn spawn(ffmpeg: &str, args: &[String], label: &str) -> Result<Self> {
-        let mut child = command(ffmpeg)
+        Self::start(command(ffmpeg), ffmpeg, args, label)
+    }
+
+    /// For work besides the broadcast: does not take the processor from it.
+    pub fn spawn_background(ffmpeg: &str, args: &[String], label: &str) -> Result<Self> {
+        Self::start(background_command(ffmpeg), ffmpeg, args, label)
+    }
+
+    fn start(mut cmd: Command, ffmpeg: &str, args: &[String], label: &str) -> Result<Self> {
+        let mut child = cmd
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

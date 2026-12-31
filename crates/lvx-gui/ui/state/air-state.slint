@@ -71,6 +71,7 @@ export struct ItemDetail {
 
 // One row of the queue / rundown.
 export struct QueueRow {
+    can-montage: bool,
     uid: string,
     // library media id ("" for gaps / slates)
     media: string,
@@ -159,7 +160,7 @@ export global Air {
     // not resized by hand yet: the queue grows with the window
     in-out property <bool> side-auto: true;
 
-    // "start", "stop", "skip", "restart", "manual-on", "manual-off", "clear-queue"
+    // "start", "stop", "skip", "restart", "restart-schedule", "manual-on", "manual-off", "clear-queue"
     callback transport(string);
     // rewind the item on air: to a fraction of it, or by seconds
     callback seek-to(float);

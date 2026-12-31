@@ -195,7 +195,7 @@ pub fn parse(v: &Value, url: &str) -> Result<LinkInfo, String> {
 pub fn format_args(quality: &str) -> Vec<String> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     if quality == "audio" {
-        return v(&["-f", "ba/b/bv*", "-x", "--audio-format", "m4a"]);
+        return v(&["-f", "ba/bestaudio*", "-x", "--audio-format", "m4a"]);
     }
     let height = quality.strip_prefix('h').and_then(|h| h.parse::<u32>().ok());
     let sort = match height {
@@ -203,19 +203,15 @@ pub fn format_args(quality: &str) -> Vec<String> {
         None => "res,fps,vcodec:h264,acodec:aac".into(),
     };
     // a video-only or single-stream result is better than "format not available"
-    v(&["-f", "bv*+ba/b/bv*/ba", "-S", &sort, "--merge-output-format", "mp4/mkv"])
+    v(&["-f", "bv*+ba/b/b*", "-S", &sort, "--merge-output-format", "mp4/mkv"])
 }
 
 /// Arguments for the second attempt after "Requested format is not
-/// available": no format selection (yt-dlp's own default) and the other
-/// YouTube clients, which often expose formats the default one hides.
+/// available": use other compatible YouTube clients and keep the format
+/// selector broad enough to accept standalone video and audio streams.
 pub fn fallback_args(quality: &str) -> Vec<String> {
     let mut a = vec!["--extractor-args".to_string(), "youtube:player_client=default,tv,web_safari,mweb".to_string()];
-    if quality == "audio" {
-        a.extend(["-x", "--audio-format", "m4a"].map(String::from));
-    } else {
-        a.extend(["--merge-output-format", "mp4/mkv"].map(String::from));
-    }
+    a.extend(format_args(quality));
     a
 }
 
@@ -232,7 +228,8 @@ pub fn bot_check_args() -> Vec<String> {
 
 /// Whether yt-dlp failed because no format matched.
 pub fn is_format_error(message: &str) -> bool {
-    message.contains("Requested format is not available")
+    let message = message.to_ascii_lowercase();
+    message.contains("requested format is not available") || message.contains("no video formats found")
 }
 
 /// A valid quality id (the rest of the request goes to yt-dlp as is).
@@ -301,7 +298,7 @@ mod tests {
 
     #[test]
     fn quality_arguments() {
-        assert_eq!(format_args("audio")[..2], ["-f", "ba/b/bv*"]);
+        assert_eq!(format_args("audio")[..2], ["-f", "ba/bestaudio*"]);
         assert!(is_format_error("ERROR: Requested format is not available. Use --list-formats"));
         assert!(is_bot_check("[youtube] x: Sign in to confirm you\u{2019}re not a bot. This helps protect our community."));
         assert!(!is_bot_check("[youtube] x: Sign in to confirm your age"));

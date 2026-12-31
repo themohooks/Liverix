@@ -25,6 +25,7 @@ export component EditorDialog inherits Dialog {
         }
     }
     open: Ved.open;
+    changed open => { if !Ved.open { Ved.play-stop(); } }
     title: "Монтаж: " + Ved.media-title;
     dialog-width: 1120px;
     dismissed => {
@@ -37,7 +38,7 @@ export component EditorDialog inherits Dialog {
             horizontal-stretch: 1;
             spacing: Theme.sp2;
             EditorCanvas {
-                height: clamp(root.height - 540px, 180px, 520px);
+                height: clamp(root.height - 576px, 180px, 520px);
             }
 
         }

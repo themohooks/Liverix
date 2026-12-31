@@ -9,7 +9,11 @@ use crate::rules::{AdBreak, MatchCtx};
 use crate::rundown::{PlanWarning, RundownItem, WarningKind};
 use crate::schedule::Block;
 
-use super::{PlanInput, PlanState};
+use super::jingles::Turn;
+use super::{PLAN_SEQ, PlanInput, PlanState};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
 
 /// The planner: one instance per planning pass.
 pub(super) struct Planner<'a, 'h> {
@@ -25,6 +29,16 @@ pub(super) struct Planner<'a, 'h> {
     pub(super) uid_base: String,
     /// Start of the next fixed-time block after the one being filled.
     pub(super) next_fixed: Option<WallTime>,
+    /// A video of its own: no slate ever pads it, and the grid is only
+    /// looked at.
+    pub(super) video: bool,
+    /// Items before this index end at a fixed start: they do not move.
+    pub(super) settled: usize,
+    /// Whose turn it was before each planned rule item, by item uid.
+    pub(super) turns: HashMap<String, Turn>,
+    /// Playback orders worked out in this pass, by playlist (its address:
+    /// the input does not move) and cycle.
+    pub(super) orders: HashMap<(*const Playlist, u64), Rc<[usize]>>,
 }
 
 /// A block occurrence being planned.
@@ -73,6 +87,25 @@ impl<'a, 'h> Planner<'a, 'h>
 where
     'a: 'h,
 {
+    /// A fresh pass; `seed` tells its random picks from those of others.
+    pub(super) fn new(inp: &'a PlanInput<'a>, state: &PlanState, seed: &[&str], uid_base: String) -> Self {
+        Planner {
+            inp,
+            st: state.clone(),
+            hist: Overlay::new(inp.history),
+            rng: Rng::derive(inp.seed, seed),
+            out: Vec::new(),
+            warnings: Vec::new(),
+            seq: 0,
+            next_fixed: None,
+            video: false,
+            settled: 0,
+            turns: HashMap::new(),
+            orders: HashMap::new(),
+            uid_base: format!("{uid_base}-{}", PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
+        }
+    }
+
     pub(super) fn warn(&mut self, kind: WarningKind, at: Option<WallTime>, msg: impl Into<String>) {
         self.warnings.push(PlanWarning { kind, at, message: msg.into() });
     }

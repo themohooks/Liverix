@@ -1,3 +1,4 @@
+import { FolderSelect } from "../../components/folder-select.slint";
 // Side sheet for editing media metadata, with inline validation. Tabs:
 // Основное (what it is, where it lives, how loud), Показ (picture
 // adjustments, timecode marks), Права (dates, channels, contract), Файл
@@ -91,11 +92,10 @@ export component MediaEditSheet inherits SideSheet {
             container-color: Theme.color.surface-container-low;
         }
     }
-    if root.tab == 0: Select {
+    if root.tab == 0: FolderSelect {
         label: "Папка";
         options: Lib.folder-options;
         current-index <=> Lib.e-folder;
-        container-color: Theme.color.surface-container-low;
     }
     if root.tab == 0: HorizontalLayout {
         spacing: Theme.sp3;

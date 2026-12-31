@@ -112,7 +112,8 @@ pub fn sweep(p: &Places, cfg: &RetentionConfig, now: SystemTime) -> Removed {
                 out.remove(path, m.len());
             }
         });
-        remove_empty_dirs(&p.cache);
+        // a folder just made is waiting for its first file
+        remove_empty_dirs(&p.cache, now.checked_sub(FRESH_DIR));
     }
     out
 }
@@ -121,7 +122,7 @@ pub fn sweep(p: &Places, cfg: &RetentionConfig, now: SystemTime) -> Removed {
 pub fn clear_cache(cache: &Path) -> Removed {
     let mut out = Removed::default();
     walk(cache, &mut |path, m| out.remove(path, m.len()));
-    remove_empty_dirs(cache);
+    remove_empty_dirs(cache, None);
     out
 }
 
@@ -138,13 +139,20 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path, &std::fs::Metadata)) {
     }
 }
 
-/// Empty folders below `dir` (the folder itself stays).
-fn remove_empty_dirs(dir: &Path) {
+/// Empty folders changed later than this are left alone by the sweep.
+const FRESH_DIR: Duration = Duration::from_secs(600);
+
+/// Empty folders below `dir` (the folder itself stays), those last changed
+/// before `limit` when given.
+fn remove_empty_dirs(dir: &Path, limit: Option<SystemTime>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            remove_empty_dirs(&e.path());
-            let _ = std::fs::remove_dir(e.path());
+            let old = limit.is_none_or(|l| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < l));
+            remove_empty_dirs(&e.path(), limit);
+            if old {
+                let _ = std::fs::remove_dir(e.path());
+            }
         }
     }
 }
@@ -217,6 +225,19 @@ mod tests {
         for kept in [&new_asrun, &other, &new_log, &new_thumb, &backup] {
             assert!(kept.exists(), "{}", kept.display());
         }
+    }
+
+    #[test]
+    fn a_folder_just_made_stays_until_it_is_old() {
+        let t = tempfile::tempdir().unwrap();
+        let p = places(t.path());
+        let dir = p.cache.join("thumbs/main");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = RetentionConfig { cache_days: 1, ..Default::default() };
+        sweep(&p, &cfg, SystemTime::now());
+        assert!(dir.exists());
+        sweep(&p, &cfg, SystemTime::now() + Duration::from_secs(3600));
+        assert!(!dir.exists());
     }
 
     #[test]

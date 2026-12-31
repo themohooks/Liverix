@@ -11,29 +11,21 @@ impl<'a, 'h> Planner<'a, 'h>
 where
     'a: 'h,
 {
-    /// Enabled rules with a matching trigger and conditions, ordered by
-    /// priority; only the highest of each group survives.
+    /// Enabled rules with a matching trigger and conditions, in the order
+    /// they get their turn (see [`Self::order_rules`]).
     pub(super) fn firing_rules(&self, trig: impl Fn(&InsertionRule) -> bool, ctx: &MatchCtxOwned) -> Vec<&'a InsertionRule> {
         let mctx = ctx.as_ctx();
         let mut v: Vec<&'a InsertionRule> =
             self.inp.rules.rules.iter().filter(|r| r.enabled && trig(r) && r.conditions.matches(&mctx)).collect();
-        v.sort_by_key(|r| std::cmp::Reverse(r.priority));
-        let mut seen_groups: Vec<&str> = Vec::new();
-        v.retain(|r| match &r.group {
-            Some(g) if seen_groups.contains(&g.as_str()) => false,
-            Some(g) => {
-                seen_groups.push(g);
-                true
-            }
-            None => true,
-        });
+        self.order_rules(&mut v);
         v
     }
 
-    /// Insert the rule's media at `t` (advancing `t`).
-    pub(super) fn apply_rule(&mut self, r: &'a InsertionRule, t: &mut WallTime, inst: Option<&Inst<'a>>) {
+    /// Insert the rule's media at `t` (advancing `t`), unless its
+    /// probability or an empty source says no. Returns whether it did.
+    pub(super) fn insert_rule(&mut self, r: &'a InsertionRule, t: &mut WallTime, inst: Option<&Inst<'a>>) -> bool {
         if r.probability < 1.0 && self.rng.next_f64() >= r.probability {
-            return;
+            return false;
         }
         let before = self.out.len();
         match &r.action {
@@ -77,9 +69,10 @@ where
                 let end_at = match until {
                     Some(u) => {
                         let limit = max.unwrap_or(crate::rules::SCENE_UNTIL_MAX).ms();
-                        match u.end_for(*t, self.next_fixed) {
+                        let next = if self.video { self.next_on_grid(*t) } else { self.next_fixed };
+                        match u.end_for(*t, next) {
                             Some(e) if crate::diff_ms(e, *t) >= 1000 && crate::diff_ms(e, *t) <= limit => Some(e),
-                            _ => return,
+                            _ => return false,
                         }
                     }
                     None => None,
@@ -98,15 +91,17 @@ where
             InsertAction::AdBreak { ad_break } => {
                 let Some(brk) = self.inp.rules.ad_break(ad_break) else {
                     self.warn(WarningKind::Config, Some(*t), format!("rule '{}' references unknown ad break '{ad_break}'", r.id));
-                    return;
+                    return false;
                 };
                 let items = self.build_ad_break(brk, *t, Some(&r.id), r.optional, r.priority);
                 *t = self.push_ad_items(items, *t, inst, r.skip_on_manual);
             }
         }
-        if self.out.len() > before {
+        let placed = self.out.len() > before;
+        if placed {
             self.st.rule_last_fired.insert(r.id.clone(), self.out[before].start);
         }
+        placed
     }
 
     fn media_list(&self, ids: &[String]) -> Vec<&'a MediaItem> {

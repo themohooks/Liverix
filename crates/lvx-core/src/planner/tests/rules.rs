@@ -51,8 +51,9 @@ fn category_triggers_and_conditions() {
     fx.mode = PlanMode::Sequential { playlist: "main".into() };
     fx.rules.rules.push(jingle_rule("b", Trigger::BeforeCategory { category: "films".into() }, &["before"]));
     fx.rules.rules.push(jingle_rule("a", Trigger::AfterCategory { category: "news".into() }, &["after"]));
-    let r = fx.plan(at(10, 0), at(10, 20));
-    assert_eq!(&ids(&r)[..4], ["n1", "after", "before", "f1"]);
+    let r = fx.plan(at(10, 0), at(10, 35));
+    // one jingle at the junction, the rules take turns
+    assert_eq!(&ids(&r)[..6], ["n1", "after", "f1", "n1", "before", "f1"]);
 }
 
 #[test]
@@ -108,7 +109,8 @@ fn block_bookends_and_start_rule() {
     fx.blocks.push(b);
     fx.rules.rules.push(jingle_rule("ident", Trigger::BlockStart, &["id"]));
     let r = fx.plan(at(6, 0), at(6, 10));
-    assert_eq!(&ids(&r)[..4], ["intro", "id", "a", "outro"]);
+    // the intro is the jingle of this junction
+    assert_eq!(&ids(&r)[..3], ["intro", "a", "outro"]);
 }
 
 #[test]

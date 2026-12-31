@@ -4,9 +4,11 @@
 //! * [`worker`] — runs requests on background threads, delivers [`Msg`]s
 //! * [`poller`] — periodic status / rundown / preview refresh
 //! * [`events`] — WebSocket event stream
+//! * [`mirror`] — a channel on this computer and its copy on a server
 
 pub mod api;
 pub mod events;
+pub mod mirror;
 pub mod poller;
 pub mod upload;
 pub mod worker;

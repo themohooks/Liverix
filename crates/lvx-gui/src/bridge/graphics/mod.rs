@@ -9,7 +9,7 @@
 //! * [`plate_editor`] — the advanced plate editor (preview, styles)
 //! * [`guests`] — guests put into plates
 //! * [`presets`] — ready-made elements of the "add graphics" dialog
-//! * [`scope`] — the channel graphics or the own graphics of a scene
+//! * [`scope`] — the channel graphics or the own graphics of a scene or a video
 
 mod design;
 mod fonts;
@@ -81,6 +81,8 @@ pub struct GraphicsState {
     templates: Vec<Template>,
     /// Selected text line of a plate.
     field: usize,
+    /// Plate videos whose size was asked for (`ask_videos`).
+    videos_asked: HashSet<String>,
     /// The plate editor's video details and playing.
     pe: plate_editor::EditorState,
     fonts: fonts::FontList,
@@ -91,7 +93,7 @@ pub struct GraphicsState {
     /// Layer ids of `add-layer-names` (the new-layer entry after them).
     add_layer_ids: Vec<i32>,
     /// Scene whose own graphics are edited (`None`: the channel's).
-    pub(crate) scope: Option<String>,
+    pub(crate) scope: scope::Scope,
     /// Drafts drawn in this process when the project is on this computer.
     local: local::LocalRender,
     /// The graphics last sent to be saved: the server may put copies of
@@ -405,8 +407,60 @@ fn canvas_item(c: &Ctx, i: usize, e: &Element, on: &[String]) -> CanvasItem {
     }
 }
 
+/// A plate over a video is as large as the video: ask the server for the
+/// sizes not known yet, then lay the canvas out again.
+fn ask_videos(c: &mut Ctx) {
+    let ch = c.model.ch();
+    if ch.is_empty() {
+        return;
+    }
+    let paths: Vec<String> = c
+        .gfx
+        .draft
+        .iter()
+        .flat_map(|d| &d.elements)
+        .filter_map(|e| match &e.kind {
+            ElementKind::Plate { video: Some(v), .. } => Some(v.path.trim().to_string()).filter(|p| !p.is_empty()),
+            _ => None,
+        })
+        .collect();
+    for path in paths {
+        if !c.gfx.videos_asked.insert(path.clone()) {
+            continue;
+        }
+        let url = format!("/channels/{ch}/graphics/video?path={}", fonts::encode(&path));
+        c.worker.spawn(move |api| {
+            let about = api.get::<plate_editor::VideoAbout>(&url);
+            Ok(Msg::Apply(Box::new(move |c: &mut Ctx| {
+                // unreadable: the editor tells about it, the box stays an estimate
+                if let Ok(v) = about {
+                    video_size_known(c, &path, v.size());
+                }
+            })))
+        });
+    }
+}
+
+/// The size of a plate's video was read: its box and the planes drawn for
+/// the old one are out of date.
+fn video_size_known(c: &mut Ctx, path: &str, size: (u32, u32)) {
+    c.gfx.videos_asked.insert(path.to_string());
+    if !placement::set_video_size(path, size) {
+        return;
+    }
+    for i in 0..c.gfx.draft.as_ref().map_or(0, |d| d.elements.len()) {
+        update_item(c, i);
+    }
+    // a render under way was asked with the old box
+    c.gfx.render_ticket = 0;
+    c.gfx.rendering = false;
+    invalidate_layers(c);
+    schedule_render(c);
+}
+
 /// Everything except the property fields.
 pub fn refresh(c: &mut Ctx) {
+    ask_videos(c);
     scope::show(c);
     let Some(ui) = c.window() else { return };
     let g = ui.global::<Gfx>();
@@ -610,6 +664,9 @@ fn pos_fields(c: &Ctx, e: &Element) {
     g.set_p_y(s(fmt_num(e.placement.y)));
     g.set_p_w(s(opt_num(e.placement.width)));
     g.set_p_h(s(opt_num(e.placement.height)));
+    if let ElementKind::Plate { video: Some(v), .. } = &e.kind {
+        g.set_pv_scale(s(design::percent(v.scale)));
+    }
 }
 
 fn swatches(c: &Ctx) {
@@ -827,6 +884,7 @@ fn props_changed(c: &mut Ctx) {
     g.set_prop_errors(s(errors.borrow().join(" · ")));
     swatches(c);
     mutate(c, Some("props"), move |cfg| cfg.elements[i] = e);
+    ask_videos(c);
     update_item(c, i);
     flags(c);
 }
@@ -912,7 +970,14 @@ fn drag_move(c: &mut Ctx, i: usize, handle: i32, dx: f32, dy: f32, shift: bool, 
         _ => (dx, dy),
     };
     let (mut r, mut vg, mut hg) = (Rect { x: d.start.x + dx, y: d.start.y + dy, ..d.start }, vec![], vec![]);
-    if handle >= 0 {
+    // a video plate has no size of its own: its handles change the scale
+    let video = d.before.elements.get(i).and_then(placement::sized_video).filter(|_| handle >= 0).map(|v| v.scale);
+    let mut scale = None;
+    if let Some(from) = video {
+        let (box_, next) = placement::rescale(d.start, handle, dx, dy, from, ctrl);
+        r = box_;
+        scale = Some(next);
+    } else if handle >= 0 {
         r = placement::resize_with(d.start, handle, dx, dy, 8.0, shift, ctrl);
     } else if snap && !ctrl {
         let s = placement::snap(r, fw, fh, 8.0, g.get_grid().then(|| formats::grid_step(fw, fh)));
@@ -923,7 +988,11 @@ fn drag_move(c: &mut Ctx, i: usize, handle: i32, dx: f32, dy: f32, shift: bool, 
     let resized = handle >= 0;
     let region = d.region;
     if let Some(e) = c.gfx.draft.as_mut().and_then(|d| d.elements.get_mut(i)) {
-        if resized {
+        if let (Some(next), ElementKind::Plate { video: Some(v), .. }) = (scale, &mut e.kind) {
+            v.scale = next;
+            e.placement.width = None;
+            e.placement.height = None;
+        } else if resized {
             e.placement.width = Some(r.w.round());
             e.placement.height = Some(r.h.round());
         }
@@ -937,7 +1006,8 @@ fn drag_move(c: &mut Ctx, i: usize, handle: i32, dx: f32, dy: f32, shift: bool, 
     }
     // A ready selection plane follows the pointer locally. The exact server
     // snapshot is requested on release; no PNG roundtrip per mouse event.
-    if !has_edit_layer(c) || c.gfx.pending_web {
+    // A new scale means decoding the whole video again: once, on release.
+    if (!has_edit_layer(c) || c.gfx.pending_web) && scale.is_none() {
         schedule_render(c);
     }
 }
@@ -1262,9 +1332,14 @@ fn toggle_flag(c: &mut Ctx, i: usize, hidden: bool) {
 
 fn live(c: &mut Ctx, action: &str) {
     let Some(id) = c.gfx.selected.and_then(|i| c.gfx.draft.as_ref().and_then(|d| d.elements.get(i))).map(|e| e.id.clone()) else { return };
-    if c.gfx.scope.is_some() {
-        c.toast("Графика сцены показывается сама, пока сцена в эфире — по своим правилам", false);
-        return;
+    match c.gfx.scope {
+        scope::Scope::Channel => {}
+        scope::Scope::Scene(_) => {
+            return c.toast("Графика сцены показывается сама, пока сцена в эфире: по своим правилам, а без правил — всю сцену", false);
+        }
+        scope::Scope::Video(_) => {
+            return c.toast("Графика ролика показывается только в самом ролике: по своим правилам, а без правил — весь ролик", false);
+        }
     }
     if c.gfx.saved.as_ref().is_some_and(|s| !s.elements.iter().any(|e| e.id == id)) {
         c.toast("Элемент ещё не сохранён — сохраните оформление, чтобы показать его в эфире", true);
@@ -1371,6 +1446,8 @@ pub fn render(c: &mut Ctx) {
     if c.gfx.force_render {
         // files may have changed under the same names: fresh caches
         local::reset(c);
+        c.gfx.videos_asked.clear();
+        ask_videos(c);
     }
     let sized = formats::size(c);
     if local::render(c, &cfg, sized) {

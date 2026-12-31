@@ -221,7 +221,8 @@ impl Default for UiPrefs {
             updates: UpdatePrefs::default(),
             listen_volume: 0.8,
             preview_volume: 0.8,
-            persist: true,
+            // tests never touch the preferences of the user
+            persist: !cfg!(test),
         }
     }
 }

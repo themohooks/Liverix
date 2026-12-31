@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod ctl;
 pub mod epg;
+pub mod export;
 pub mod init;
 pub mod media;
 pub mod plan;
@@ -30,6 +31,8 @@ pub fn dispatch(ctx: &Ctx, cmd: Cmd) -> Result<()> {
         Cmd::Media(c) => media::run(ctx, c),
         Cmd::Playlist(c) => playlist::run(ctx, c),
         Cmd::Schedule(c) => schedule::run(ctx, c),
+        Cmd::Video(c) => export::video(ctx, c),
+        Cmd::Export(c) => export::export(ctx, c),
         Cmd::Report(a) => report::run(ctx, &a),
         Cmd::Backup { out } => backup::backup(ctx, out),
         Cmd::Restore { file, force } => backup::restore(ctx, &file, force),

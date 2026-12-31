@@ -3753,7 +3753,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "liverix"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3796,7 +3796,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "lvx-api"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -3819,21 +3819,23 @@ dependencies = [
 
 [[package]]
 name = "lvx-core"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "flate2",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lvx-engine"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "image",
@@ -3857,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "lvx-gfx"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "ab_glyph",
  "base64 0.22.1",
@@ -3875,8 +3877,9 @@ dependencies = [
 
 [[package]]
 name = "lvx-gui"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
+ "axum",
  "chrono",
  "dirs",
  "flate2",
@@ -3884,8 +3887,11 @@ dependencies = [
  "image",
  "keyring",
  "ksni",
+ "lvx-api",
  "lvx-core",
+ "lvx-engine",
  "lvx-gfx",
+ "lvx-media",
  "lvx-ui",
  "pollster",
  "rfd",
@@ -3894,6 +3900,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "slint",
+ "tempfile",
+ "tokio",
  "tray-icon",
  "tungstenite 0.30.0",
  "ureq",
@@ -3903,11 +3911,12 @@ dependencies = [
 
 [[package]]
 name = "lvx-installer"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "dirs",
  "image",
+ "lvx-core",
  "lvx-winres",
  "mslnk",
  "rfd",
@@ -3922,7 +3931,7 @@ dependencies = [
 
 [[package]]
 name = "lvx-media"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "lvx-core",
  "serde",
@@ -3934,7 +3943,7 @@ dependencies = [
 
 [[package]]
 name = "lvx-ui"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -3942,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "lvx-webview"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -3963,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "lvx-winres"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "lyon_algorithms"
@@ -8865,7 +8874,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "lvx-gfx",

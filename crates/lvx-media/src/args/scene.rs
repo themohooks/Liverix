@@ -6,7 +6,7 @@ use lvx_core::media::MediaDisplay;
 
 use super::color::ffmpeg_color;
 use super::filters::{audio_chain, audio_maps, audio_tail, silence_src, video_chain};
-use super::{base_args, fps_str, frame_align_ms, intermediate_codec_args, secs, sv};
+use super::{Pace, base_args, fps_str, frame_align_ms, intermediate_codec_args, secs, sv};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SceneVideo {
@@ -57,21 +57,20 @@ fn layout(a: &AudioFormat) -> String {
     }
 }
 
-pub fn scene_args(job: &SceneJob, v: &VideoFormat, a: &AudioFormat, loglevel: &str) -> Vec<String> {
+pub fn scene_args(job: &SceneJob, v: &VideoFormat, a: &AudioFormat, loglevel: &str, pace: Pace) -> Vec<String> {
     let mut args = base_args(loglevel);
-    let rt = ["-re", "-readrate_initial_burst", "0"];
     match &job.video {
         SceneVideo::Color(c) => {
             let src = format!("color=c={}:s={}x{}:r={}", ffmpeg_color(c), v.width, v.height, fps_str(v.fps));
-            args.extend(sv(&rt));
+            args.extend(pace.input());
             args.extend(sv(&["-f", "lavfi", "-i", &src]));
         }
         SceneVideo::Image(p) => {
-            args.extend(sv(&rt));
+            args.extend(pace.input());
             args.extend(sv(&["-loop", "1", "-framerate", &fps_str(v.fps), "-i", p]));
         }
         SceneVideo::Video { input, length_ms } => {
-            args.extend(sv(&rt));
+            args.extend(pace.input());
             args.extend(sv(&["-stream_loop", "-1"]));
             let at = if *length_ms > 0 { job.offset_ms % length_ms } else { 0 };
             if at > 0 {
@@ -157,7 +156,7 @@ mod tests {
     }
 
     fn joined(j: &SceneJob) -> String {
-        scene_args(j, &VideoFormat::default(), &AudioFormat::default(), "warning").join(" ")
+        scene_args(j, &VideoFormat::default(), &AudioFormat::default(), "warning", Pace::Live).join(" ")
     }
 
     #[test]

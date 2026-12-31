@@ -1,3 +1,4 @@
+import { TimeField as ClockField } from "../../components/time-field.slint";
 import { Select } from "../../components/select.slint";
 import { TextField } from "../../components/text-field.slint";
 // Settings: appearance (theme, scale, density, motion, navigation), layout
@@ -750,14 +751,16 @@ export component SettingsScreen inherits Page {
                             }
                             HorizontalLayout {
                                 spacing: Theme.sp2;
-                                TextField {
-                                    label: "С (ЧЧ:ММ)";
-                                    text <=> Settings.quiet-from;
+                                ClockField {
+                                    label: "С";
+                                    text: Settings.quiet-from;
+                                    picked(t) => { Settings.quiet-from = t; }
                                     enabled: Settings.notify[8];
                                 }
-                                TextField {
-                                    label: "До (ЧЧ:ММ)";
-                                    text <=> Settings.quiet-to;
+                                ClockField {
+                                    label: "До";
+                                    text: Settings.quiet-to;
+                                    picked(t) => { Settings.quiet-to = t; }
                                     enabled: Settings.notify[8];
                                 }
                             }

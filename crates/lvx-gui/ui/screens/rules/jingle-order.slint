@@ -1,0 +1,38 @@
+// «Порядок в эфире»: the jingle after each of a few programmes in a row,
+// worked out from the unsaved rules (src/logic/jingle_order.rs).
+
+import { Theme } from "../../theme/tokens.slint";
+import { Icons } from "../../theme/icons.slint";
+import { Label } from "../../components/label.slint";
+import { Rules } from "../../state/rules-state.slint";
+import { FormSection } from "form-parts.slint";
+
+export component JingleOrder inherits FormSection {
+    title: "Порядок в эфире";
+    hint: "шесть передач подряд по 30 минут, без блоков и категорий";
+    icon: Icons.animation;
+    HorizontalLayout {
+        spacing: Theme.sp2;
+        for step[i] in Rules.order: Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 0;
+            min-width: 0;
+            border-radius: Theme.radius-s;
+            background: step.current ? Theme.color.secondary-container : Theme.color.surface-container-high;
+            VerticalLayout {
+                padding: Theme.sp2;
+                spacing: 2px;
+                Label {
+                    text: "после " + (i + 1) + "-й";
+                    type-style: Theme.label-small;
+                    color: step.current ? Theme.color.on-secondary-container : Theme.color.on-surface-variant;
+                }
+                Label {
+                    text: step.name != "" ? step.name : "без заставки";
+                    type-style: Theme.label-medium;
+                    color: step.current ? Theme.color.on-secondary-container : step.name != "" ? Theme.color.on-surface : Theme.color.on-surface-variant;
+                }
+            }
+        }
+    }
+}

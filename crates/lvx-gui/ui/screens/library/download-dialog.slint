@@ -1,3 +1,4 @@
+import { FolderSelect } from "../../components/folder-select.slint";
 import { CategorySelect, CategoryMultiSelect } from "../../components/category-select.slint";
 // Download from a site (yt-dlp on the server): link → what it offers →
 // quality, kind, folder → a background job (progress in the app bar).
@@ -284,11 +285,10 @@ export component DownloadDialog inherits Dialog {
                 container-color: Theme.color.surface-container-high;
             }
         }
-        Select {
+        FolderSelect {
             label: "Папка медиатеки";
             options: Lib.folder-options;
             current-index <=> Dl.folder;
-            container-color: Theme.color.surface-container-high;
         }
         if Dl.sb-rows.length > 0 || Dl.sb-note != "": VerticalLayout {
             spacing: Theme.sp1;

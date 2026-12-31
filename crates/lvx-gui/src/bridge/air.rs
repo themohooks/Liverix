@@ -118,6 +118,12 @@ pub fn transport(c: &mut Ctx, action: &str) {
         ),
         "skip" => c.command(cmd("skip")),
         "restart" => c.command(cmd("restart")),
+        "restart-schedule" => c.ask(
+            "Начать сетку с самого начала?",
+            "Сейчас выйдет первый блок сегодняшней сетки, плейлисты начнутся с первой строки. Текущий ролик прервётся, ручной режим и профилактика закончатся, очередь оператора очистится. Блоки, время которых ещё не наступило, начнутся вовремя.",
+            "Начать сначала",
+            |c| c.command(cmd("restart_schedule")),
+        ),
         "manual-on" => c.command(json!({ "cmd": "manual", "enabled": true })),
         "manual-off" => c.command(json!({ "cmd": "manual", "enabled": false })),
         "clear-queue" => c.ask(
@@ -242,6 +248,8 @@ pub fn queue_changed(c: &mut Ctx) {
     let mut last_block = None;
     // looked up once, not per row: the queue is rebuilt every few seconds
     let scene_ids: std::collections::HashSet<&str> = c.model.library.iter().filter(|m| m.is_scene()).map(|m| m.id.as_str()).collect();
+    let editable_ids: std::collections::HashSet<&str> =
+        c.model.library.iter().filter(|m| super::editor::can_montage(m)).map(|m| m.id.as_str()).collect();
     // timed actions and premieres run by the clock, apart from the plan:
     // their marks go between the items, from now to the end of the plan
     let now = chrono::Local::now().naive_local();
@@ -255,6 +263,7 @@ pub fn queue_changed(c: &mut Ctx) {
         let scene = !it.media.is_empty() && scene_ids.contains(it.media.as_str());
         let why = why_of(&c.model, it, scene);
         let mut row = queue_row(it, why, block_start, cur.as_deref() == Some(it.uid.as_str()), nxt.as_deref() == Some(it.uid.as_str()));
+        row.can_montage = editable_ids.contains(it.media.as_str());
         if scene {
             row.kind = "scene".into();
         }
@@ -559,6 +568,7 @@ const MARK_UID: &str = "auto:";
 /// does; it has no length.
 fn mark_row(m: &super::automation::Mark) -> QueueRow {
     QueueRow {
+        can_montage: false,
         uid: format!("{MARK_UID}{}:{}", m.kind, m.index).into(),
         media: SharedString::new(),
         start: m.at.format("%H:%M:%S").to_string().into(),
@@ -603,6 +613,7 @@ pub fn queue_row(it: &RundownItem, why: Option<String>, block_start: bool, curre
         note.push("необязательный".into());
     }
     QueueRow {
+        can_montage: false,
         uid: it.uid.clone().into(),
         media: it.media.clone().into(),
         start: it.start.format("%H:%M:%S").to_string().into(),

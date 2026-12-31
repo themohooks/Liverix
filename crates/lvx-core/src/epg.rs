@@ -420,6 +420,7 @@ mod tests {
             started: at(9, 0),
             ended: at(9, 30),
             planned_duration_ms: 1_800_000,
+            seek_ms: None,
             played_ms: 1_800_000,
             status: AsRunStatus::Completed,
             note: String::new(),

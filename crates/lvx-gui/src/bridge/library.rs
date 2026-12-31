@@ -213,6 +213,7 @@ fn subtitle_choices(m: &MediaItem) -> Vec<(String, Option<lvx_core::media::Subti
 fn media_row(c: &Ctx, row: usize, m: &MediaItem) -> MediaRow {
     let thumb = c.thumbs.get(&m.id);
     MediaRow {
+        can_montage: super::editor::can_montage(m),
         row: row as i32,
         id: m.id.clone().into(),
         title: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }.into(),

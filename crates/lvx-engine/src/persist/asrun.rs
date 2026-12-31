@@ -73,6 +73,7 @@ mod tests {
             started: t,
             ended: t,
             planned_duration_ms: 1000,
+            seek_ms: None,
             played_ms: 1000,
             status: AsRunStatus::Completed,
             note: String::new(),

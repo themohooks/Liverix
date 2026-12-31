@@ -1,0 +1,15 @@
+import { Icons } from "../../theme/icons.slint";
+import { Menu } from "../../components/menu.slint";
+import { Lib } from "../../state/library-state.slint";
+
+export component FolderMenu inherits Menu {
+    in property <string> path;
+    entries: [
+        { id: "open", text: "Открыть папку", icon: Icons.folder-open, has-icon: true, enabled: true },
+        { id: "new", text: "Создать вложенную папку", icon: Icons.add, has-icon: true, enabled: true },
+        { id: "rename", text: "Переименовать или переместить…", icon: Icons.edit, has-icon: true, enabled: true },
+        { id: "delete", text: "Удалить папку", icon: Icons.delete, has-icon: true, enabled: true, danger: true, divider: true },
+    ];
+    menu-width: 336px;
+    activated(action) => { Lib.folder-action(root.path, action); }
+}

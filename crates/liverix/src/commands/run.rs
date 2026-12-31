@@ -114,9 +114,9 @@ fn open(ctx: &Ctx, base: String, token: Option<String>, remote: bool, minimized:
 /// else the remembered one; created when missing.
 #[cfg(feature = "gui")]
 fn local_ctx(ctx: &Ctx) -> Result<Ctx> {
-    let root = if ctx.root.join(lvx_core::project::APP_FILE).exists() { ctx.root.clone() } else { crate::desktop::project() };
+    let root = if lvx_core::project::Project::exists(&ctx.root) { ctx.root.clone() } else { crate::desktop::project() };
     let local = Ctx { root, channel: ctx.channel.clone(), token: ctx.token.clone(), json: false };
-    if !local.root.join(lvx_core::project::APP_FILE).exists() {
+    if !lvx_core::project::Project::exists(&local.root) {
         super::init::run(&local, "main", false)?;
     }
     Ok(local)
