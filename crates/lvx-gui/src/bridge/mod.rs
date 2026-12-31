@@ -147,6 +147,8 @@ pub struct Ctx {
     pub embedded_engine: bool,
     /// Project folder on this computer (local mode), for the autostart entry.
     pub project: Option<std::path::PathBuf>,
+    /// Counts [`Ctx::content_changed`] calls: only the last of a burst reads.
+    content_seq: u64,
     /// When [`Ctx::load_all`] last ran.
     last_load: std::cell::Cell<Option<std::time::Instant>>,
 }
@@ -240,6 +242,7 @@ pub fn start(ui: &AppWindow, opts: &GuiOptions, prefs: UiPrefs) {
         channel_config: None,
         embedded_engine: opts.embedded_engine,
         project: opts.project.clone(),
+        content_seq: 0,
         last_load: Default::default(),
     };
     ui.global::<App>().set_api_url(api.base.clone().into());
@@ -529,7 +532,7 @@ impl Ctx {
                 }
                 self.model.library = l;
                 self.lib.loaded = true;
-                schedule::stale(self);
+                schedule::content_changed(self);
                 library::refresh(self);
                 air::media_results(self);
                 playlists::lists_changed(self);
@@ -541,12 +544,15 @@ impl Ctx {
                 sponsor::library_changed(self);
             }
             Msg::Playlists(p) => {
+                let changed = self.model.playlists != p;
                 self.model.playlists = p;
                 forms::refresh(self);
                 playlists::reloaded(self);
                 videos::refresh(self);
                 library::refresh(self);
-                schedule::stale(self);
+                if changed {
+                    schedule::content_changed(self);
+                }
                 schedule::refresh(self);
             }
             Msg::Schedules(s) => {
@@ -556,10 +562,13 @@ impl Ctx {
                 schedule::reloaded(self);
             }
             Msg::Rules(r) => {
+                let changed = self.model.rules != r;
                 self.model.rules = r;
                 forms::refresh(self);
                 air::config_changed(self);
-                schedule::stale(self);
+                if changed {
+                    schedule::content_changed(self);
+                }
                 schedule::refresh(self);
                 rules::reloaded(self);
             }
@@ -713,18 +722,32 @@ impl Ctx {
         self.load_docs(true);
     }
 
-    fn load_docs(&self, quiet: bool) {
+    /// The server took up new channel data: read the clips and playlists
+    /// again, once for a burst of edits. The other documents wait for the
+    /// next reload: reading them here would also take their new revision,
+    /// and saving an open draft would then silently overwrite the edit of
+    /// another operator instead of reporting it.
+    pub fn content_changed(&mut self) {
+        self.content_seq += 1;
+        let seq = self.content_seq;
+        slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+            with(move |c| {
+                if c.content_seq == seq {
+                    c.load_content(true);
+                }
+            })
+        });
+    }
+
+    /// Clips and playlists of the channel.
+    fn load_content(&self, quiet: bool) {
         let ch = self.model.ch();
         if ch.is_empty() {
             return;
         }
-        self.last_load.set(Some(std::time::Instant::now()));
         let c = ch.clone();
         self.worker.spawn(move |api| Ok(Msg::Library(api.get(&format!("/channels/{c}/media"))?)));
-        folders::load(self);
-        categories::load(self);
-        shared::load(self);
-        let c = ch.clone();
+        let c = ch;
         self.worker.spawn(move |api| {
             let list: Vec<Value> = api.get(&format!("/channels/{c}/playlists"))?;
             let mut full = Vec::new();
@@ -740,6 +763,18 @@ impl Ctx {
             }
             Ok(Msg::Playlists(full))
         });
+    }
+
+    fn load_docs(&self, quiet: bool) {
+        let ch = self.model.ch();
+        if ch.is_empty() {
+            return;
+        }
+        self.last_load.set(Some(std::time::Instant::now()));
+        self.load_content(quiet);
+        folders::load(self);
+        categories::load(self);
+        shared::load(self);
         let c = ch.clone();
         self.worker.spawn(move |api| {
             let s: lvx_core::schedule::ScheduleSet = api.get(&format!("/channels/{c}/schedules"))?;
@@ -1047,6 +1082,20 @@ mod tests {
             c.apply(Msg::ForChannel("old".into(), old_revision, Box::new(Msg::Preview(frame()))));
             c.apply(Msg::Scoped(old_epoch, Box::new(Msg::Preview(frame()))));
             assert!(!c.window().unwrap().global::<App>().get_has_preview());
+            // playlists edited anywhere: read again here, the open plan follows
+            let reads = c.content_seq;
+            c.apply(Msg::Event(json!({"type": "channel_reloaded", "channel": "old"})));
+            assert_eq!(c.content_seq, reads, "another channel");
+            c.apply(Msg::Event(json!({"type": "channel_reloaded", "channel": "new"})));
+            assert_eq!(c.content_seq, reads + 1);
+            c.window().unwrap().global::<App>().set_section("schedule".into());
+            let plans = c.grid.plan_seq;
+            let lists = vec![lvx_core::playlist::Playlist::new("day").with_media(&["a"])];
+            c.apply(Msg::Playlists(lists.clone()));
+            assert_eq!(c.grid.plan_seq, plans + 1, "the open schedule plans again");
+            c.apply(Msg::Playlists(lists));
+            assert_eq!(c.grid.plan_seq, plans + 1, "nothing changed");
+            c.window().unwrap().global::<App>().set_section("air".into());
             c.apply(Msg::Graphics(
                 serde_json::from_value(json!({"elements":[{"id":"logo","type":"rect","width":20,"height":20,"color":"#ffffff"}]})).unwrap(),
             ));

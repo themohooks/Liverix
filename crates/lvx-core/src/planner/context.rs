@@ -12,6 +12,7 @@ use crate::schedule::Block;
 use super::jingles::Turn;
 use super::{PLAN_SEQ, PlanInput, PlanState};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 /// The planner: one instance per planning pass.
@@ -35,6 +36,9 @@ pub(super) struct Planner<'a, 'h> {
     pub(super) settled: usize,
     /// Whose turn it was before each planned rule item, by item uid.
     pub(super) turns: HashMap<String, Turn>,
+    /// Playback orders worked out in this pass, by playlist (its address:
+    /// the input does not move) and cycle.
+    pub(super) orders: HashMap<(*const Playlist, u64), Rc<[usize]>>,
 }
 
 /// A block occurrence being planned.
@@ -97,6 +101,7 @@ where
             video: false,
             settled: 0,
             turns: HashMap::new(),
+            orders: HashMap::new(),
             uid_base: format!("{uid_base}-{}", PLAN_SEQ.fetch_add(1, Ordering::Relaxed)),
         }
     }

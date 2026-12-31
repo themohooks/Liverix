@@ -57,7 +57,11 @@ where
                 let mut c = *cursor;
                 let n = pl.entries.len().max(1);
                 for _ in 0..n * 2 {
-                    let idx = c.next(pl, self.inp.seed)?;
+                    let seed = self.inp.seed;
+                    let orders = &mut self.orders;
+                    let idx = c.next_in(pl, |cycle| {
+                        orders.entry((std::ptr::from_ref(*pl), cycle)).or_insert_with(|| pl.order(seed, cycle).into()).clone()
+                    })?;
                     let e = &pl.entries[idx];
                     let Some(m) = self.media(&e.media) else {
                         self.warn(

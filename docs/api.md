@@ -194,6 +194,7 @@
 | `schedule_switched` | `schedule` |
 | `encoder_started` / `encoder_stopped` | `codec` / `error` |
 | `graphics_changed` | — |
+| `channel_reloaded` | — (канал принял новые данные: медиатеку, плейлисты, сетку, правила…; пора перечитать документы) |
 | `media_watched` | `media` (id новых роликов), `folder` (отслеживаемая папка), `playlist` (куда добавлены или `null`) |
 | `message` | `text` (пропущенные файлы, сбои декодера, сторожевой таймер) |
 | `signal_problem` | `problem`: `silence` \| `black` \| `freeze` — проблема сигнала на выходе (`[monitor]`) |

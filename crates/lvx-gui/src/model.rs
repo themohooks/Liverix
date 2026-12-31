@@ -148,7 +148,7 @@ impl LogLine {
     /// screens (the rundown is replanned after every item).
     pub fn from_event(v: &Value) -> Option<Self> {
         let kind = v["type"].as_str().unwrap_or("event");
-        if kind == "rundown_changed" {
+        if matches!(kind, "rundown_changed" | "channel_reloaded") {
             return None;
         }
         let text = match kind {

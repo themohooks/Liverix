@@ -365,6 +365,7 @@ impl Runtime {
             .filter(|o| !o.item.media.is_empty())
             .is_some_and(|o| o.framing != crate::channel::job::framing(&fresh, &o.item.media));
         *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        self.emit(Level::Info, EventKind::ChannelReloaded);
         // the guide follows schedule and settings edits
         self.epg_due = None;
         self.sync_graphics_config();

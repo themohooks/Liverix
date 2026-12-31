@@ -42,7 +42,7 @@ pub struct ScheduleState {
     asrun: Vec<AsRunRecord>,
     /// Block id behind each timeline segment.
     seg_blocks: Vec<Option<String>>,
-    plan_seq: u64,
+    pub(super) plan_seq: u64,
     /// When and for what the shown forecast was made: coming back to the tab
     /// shortly after reuses it instead of asking the server again.
     planned: Option<(Instant, String)>,
@@ -155,6 +155,15 @@ pub fn connect(ui: &AppWindow) {
 /// A document the forecast is built from changed: the next visit replans.
 pub fn stale(c: &mut Ctx) {
     c.grid.planned = None;
+}
+
+/// What the plan is made of (clips, playlists, rules) changed: an open
+/// screen shows the new plan, a closed one makes it when opened.
+pub fn content_changed(c: &mut Ctx) {
+    stale(c);
+    if c.section() == "schedule" {
+        schedule_replan(c);
+    }
 }
 
 pub fn reloaded(c: &mut Ctx) {

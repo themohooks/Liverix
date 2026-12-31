@@ -58,6 +58,48 @@ async fn local_access_without_tokens() {
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
 
+/// Clips put in or taken out of a playlist reach the rundown, and open
+/// windows are told to read the channel again.
+#[tokio::test]
+async fn playlist_edits_update_the_rundown_and_tell_the_clients() {
+    let dir = project(vec![]);
+    let mut p = Project::load(dir.path()).unwrap();
+    let ch = p.channel_mut("main").unwrap();
+    ch.library.upsert(lvx_core::media::MediaItem::new("b", "media/b.mp4", lvx_core::media::MediaKind::Program, lvx_core::Dur::secs(60)));
+    ch.playlists = vec![lvx_core::playlist::Playlist::new("day").with_media(&["a"])];
+    ch.config.planning.mode = lvx_core::planner::PlanMode::Sequential { playlist: "day".into() };
+    ch.save().unwrap();
+    let engine = Arc::new(Engine::start(dir.path()).unwrap());
+    let mut events = engine.channel("main").unwrap().subscribe();
+    let app = router(AppState::new(engine));
+    let edits = [
+        ("POST", "/api/v1/channels/main/playlists/day/entries", Some(r#"{"media":"b"}"#), true),
+        ("DELETE", "/api/v1/channels/main/playlists/day/entries/1", None, false),
+    ];
+    for (method, uri, body, there) in edits {
+        while events.try_recv().is_ok() {}
+        let (st, b) = call(&app, method, uri, None, body).await;
+        assert!(st.is_success(), "{method} {uri}: {st} {b}");
+        let mut told = false;
+        while let Ok(ev) = events.try_recv() {
+            told |= ev.kind == lvx_engine::channel::EventKind::ChannelReloaded;
+        }
+        assert!(told, "{method}: no event");
+        let planned = async {
+            loop {
+                let (_, b) = call(&app, "GET", "/api/v1/channels/main/rundown", None, None).await;
+                let r: serde_json::Value = serde_json::from_str(&b).unwrap();
+                let items = r["items"].as_array().unwrap();
+                if !items.is_empty() && items.iter().any(|i| i["media"] == "b") == there {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), planned).await.expect("the rundown follows the playlist");
+    }
+}
+
 #[tokio::test]
 async fn graphic_commands_immediately_publish_the_new_state() {
     let dir = project(vec![]);

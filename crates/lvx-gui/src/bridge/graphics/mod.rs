@@ -1334,8 +1334,12 @@ fn live(c: &mut Ctx, action: &str) {
     let Some(id) = c.gfx.selected.and_then(|i| c.gfx.draft.as_ref().and_then(|d| d.elements.get(i))).map(|e| e.id.clone()) else { return };
     match c.gfx.scope {
         scope::Scope::Channel => {}
-        scope::Scope::Scene(_) => return c.toast("Графика сцены показывается сама, пока сцена в эфире: по своим правилам, а без правил — всю сцену", false),
-        scope::Scope::Video(_) => return c.toast("Графика ролика показывается только в самом ролике: по своим правилам, а без правил — весь ролик", false),
+        scope::Scope::Scene(_) => {
+            return c.toast("Графика сцены показывается сама, пока сцена в эфире: по своим правилам, а без правил — всю сцену", false);
+        }
+        scope::Scope::Video(_) => {
+            return c.toast("Графика ролика показывается только в самом ролике: по своим правилам, а без правил — весь ролик", false);
+        }
     }
     if c.gfx.saved.as_ref().is_some_and(|s| !s.elements.iter().any(|e| e.id == id)) {
         c.toast("Элемент ещё не сохранён — сохраните оформление, чтобы показать его в эфире", true);

@@ -116,6 +116,8 @@ pub fn event(c: &mut Ctx, v: &Value) {
                 Urgency::Critical,
             );
         }
+        // clips or playlists changed, here or by another operator
+        "channel_reloaded" if ch == c.model.ch() => c.content_changed(),
         "media_watched" => {
             let n = v["media"].as_array().map_or(0, Vec::len);
             if ch == c.model.ch() {

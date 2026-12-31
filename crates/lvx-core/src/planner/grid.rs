@@ -16,8 +16,13 @@ where
 {
     /// Block instances covering `[from - 1 day, until + 1 day]`.
     pub(super) fn instances(&self, from: WallTime, until: WallTime) -> Vec<Inst<'a>> {
+        self.instances_since(from.date() - Duration::days(1), until)
+    }
+
+    /// Block instances covering `[first, until + 1 day]`.
+    fn instances_since(&self, first: NaiveDate, until: WallTime) -> Vec<Inst<'a>> {
         let mut out = Vec::new();
-        let mut d: NaiveDate = from.date() - Duration::days(1);
+        let mut d = first;
         let last = until.date() + Duration::days(1);
         while d <= last {
             let restarted = self.st.grid_start.filter(|r| r.date() == d);
@@ -35,9 +40,25 @@ where
         out
     }
 
+    /// The instances to plan from. Blocks without a start time only follow
+    /// each other, so the block on air may belong to a day long before
+    /// yesterday: the grid then goes on from that day, unless a fixed block
+    /// has started since.
+    fn instances_for(&self, req: &PlanRequest) -> Vec<Inst<'a>> {
+        let usual = self.instances(req.from, req.until);
+        let Some(key) = req.after_block.as_ref().or(req.current_block.as_ref()) else { return usual };
+        let day = key.split_once(':').and_then(|(d, _)| d.parse::<NaiveDate>().ok());
+        let Some(day) = day.filter(|d| *d < req.from.date() - Duration::days(1)) else { return usual };
+        let all = self.instances_since(day, req.until);
+        match all.iter().position(|i| &i.key == key) {
+            Some(p) if !all[p + 1..].iter().any(|i| i.fixed.is_some_and(|f| f <= req.from)) => all,
+            _ => usual,
+        }
+    }
+
     pub(super) fn plan_grid(&mut self, req: &PlanRequest) {
         let (from, until) = (req.from, req.until);
-        let insts = self.instances(from, until);
+        let insts = self.instances_for(req);
         if insts.is_empty() {
             self.warn(WarningKind::Gap, Some(from), "no schedule blocks for the planning period");
             self.slate(from, diff_ms(until, from), None);
