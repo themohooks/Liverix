@@ -313,6 +313,40 @@ fn scene_graphics_merge_apart() {
     assert_eq!(m.rules.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["old", "sc/r"]);
 }
 
+/// Own graphics cannot be shown by hand: an element nobody wrote a rule for
+/// would never be seen.
+#[test]
+fn own_elements_without_rules_show_throughout() {
+    let own: GraphicsConfig = serde_json::from_value(serde_json::json!({
+        "elements": [
+            { "id": "clock", "type": "clock", "format": "%H:%M" },
+            { "id": "off", "type": "text", "text": "switched off" },
+            { "id": "part", "type": "text", "text": "of the group" },
+            { "id": "g", "type": "group", "children": ["part"] }
+        ],
+        "rules": [{ "id": "off", "element": "off", "enabled": false }]
+    }))
+    .unwrap();
+    let channel: GraphicsConfig =
+        serde_json::from_value(serde_json::json!({ "elements": [{ "id": "logo", "type": "text", "text": "TV" }] })).unwrap();
+    let shown = |cfg: &GraphicsConfig| {
+        let manual = HashMap::new();
+        let ctx = GfxContext {
+            now: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap().and_hms_opt(12, 0, 0).unwrap(),
+            item: None,
+            elapsed_ms: 0,
+            remaining_ms: 60_000,
+            profile: None,
+            manual: &manual,
+            vars: None,
+        };
+        evaluate(cfg, &ctx).into_iter().map(|a| a.element).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&channel.with_scene("sc", &own, true)), ["sc/clock", "sc/g"]);
+    assert_eq!(shown(&channel.with_scene("sc", &own, false)), ["sc/clock", "sc/g"]);
+    assert_eq!(shown(&channel.with_video("v", &own, true, &[])), ["video:v/clock", "video:v/g"]);
+}
+
 #[test]
 fn frame_formats_place_hide_and_fold_back() {
     let el = |id: &str, x: f32| Element {

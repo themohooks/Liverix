@@ -443,7 +443,11 @@ fn gfx_summary(g: &GraphicsConfig) -> String {
         return "Своей графики у ролика нет.".into();
     }
     let on = g.rules.iter().filter(|r| r.enabled).count();
-    format!("Своя графика: элементов — {}, правил показа — {on}.", g.elements.len())
+    let always = match g.without_rules().count() {
+        0 => String::new(),
+        n => format!(" Без правил — {n}: видны весь ролик."),
+    };
+    format!("Своя графика: элементов — {}, правил показа — {on}.{always}", g.elements.len())
 }
 
 /// The draft with the latest graphics: they are saved apart from the form.

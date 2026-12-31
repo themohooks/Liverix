@@ -1,8 +1,9 @@
 //! Graphics of a scene on air: the scene keeps its own elements and rules
 //! (stored in the scene, edited apart from the channel graphics); while the
-//! scene is on air they are merged with the channel's graphics.
+//! scene is on air they are merged with the channel's graphics. Own graphics
+//! cannot be shown by hand, so an element without any rule is on throughout.
 
-use super::{ElementKind, GraphicsConfig};
+use super::{Element, ElementKind, GraphicRule, GraphicsConfig};
 
 /// Prefix of a scene's element and rule ids in the merged configuration
 /// (`<scene>/<id>`), so they never clash with the channel's own.
@@ -37,6 +38,15 @@ impl GraphicsConfig {
         out
     }
 
+    /// Elements of a scene's or a video's own graphics that no rule names
+    /// (a rule switched off counts: it hides the element on purpose). They
+    /// are shown all the time. Parts of a group come with the group.
+    pub fn without_rules(&self) -> impl Iterator<Item = &Element> {
+        let in_group =
+            |id: &str| self.elements.iter().any(|g| matches!(&g.kind, ElementKind::Group { children } if children.iter().any(|c| c == id)));
+        self.elements.iter().filter(move |e| !self.rules.iter().any(|r| r.element == e.id) && !in_group(&e.id))
+    }
+
     /// Lay `own` over this configuration, its ids starting with `p`.
     fn add_own(&mut self, p: &str, own: &GraphicsConfig) {
         let out = self;
@@ -58,6 +68,22 @@ impl GraphicsConfig {
             r.id = format!("{p}{}", r.id);
             r.element = format!("{p}{}", r.element);
             out.rules.push(r);
+        }
+        for e in own.without_rules() {
+            out.rules.push(GraphicRule {
+                // `#`: apart from the rules written by the user
+                id: format!("{p}#{}", e.id),
+                name: String::new(),
+                enabled: true,
+                element: format!("{p}{}", e.id),
+                priority: 0,
+                layer: None,
+                timing: Default::default(),
+                conditions: Default::default(),
+                profiles: vec![],
+                texts: vec![],
+                hide_if_empty: false,
+            });
         }
         for l in &own.layers {
             if !out.layers.iter().any(|x| x.id == l.id) {

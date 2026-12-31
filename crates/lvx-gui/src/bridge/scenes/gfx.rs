@@ -92,7 +92,11 @@ pub fn show(c: &mut Ctx) {
 fn summary(g: Option<&GraphicsConfig>) -> String {
     let Some(g) = g.filter(|g| !g.elements.is_empty()) else { return "Своей графики у сцены нет.".into() };
     let on = g.rules.iter().filter(|r| r.enabled).count();
-    format!("Своя графика: элементов — {}, правил показа — {on}.", g.elements.len())
+    let always = match g.without_rules().count() {
+        0 => String::new(),
+        n => format!(" Без правил — {n}: видны всю сцену."),
+    };
+    format!("Своя графика: элементов — {}, правил показа — {on}.{always}", g.elements.len())
 }
 
 /// Change the channel graphics and save them.

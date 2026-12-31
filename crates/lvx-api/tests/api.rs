@@ -718,6 +718,14 @@ async fn documents_carry_revisions() {
     assert_eq!(h2["etag"].to_str().unwrap(), tag, "same document, same revision");
     let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", "\"0000\"")], Some(&body)).await;
     assert_eq!(st, StatusCode::CONFLICT);
+    // a proxy that compresses the answer (Caddy, Apache) marks the revision
+    for sent in [tag.replace("\"", "") + "-gzip", tag.replace("\"", "") + "-zstd"] {
+        let sent = format!("\"{sent}\"");
+        let (st, _, b) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", &sent)], Some(&body)).await;
+        assert_eq!(st, StatusCode::OK, "{sent}: {b}");
+    }
+    let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &[json[0], ("if-match", "\"0000-gzip\"")], Some(&body)).await;
+    assert_eq!(st, StatusCode::CONFLICT);
     // without If-Match the old behaviour stays
     let (st, _, _) = call_full(&app, "PUT", "/api/v1/channels/main/rules", &json, Some(&body)).await;
     assert_eq!(st, StatusCode::OK);

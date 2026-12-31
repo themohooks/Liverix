@@ -338,7 +338,7 @@ export component GfxRulesTab inherits VerticalLayout {
         vertical-stretch: 1;
         icon: Icons.rule;
         title: "Нет правил показа";
-        text: "Без правил элементы показываются только вручную.";
+        text: Gfx.own-scope ? "Без правил элементы видны всё время, пока идёт сцена или ролик." : "Без правил элементы показываются только вручную.";
     }
     if Gfx.rules.length > 0: sv := ScrollView {
         vertical-stretch: 1;

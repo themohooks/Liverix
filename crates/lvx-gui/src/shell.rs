@@ -309,3 +309,10 @@ fn switch_to(place: OtherPlace, channel: String) {
     };
     reconnect(current, next);
 }
+
+/// Remember the connection of a window made by a test, as [`run`] does.
+#[cfg(test)]
+pub(crate) fn attach(ui: &AppWindow, opts: GuiOptions) {
+    WINDOW.set(Some(ui.as_weak()));
+    CURRENT.set(Some(opts));
+}

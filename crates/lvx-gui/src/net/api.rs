@@ -70,7 +70,7 @@ impl Api {
         let mut map = self.etags.lock().unwrap_or_else(|e| e.into_inner());
         match r.headers().get("etag").and_then(|v| v.to_str().ok()) {
             Some(tag) => {
-                map.insert(path.to_string(), tag.to_string());
+                map.insert(path.to_string(), lvx_core::revision::plain(tag));
             }
             None => {
                 map.remove(path);
@@ -334,7 +334,40 @@ pub fn humanize(status: u16, msg: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::humanize;
+    use super::{Api, humanize};
+
+    /// Behind a proxy that compresses answers (Caddy) the revision comes
+    /// back marked with the encoding; a save must name the server's own.
+    #[test]
+    fn a_save_through_a_compressing_proxy_names_the_real_revision() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = Api::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let server = std::thread::spawn(move || {
+            let mut heads = Vec::new();
+            for tag in ["\"0a1b-gzip\"", "\"2c3d-zstd\"", "\"4e5f\""] {
+                let (mut s, _) = listener.accept().unwrap();
+                let (mut head, mut buf) = (Vec::new(), [0u8; 4096]);
+                // the body of a save is `{}`
+                let whole = |h: &[u8]| if h.starts_with(b"PUT") { h.ends_with(b"\r\n\r\n{}") } else { h.ends_with(b"\r\n\r\n") };
+                while !whole(&head) {
+                    let n = s.read(&mut buf).unwrap();
+                    assert!(n > 0, "the request ended early");
+                    head.extend_from_slice(&buf[..n]);
+                }
+                heads.push(String::from_utf8(head).unwrap().to_lowercase());
+                write!(s, "HTTP/1.1 200 OK\r\nETag: {tag}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+            }
+            heads
+        });
+        let body = serde_json::json!({});
+        api.get::<serde_json::Value>("/doc").unwrap();
+        api.put("/doc", &body).unwrap();
+        api.put("/doc", &body).unwrap();
+        let heads = server.join().unwrap();
+        assert!(heads[1].contains("if-match: \"0a1b\"\r\n"), "{}", heads[1]);
+        assert!(heads[2].contains("if-match: \"2c3d\"\r\n"), "{}", heads[2]);
+    }
 
     #[test]
     fn known_validation_errors_are_in_russian() {

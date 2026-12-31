@@ -16,6 +16,7 @@ pub mod media;
 pub mod planner;
 pub mod playlist;
 pub mod project;
+pub mod revision;
 pub mod rng;
 pub mod rules;
 pub mod rundown;
